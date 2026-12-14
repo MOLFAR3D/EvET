@@ -182,7 +182,7 @@ function ExperimentView({ e }: { e: Experiment }) {
           <NumberInput label="Початковий капітал" suffix="ISK" value={e.startingCapital} onChange={(startingCapital) => editExperiment(e.id, (x) => ({ ...x, startingCapital }))} />
         </div>
         <div className="field"><label htmlFor="exp-notes">Нотатки</label><textarea id="exp-notes" rows={2} maxLength={2000} value={e.notes} onChange={(ev) => editExperiment(e.id, (x) => ({ ...x, notes: ev.target.value }))} /></div>
-        <div className="row wrap">
+        <div className="row end">
           <Select label="Показати" value={filter} options={[['all', 'Усі угоди'], ...Object.entries(TRADE_STATUS_LABELS) as [TradeStatus, string][]]} onChange={setFilter} />
           <button type="button" className="btn ghost" onClick={() => setRemove(true)}>Видалити експеримент</button>
         </div>

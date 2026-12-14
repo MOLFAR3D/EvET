@@ -109,6 +109,7 @@ main > * { min-width: 0; }
 .builder-cols > div { display: grid; gap: 12px; align-content: start; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .row .field { margin-right: 6px; }
+.row.end { align-items: flex-end; }
 .quick { display: flex; gap: 8px; flex-wrap: wrap; }
 .toolbar { display: flex; align-items: end; gap: 10px 14px; flex-wrap: wrap; }
 .toolbar > input[type='search'], .toolbar > .search { flex: 1 1 220px; max-width: 340px; }

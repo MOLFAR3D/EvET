@@ -179,6 +179,13 @@ describe('EsiClient', () => {
     await expect(new EsiClient({ fetchFn: gone.fn }).get('/x')).rejects.toBeInstanceOf(EsiError);
     expect(gone.calls).toHaveLength(1);
   });
+  it('reports a missing network after two retries', async () => {
+    const f = fakeFetch(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(new EsiClient({ fetchFn: f.fn, sleep: noSleep }).get('/x')).rejects.toMatchObject({ kind: 'network' });
+    expect(f.calls).toHaveLength(3);
+  });
   it('waits as long as Retry-After says', async () => {
     let t = 0;
     const waits: number[] = [];
