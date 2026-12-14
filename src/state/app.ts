@@ -227,6 +227,7 @@ export async function loadItem(id: number, signal?: AbortSignal): Promise<Market
     const input: MarketInput = { book: b.entry, history, ...(problems.length ? { problem: problems.join(' ') } : {}) };
     if (hub.stationId === currentHub().stationId) putInput(id, input);
     if (!problems.length) noteSuccess();
+    else if (b.staleReason) apiStatus.set({ state: 'offline', text: b.staleReason, at: Date.now() });
     return input;
   } catch (e) {
     noteError(e);

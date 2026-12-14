@@ -20,7 +20,7 @@ export interface PeriodStats {
   medianDailyVolume: number;
   avgDailyValue: number;
   avgDailyTrades: number;
-  /** Change of the fitted line over the period, percent of the average price. */
+  /** Usual price at the end of the period against its start, percent. */
   trend: number;
   /** Standard deviation of daily price change, percent. Null with fewer than 3 changes. */
   volatility: number | null;
@@ -82,7 +82,7 @@ export function periodStats(days: HistoryDay[], period: Period, lastModified: nu
     medianDailyVolume: median(volumes),
     avgDailyValue: value / period,
     avgDailyTrades: d.reduce((s, x) => s + x.order_count, 0) / period,
-    trend: trendPercent(d, average, period),
+    trend: trendPercent(averages),
     volatility,
     priceSpike: Math.max(...averages) / median(averages),
     volumeSpike: Math.max(...d.map((x) => x.volume)) / Math.max(1, median(d.map((x) => x.volume))),
@@ -90,16 +90,10 @@ export function periodStats(days: HistoryDay[], period: Period, lastModified: nu
   };
 }
 
-function trendPercent(d: HistoryDay[], average: number, period: number): number {
-  if (d.length < 3 || average <= 0) return 0;
-  const x = d.map((r) => utcDay(Date.parse(r.date)));
-  const mx = x.reduce((a, b) => a + b, 0) / x.length;
-  const my = d.reduce((a, b) => a + b.average, 0) / d.length;
-  let num = 0;
-  let den = 0;
-  d.forEach((r, i) => {
-    num += (x[i]! - mx) * (r.average - my);
-    den += (x[i]! - mx) ** 2;
-  });
-  return den === 0 ? 0 : (((num / den) * (period - 1)) / average) * 100;
+/** Middle price of the last third of the period against the first third. One odd day cannot bend it. */
+function trendPercent(averages: number[]): number {
+  if (averages.length < 3) return 0;
+  const k = Math.floor(averages.length / 3);
+  const from = median(averages.slice(0, k));
+  return from > 0 ? (median(averages.slice(-k)) / from - 1) * 100 : 0;
 }

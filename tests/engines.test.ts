@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { optimize } from '../src/core/allocate';
-import { analyze, freshnessOf, type Analysis } from '../src/core/analyze';
+import { analyze, buySideShare, freshnessOf, usableFlow, type Analysis } from '../src/core/analyze';
 import { makeBackup, readBackup, readSettingsFile } from '../src/core/backup';
 import { basketNotices, basketTotals, itemFromAnalysis, itemNotices, itemResult, type BasketItem } from '../src/core/basket';
 import { DEFAULT_FILTERS, passes, prefilter } from '../src/core/discover';
@@ -86,6 +86,34 @@ describe('recommendations', () => {
     const q = (riskProfile: Settings['riskProfile']) => run(b, h, { ...S, riskProfile }).rec.qty;
     expect(q('conservative')).toBeLessThan(q('balanced'));
     expect(q('balanced')).toBeLessThan(q('aggressive'));
+  });
+});
+
+describe('which side of the market trades', () => {
+  it('reads the share of buy orders from the average price', () => {
+    expect(buySideShare(150, 100, 200)).toBe(0.5);
+    expect(buySideShare(190, 100, 200)).toBeCloseTo(0.1);
+    expect(buySideShare(205, 100, 200)).toBe(0);
+    expect(buySideShare(100, 100, 102), 'narrow spread').toBeNull();
+    expect(buySideShare(300, 100, 200), 'market has moved').toBeNull();
+  });
+  it('does not praise a pair whose buy orders hardly ever fill', () => {
+    const good = run();
+    const a = run(book(), history({ price: 1_285_000 }));
+    expect(good.buyShare).toBeGreaterThan(0.4);
+    expect(a.buyShare).toBeLessThan(0.1);
+    expect(a.flags.find((f) => f.id === 'buy-unproven')?.severity).toBe('danger');
+    expect(a.risk).toBe('high');
+    expect(a.score.total).toBeLessThanOrEqual(50);
+    expect(usableFlow(a.stats[30], a.buyShare)).toBeLessThan(usableFlow(good.stats[30], good.buyShare) / 4);
+    expect(a.rec.qty).toBeLessThanOrEqual(good.rec.qty);
+  });
+  it('flags a falling price', () => {
+    const h = history();
+    h.days = h.days.map((d, i) => (i > 75 ? { ...d, average: d.average * 0.5 } : d));
+    const a = run(book(), h);
+    expect(a.flags.find((f) => f.id === 'falling')?.severity).toBe('danger');
+    expect(a.score.total).toBeLessThanOrEqual(50);
   });
 });
 

@@ -32,6 +32,7 @@ export const ASSUMPTIONS = [
   'Комісії округлюються до 0,01 ISK за звичайним правилом. Точне правило гри не підтверджено, різниця не перевищує кількох копійок на ордер.',
   'Вартість перевиставлення рахується за формулою EVE University Wiki, офіційна сторінка підтримки була недоступна для перевірки.',
   'Ціни кратні четвертій значущій цифрі.',
+  'Частку обсягу, що доходить до ордерів купівлі, оцінено за місцем середньої ціни угод за 7 днів між поточними цінами купівлі та продажу. ESI такого поділу не дає, тож це наближення.',
 ];
 
 export const LIMITATIONS = [
@@ -59,6 +60,7 @@ export function analysisRecord(a: Analysis, name: string, s: Settings) {
       buyVolume: a.book.book.buyVolume, sellVolume: a.book.book.sellVolume,
       [`buyDepthIskWithin${DEPTH_PERCENT}Percent`]: round(a.buyDepth.value, 0),
       [`sellDepthIskWithin${DEPTH_PERCENT}Percent`]: round(a.sellDepth.value, 0),
+      estimatedPercentOfVolumeReachingBuyOrders: a.buyShare === null ? null : round(a.buyShare * 100, 0),
       ordersChangedIn24h: a.book.book.recentBuys + a.book.book.recentSells,
       topBuyLevels: a.book.book.buys.slice(0, 5).map(([price, volume, orders]) => ({ price, volume, orders })),
       topSellLevels: a.book.book.sells.slice(0, 5).map(([price, volume, orders]) => ({ price, volume, orders })),

@@ -15,6 +15,8 @@ export default defineConfig({
   base: './',
   plugins: [react(), csp],
   worker: { format: 'es' },
+  // Inlined fonts would be data: URLs, which the policy above refuses.
+  build: { assetsInlineLimit: 0 },
   server: { port: 5183, strictPort: true },
   preview: { port: 4183, strictPort: true },
   test: { include: ['tests/**/*.test.ts'], setupFiles: ['tests/setup.ts'] },

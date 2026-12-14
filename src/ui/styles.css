@@ -14,7 +14,7 @@
   --red: #f27a6b;
   --radius: 4px;
   --gap: 14px;
-  --side: 224px;
+  --side: 236px;
   --tabs: 0px;
   color-scheme: dark;
   accent-color: var(--amber);
@@ -25,12 +25,12 @@
 html { background: var(--bg); color: var(--text); -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
-  font: 400 16px/1.45 'Sofia Sans Semi Condensed Variable', 'Segoe UI', system-ui, sans-serif;
+  font: 400 15.5px/1.45 'Fira Sans Condensed', 'Segoe UI', system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 h1, h2, h3, p, ul, ol, dl, dd, figure, pre { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
-h1 { font-size: 27px; line-height: 1.15; font-weight: 620; text-wrap: balance; }
+h1 { font-size: 27px; line-height: 1.15; font-weight: 600; text-wrap: balance; }
 h2 { font-size: 18px; line-height: 1.25; font-weight: 600; }
 h3 { font-size: 16px; font-weight: 600; margin: 14px 0 6px; }
 a { color: var(--cyan); text-underline-offset: 3px; }
@@ -75,7 +75,7 @@ small { font-size: 13.5px; }
 .side > a b { margin-left: auto; min-width: 22px; text-align: center; font-weight: 600; font-size: 14px; color: var(--amber); }
 .side-foot { margin-top: auto; padding: 16px 10px 2px; color: var(--dim); font-size: 13.5px; }
 .nav-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.nav-icon.more { stroke-width: 3; }
+.icon-more { stroke-width: 3; }
 [aria-current] > .nav-icon { color: var(--amber); }
 
 .top {
@@ -127,7 +127,7 @@ main > * { min-width: 0; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 6px 14px;
   border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--raised); color: var(--text);
-  text-decoration: none; font-weight: 500; line-height: 1.2; transition: background .12s, border-color .12s;
+  text-decoration: none; text-align: center; font-weight: 500; line-height: 1.2; transition: background .12s, border-color .12s;
 }
 .btn:hover:not(:disabled) { border-color: #566570; background: #1e252a; }
 .btn:active:not(:disabled) { background: #262e34; }
@@ -146,6 +146,7 @@ main > * { min-width: 0; }
 .link { background: none; border: 0; padding: 4px 2px; color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
 .link:disabled { color: #66717a; text-decoration: none; cursor: default; }
 .link + .link { margin-left: 8px; }
+.builder-cols .link, .panel > .btn { justify-self: start; }
 
 input:not([type='checkbox']), select, textarea, .input {
   background: var(--well); border: 1px solid var(--line-strong); border-radius: var(--radius); min-height: 40px; padding: 6px 10px; width: 100%;
@@ -206,7 +207,7 @@ select { padding-right: 6px; }
 .reasons { display: grid; gap: 5px; padding-left: 16px; list-style: disc; }
 .reasons li::marker { color: var(--dim); }
 
-.stats { display: grid; gap: 14px 22px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stats { display: grid; gap: 14px 22px; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); }
 .stat { display: grid; align-content: start; min-width: 0; }
 .stat dt { color: var(--dim); font-size: 14.5px; }
 .stat dd { font-size: 23px; font-weight: 600; line-height: 1.3; }
@@ -219,7 +220,7 @@ select { padding-right: 6px; }
 .lines dd { text-align: right; }
 .lines.big { font-size: 17px; }
 .lines .sum dt { color: var(--text); }
-.lines .sum dd { font-weight: 650; }
+.lines .sum dd { font-weight: 600; }
 .terms { display: grid; gap: 2px; }
 .terms dt { font-weight: 600; margin-top: 7px; }
 .terms dd { color: var(--dim); }
@@ -232,13 +233,20 @@ select { padding-right: 6px; }
 .grid thead th { color: var(--dim); font-size: 14.5px; vertical-align: bottom; }
 .grid thead button { background: none; border: 0; padding: 4px 0; color: inherit; font-size: inherit; white-space: nowrap; }
 .grid thead button:hover, .grid th[aria-sort] button { color: var(--text); }
-.grid :is(th, td):first-child, .results :is(th, td):nth-child(2) { text-align: left; }
+.grid :is(th, td):first-child { text-align: left; }
 .grid tbody tr:hover > * { background: #14191c; }
-.grid td .actions { justify-content: flex-end; }
+.grid td .actions { justify-content: flex-end; flex-wrap: nowrap; }
+.grid .item-link { vertical-align: middle; }
 .grid .wrap-cell { white-space: normal; text-align: left; min-width: 240px; color: var(--dim); }
-.results th:first-child, .results td:first-child { padding: 0 2px; width: 30px; }
-.results tbody tr:not(.expanded) > :nth-child(2) { position: sticky; left: 0; background: var(--panel); z-index: 1; }
-.results .open > * { background: #14191c !important; }
+.results > * > tr > * { padding-inline: 8px; }
+.results > * > tr > :first-child { padding: 0 2px; width: 30px; }
+.results > * > tr:not(.expanded) > :nth-child(2), .results > * > tr:not(.expanded) > :last-child { position: sticky; background: var(--panel); z-index: 1; }
+.results > * > tr:not(.expanded) > :nth-child(2) { left: 0; white-space: normal; min-width: 210px; text-align: left; }
+.results > * > tr:not(.expanded) > :last-child { right: 0; box-shadow: -10px 0 10px -8px #0009; }
+.results > tbody > tr:is(.open, :hover):not(.expanded) > * { background: #14191c; }
+/* The details stay in view while the wide table scrolls under them. */
+.results-box { container-type: inline-size; }
+.expanded .details { position: sticky; left: 14px; width: calc(100cqw - 28px); }
 .expand { width: 30px; height: 34px; background: none; border: 0; color: var(--dim); }
 .expanded > td, .grid tbody tr.expanded:hover > td { text-align: left !important; white-space: normal; background: var(--well); padding: 14px; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -287,6 +295,8 @@ select { padding-right: 6px; }
 
 /* ---------- pages */
 .item-title { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+
+.item-title > div:nth-child(2) { flex: 1 1 200px; min-width: 0; }
 .item-tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: 0 1 360px; }
 .item-tools .search { flex: 1; }
 .rejects { display: grid; gap: 2px 30px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
@@ -337,7 +347,7 @@ select { padding-right: 6px; }
 .copy-fields { display: flex; gap: 6px; flex-wrap: wrap; }
 .copy-fields.big { display: grid; grid-template-columns: 1.5fr 1fr 1.2fr; gap: 10px; }
 .big-copy { flex-direction: column; align-items: flex-start; gap: 2px; min-height: 84px; padding: 12px 16px; text-align: left; }
-.big-copy span { font-size: 25px; font-weight: 650; line-height: 1.15; overflow-wrap: anywhere; white-space: normal; }
+.big-copy span { font-size: 25px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; white-space: normal; }
 .big-copy small { font-weight: 400; }
 
 .guided { display: grid; gap: 18px; max-width: 900px; width: 100%; margin: 6px auto; }
@@ -409,7 +419,9 @@ dialog::backdrop { background: #05070899; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat dd { font-size: 20px; }
   .card-grid, .card-grid.wide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .books { gap: 8px; }
+  .books { gap: 12px; }
+  .books > * { min-width: 0; }
+  .book :is(th, td):nth-child(3) { display: none; }
   .book th, .book td { padding: 4px; font-size: 14.5px; }
   .chart-box { height: 260px; }
   .item-tools { flex: 1 1 100%; margin: 0; }
@@ -421,9 +433,9 @@ dialog::backdrop { background: #05070899; }
   .order .copy-fields .btn { flex: 1; }
   .copy-fields.big { grid-template-columns: 1fr 1fr; }
   .copy-fields.big > :first-child { grid-column: 1 / -1; }
-  .guided-actions { grid-template-columns: 1fr 1fr; }
+  .guided-actions { position: sticky; bottom: var(--tabs); grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 -13px; padding: 10px 13px; background: var(--panel); border-top: 1px solid var(--line); }
+  .guided-actions .btn { padding-inline: 6px; }
   .guided-actions .primary { grid-column: 1 / -1; grid-row: 1; min-height: 58px; }
-  .guided-actions > :nth-child(3) { grid-column: 1 / -1; }
   .guided-name .icon { width: 48px; height: 48px; }
   .export-list { grid-template-columns: 1fr; gap: 4px; }
   .export-list .btn { margin-top: 8px; }

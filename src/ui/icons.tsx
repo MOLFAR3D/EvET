@@ -15,5 +15,5 @@ const PATHS = {
 export type IconName = keyof typeof PATHS;
 
 export const NavIcon = ({ name }: { name: IconName }) => (
-  <svg className={`nav-icon ${name}`} viewBox="0 0 20 20" aria-hidden="true"><path d={PATHS[name]} /></svg>
+  <svg className={`nav-icon icon-${name}`} viewBox="0 0 20 20" aria-hidden="true"><path d={PATHS[name]} /></svg>
 );

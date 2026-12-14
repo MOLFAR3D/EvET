@@ -61,6 +61,8 @@ export interface Analysis {
   buyDepth: Depth;
   sellDepth: Depth;
   stats: Record<Period, PeriodStats | null>;
+  /** Estimated part of regional volume that reaches buy orders, 0 to 1. */
+  buyShare: number | null;
   rec: Recommendation;
   score: Score;
   flags: Flag[];
@@ -83,6 +85,25 @@ export function freshnessOf(d: DataStamp, staleMinutes: number, now: number): Fr
 export function typicalFlow(s: PeriodStats | null): number {
   if (!s) return 0;
   return s.medianDailyVolume > 0 ? Math.min(s.avgDailyVolume, s.medianDailyVolume) : s.avgDailyVolume / 2;
+}
+
+/**
+ * Part of the traded volume that reaches buy orders, 0 to 1. The average trade price lies between
+ * the two sides: near the selling price almost everything was bought from sell orders.
+ * An estimate from regional history. Null when the spread is too narrow or the market has moved.
+ */
+export function buySideShare(average: number, bid: number, ask: number): number | null {
+  if (!(bid > 0) || ask < bid * 1.05) return null;
+  const x = (average - bid) / (ask - bid);
+  return x < -0.25 || x > 1.25 ? null : 1 - Math.min(1, Math.max(0, x));
+}
+
+/** Balanced trade counts in full, the weaker side of an unbalanced one in proportion. */
+const sideFactor = (share: number | null) => (share === null ? 1 : Math.min(1, share * 2));
+
+/** Daily units both orders can realistically compete for: the weaker side sets the pace. */
+export function usableFlow(stats: PeriodStats | null, buyShare: number | null): number {
+  return typicalFlow(stats) * (buyShare === null ? 1 : sideFactor(Math.min(buyShare, 1 - buyShare)));
 }
 
 interface Spot {
@@ -113,37 +134,38 @@ const ORDER_WORDS = {
   sell: { front: 'підрізає найдешевший ордер продажу на один крок ціни', join: 'стає поруч із найдешевшим ордером продажу', behind: 'стоїть трохи вище найдешевшого ордера продажу' },
 };
 
-function explainSpot(side: 'buy' | 'sell', s: Spot, flow: number): string {
+function explainSpot(side: 'buy' | 'sell', s: Spot, flow: number, share: number | null): string {
   const w = ORDER_WORDS[side];
   const name = side === 'buy' ? 'Купівля' : 'Продаж';
   if (s.placement === 'outbid')
-    return `${name} ${fmtPrice(s.price)}: ${w.front}, бо черга за найкращою ціною задовга для денного обсягу ${fmtQty(flow)} од.`;
+    return `${name} ${fmtPrice(s.price)}: ${w.front}, бо черга за найкращою ціною задовга для обсягу ${fmtQty(flow * (share ?? 1))} од. на день${share === null ? '' : ` з цього боку ринку (оцінка)`}.`;
   return `${name} ${fmtPrice(s.price)}: ${s.placement === 'join' ? w.join : w.behind}. Попереду ${fmtQty(s.ahead)} од., це ${fmtPct((s.ahead / flow) * 100, 0)} денного обсягу регіону, тож гнатися за першим місцем немає потреби.`;
 }
 
-export function recommend(book: BookEntry, stats: PeriodStats | null, s: Settings): Recommendation {
+export function recommend(book: BookEntry, stats: PeriodStats | null, s: Settings, buyShare: number | null = null): Recommendation {
   const p = PROFILES[s.riskProfile];
   const flow = typicalFlow(stats);
-  const allowed = flow * p.queueShare;
+  const sellShare = buyShare === null ? null : 1 - buyShare;
+  const allowed = (share: number | null) => flow * p.queueShare * sideFactor(share);
   const reasons: string[] = [];
   const none: Recommendation = {
     buyPrice: null, sellPrice: null, buyPlacement: null, sellPlacement: null, qty: 0, worthwhile: false, trade: null, tradeQty: 0, breakEven: null, reasons,
   };
 
-  let sell = chooseSpot(book.book.sells, 'sell', allowed, p.maxOffset);
+  let sell = chooseSpot(book.book.sells, 'sell', allowed(sellShare), p.maxOffset);
   if (sell) {
     const usual = stats ? stats.typicalHigh : null;
     if (usual && sell.price > usual * 1.1) {
       reasons.push(`Найдешевший продаж ${fmtPrice(sell.price)} помітно вищий за звичний денний максимум ${fmtPrice(usual)} за ${stats!.period} дн. Ціль знижено до звичного рівня.`);
       sell = { price: floorToTick(usual), placement: 'history', ahead: 0 };
-    } else reasons.push(explainSpot('sell', sell, flow));
+    } else reasons.push(explainSpot('sell', sell, flow, sellShare));
   } else if (stats) {
     sell = { price: floorToTick(stats.typicalHigh), placement: 'history', ahead: 0 };
     reasons.push(`Ордерів продажу на станції немає. Ціль ${fmtPrice(sell.price)} взято зі звичного денного максимуму, вона не підтверджена ринком.`);
   }
 
-  let buy = chooseSpot(book.book.buys, 'buy', allowed, p.maxOffset);
-  if (buy) reasons.push(explainSpot('buy', buy, flow));
+  let buy = chooseSpot(book.book.buys, 'buy', allowed(buyShare), p.maxOffset);
+  if (buy) reasons.push(explainSpot('buy', buy, flow, buyShare));
   else if (stats) {
     buy = { price: ceilToTick(stats.typicalLow), placement: 'history', ahead: 0 };
     reasons.push(`Доступних ордерів купівлі немає. Ціну ${fmtPrice(buy.price)} взято зі звичного денного мінімуму.`);
@@ -158,7 +180,8 @@ export function recommend(book: BookEntry, stats: PeriodStats | null, s: Setting
   };
   const cap = Math.min(itemCap(s), s.budget);
   const affordable = (price: number) => maxAffordableQty({ ...base, buyPrice: price }, cap);
-  const volumeCap = flow > 0 ? Math.max(1, Math.floor(flow * p.volumeShare)) : 0;
+  const usable = usableFlow(stats, buyShare);
+  const volumeCap = usable > 0 ? Math.max(1, Math.floor(usable * p.volumeShare)) : 0;
   const sized = (price: number) => Math.max(1, Math.min(affordable(price), volumeCap || Infinity));
 
   // The purchase price may be lowered a little to reach the minimum ROI, but not out of the market.
@@ -179,10 +202,10 @@ export function recommend(book: BookEntry, stats: PeriodStats | null, s: Setting
   if (trade.netProfit < 0)
     reasons.push(`Після комісій пара збиткова: ${fmtPct(trade.netRoi)}. Спред менший за витрати на ордери й податок.`);
   else if (!worthwhile) reasons.push(`Чистий ROI ${fmtPct(trade.netRoi)} нижчий за ваш мінімум ${fmtPct(s.minRoi)}.`);
-  else if (volumeCap === 0) reasons.push('Кількість не пропонується: немає історії торгів, тож обсяг невідомий.');
+  else if (volumeCap === 0) reasons.push(flow > 0 ? 'Кількість не пропонується: до одного з двох ордерів угоди майже не доходять.' : 'Кількість не пропонується: немає історії торгів, тож обсяг невідомий.');
   else if (can === 0) reasons.push(`Одна одиниця дорожча за ліміт на предмет ${fmtShort(cap)} ISK.`);
   else if (volumeCap <= can)
-    reasons.push(`Кількість ${fmtQty(qty)} обмежена обсягом: не більше ${fmtPct(p.volumeShare * 100, 0)} звичного денного обсягу регіону (${fmtQty(flow)} од.).`);
+    reasons.push(`Кількість ${fmtQty(qty)} обмежена обсягом: не більше ${fmtPct(p.volumeShare * 100, 0)} звичного денного обсягу регіону (${fmtQty(flow)} од.)${usable < flow * 0.8 ? ', зменшеного, бо угоди йдуть переважно з одного боку ринку' : ''}.`);
   else reasons.push(`Кількість ${fmtQty(qty)} обмежена капіталом: не більше ${fmtPct(s.maxAllocation, 0)} бюджету на один предмет.`);
 
   return {
@@ -215,12 +238,19 @@ function findFlags(a: Omit<Analysis, 'flags' | 'score' | 'risk'>, stats: PeriodS
       add('low-volume', 'danger', `Дуже мало угод: ${fmtQty(stats.avgDailyTrades)} на день, активних днів ${stats.activeDays} з ${stats.period}.`);
     if (stats.priceSpike > 1.5 || stats.lastAverage > stats.average * 1.3)
       add('price-spike', 'danger', `Стрибок ціни: до ${fmtPct((stats.priceSpike - 1) * 100, 0)} понад звичний рівень періоду.`);
+    if (stats.trend < -15)
+      add('falling', stats.trend < -35 ? 'danger' : 'warn', `Ціна падає: ${fmtPct(stats.trend)} за ${stats.period} дн. Поки ордер купівлі виконається, продаж може подешевшати.`);
     if (stats.volatility !== null && stats.volatility > p.maxVolatility)
       add('volatility', 'warn', `Ціна коливається на ${fmtPct(stats.volatility)} за день, для вашого профілю межа ${fmtPct(p.maxVolatility, 0)}.`);
     // History shows whether trades really happen near the planned prices.
-    if (a.rec.buyPrice !== null && stats.typicalLow > a.rec.buyPrice * 1.03)
+    const share = a.buyShare;
+    const oneWay = (side: 'buy' | 'sell', part: number) =>
+      add(`${side}-unproven`, part < 0.1 ? 'danger' : 'warn', `До ордерів ${side === 'buy' ? 'купівлі' : 'продажу'} доходить приблизно ${fmtPct(part * 100, 0)} обсягу регіону, близько ${fmtQty(typicalFlow(stats) * part)} од. на день. Ваш ордер може чекати довго або не виконатися.`);
+    if (share !== null && share < 0.2) oneWay('buy', share);
+    else if (a.rec.buyPrice !== null && stats.typicalLow > a.rec.buyPrice * 1.03)
       add('buy-unproven', 'warn', `За ціною купівлі рідко торгують: звичний денний мінімум у регіоні ${fmtPrice(stats.typicalLow)}.`);
-    if (a.rec.sellPrice !== null && stats.typicalHigh < a.rec.sellPrice * 0.97)
+    if (share !== null && share > 0.8) oneWay('sell', 1 - share);
+    else if (a.rec.sellPrice !== null && stats.typicalHigh < a.rec.sellPrice * 0.97)
       add('sell-unproven', 'warn', `За ціною продажу рідко торгують: звичний денний максимум у регіоні ${fmtPrice(stats.typicalHigh)}.`);
     const signs: string[] = [];
     if (a.bestSell !== null && a.bestSell > stats.max * 1.2) signs.push('продаж дорожчий за максимум періоду');
@@ -254,7 +284,8 @@ function scoreOf(a: Omit<Analysis, 'score' | 'risk'>, stats: PeriodStats | null,
   const used = trade && qty > 0 ? trade.requiredCapital / Math.max(1, itemCap(s)) : 0;
   const age = Math.max(0, now - a.book.lastModified) / 60_000;
   const has = (id: string) => a.flags.find((f) => f.id === id);
-  const spoiled = (has('manipulation') ? 60 : 0) + (has('buy-unproven') ? 35 : 0) + (has('sell-unproven') ? 35 : 0) + (has('price-spike') ? 40 : 0) + (has('wide-spread') ? (has('wide-spread')!.severity === 'danger' ? 60 : 30) : 0);
+  const dead = [has('buy-unproven'), has('sell-unproven')].some((f) => f?.severity === 'danger');
+  const spoiled = (has('manipulation') ? 60 : 0) + (has('buy-unproven') ? (dead ? 60 : 35) : 0) + (has('sell-unproven') ? (dead ? 60 : 35) : 0) + (has('price-spike') ? 40 : 0) + (has('falling') ? 25 : 0) + (has('wide-spread') ? (has('wide-spread')!.severity === 'danger' ? 60 : 30) : 0);
 
   const values: Record<ScoreKey, [number, string]> = {
     roi: [clamp(roi <= pref ? (roi / pref) * 80 : 80 + ((roi - pref) / pref) * 20), `${fmtPct(roi)} при бажаних ${fmtPct(pref)}`],
@@ -282,6 +313,8 @@ function scoreOf(a: Omit<Analysis, 'score' | 'risk'>, stats: PeriodStats | null,
   if (has('short-history')) caps.push({ limit: 30, reason: 'недостатньо історії' });
   if (has('low-volume')) caps.push({ limit: 30, reason: 'дуже мало угод' });
   if (has('manipulation')) caps.push({ limit: 45, reason: 'ознаки маніпуляції' });
+  if (has('falling')?.severity === 'danger') caps.push({ limit: 50, reason: 'ціна стрімко падає' });
+  if (dead) caps.push({ limit: 50, reason: 'за однією з цін майже немає угод' });
   if (a.freshness === 'stale') caps.push({ limit: 60, reason: 'застарілі дані' });
   const raw = parts.reduce((x, part) => x + part.points, 0);
   return { total: Math.round(Math.min(raw, ...caps.map((c) => c.limit))), parts, caps: caps.filter((c) => c.limit < raw) };
@@ -301,12 +334,16 @@ export function analyze(typeId: number, book: BookEntry, history: HistoryEntry |
   const bestBuy = book.book.buys[0]?.[0] ?? null;
   const bestSell = book.book.sells[0]?.[0] ?? null;
   const spread = bestBuy !== null && bestSell !== null ? bestSell - bestBuy : null;
+  const recent = stats[7] ?? main;
+  // An inflated lowest offer says nothing about where trades happen, the usual high replaces it.
+  const ask = bestSell !== null && main ? Math.min(bestSell, main.typicalHigh * 1.1) : bestSell;
+  const buyShare = recent && bestBuy !== null && ask !== null ? buySideShare(recent.average, bestBuy, ask) : null;
   const base = {
     typeId, bestBuy, bestSell, spread,
     spreadPct: spread !== null ? (spread / bestBuy!) * 100 : null,
     buyDepth: depthWithin(book.book.buys, DEPTH_PERCENT),
     sellDepth: depthWithin(book.book.sells, DEPTH_PERCENT),
-    stats, rec: recommend(book, main, s),
+    stats, buyShare, rec: recommend(book, main, s, buyShare),
     liquidity: liquidityOf(main),
     freshness: freshnessOf(book, s.staleMinutes, now),
     book, history,

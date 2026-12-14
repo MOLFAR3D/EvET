@@ -1,4 +1,4 @@
-import { typicalFlow, type Analysis, type Risk } from './analyze';
+import { usableFlow, type Analysis, type Risk } from './analyze';
 import { tradeInput, type BasketItem } from './basket';
 import { computeTrade, maxAffordableQty } from './finance';
 import { fmtPct, fmtQty, fmtShort } from './format';
@@ -54,8 +54,8 @@ export function optimize(items: BasketItem[], analyses: ReadonlyMap<number, Anal
     const affordable = maxAffordableQty(tradeInput(item, s), cap);
     if (!a) return { ...w, reason: 'Немає ринкових даних. Оновіть ринок і повторіть.' };
     if (affordable === 0) return { ...w, reason: `Одна одиниця дорожча за ліміт на предмет ${fmtShort(cap)} ISK.` };
-    const flow = typicalFlow(a.stats[s.period]);
-    if (flow <= 0) return { ...w, reason: 'Обсяг торгів невідомий.' };
+    const flow = usableFlow(a.stats[s.period], a.buyShare);
+    if (flow <= 0) return { ...w, reason: 'Обсяг торгів невідомий або йде лише з одного боку ринку.' };
     const byVolume = Math.max(1, Math.floor(flow * PROFILES[s.riskProfile].volumeShare));
     const max = Math.min(affordable, byVolume);
     const { netRoi } = computeTrade({ ...tradeInput(item, s), qty: max });

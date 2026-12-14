@@ -223,7 +223,8 @@ export class EsiClient {
       } finally {
         this.release();
       }
-      if (attempt >= this.maxRetries) throw failure;
+      // Without a network long pauses only keep the player waiting for the same answer.
+      if (attempt >= (failure.kind === 'network' ? Math.min(2, this.maxRetries) : this.maxRetries)) throw failure;
       await this.sleep(Math.max(retryAfter, 500 * 2 ** attempt * (0.75 + Math.random() / 2)), opt.signal);
     }
   }

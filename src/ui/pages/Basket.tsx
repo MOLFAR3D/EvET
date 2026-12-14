@@ -12,9 +12,11 @@ import { FeeFields, MainFields, ModeFields } from '../TradeFields';
 function OptimizerDialog({ proposal, items, onClose }: { proposal: Allocation; items: BasketItem[]; onClose: () => void }) {
   const s = useStore(settingsStore);
   const [qty, setQty] = useState(() => new Map(proposal.lines.map((l) => [l.typeId, l.qty])));
-  const [removeZero, setRemoveZero] = useState(false);
+  const [removeZero, setRemoveZero] = useState(true);
   const next = items.map((i) => ({ ...i, qty: qty.get(i.typeId) ?? i.qty }));
-  const t = basketTotals(next, s);
+  // Exactly what the button will save, so the totals below never differ from the result.
+  const applied = removeZero ? next.filter((i) => i.qty > 0) : next.map((i, n) => (i.qty > 0 ? i : items[n]!));
+  const t = basketTotals(applied, s);
   const zero = next.filter((i) => i.qty === 0).length;
   const over = t.remaining < -0.005;
   return (
@@ -22,8 +24,7 @@ function OptimizerDialog({ proposal, items, onClose }: { proposal: Allocation; i
       <>
         <button type="button" className="btn" onClick={onClose}>Відхилити</button>
         <button type="button" className="btn primary" disabled={over || zero === next.length} onClick={() => {
-          // Items without a share keep their old quantity unless the player chose to remove them.
-          basketStore.set(removeZero ? next.filter((i) => i.qty > 0) : next.map((i, n) => (i.qty > 0 ? i : items[n]!)));
+          basketStore.set(applied);
           toast('Розподіл застосовано');
           onClose();
         }}>Застосувати до кошика</button>
@@ -54,7 +55,7 @@ function OptimizerDialog({ proposal, items, onClose }: { proposal: Allocation; i
         <Stat label="ROI">{fmtPct(t.roi)}</Stat>
       </dl>
       {over && <p className="notice danger">Кількості перевищують бюджет. Зменште їх, щоб застосувати.</p>}
-      {zero > 0 && <label className="check"><input type="checkbox" checked={removeZero} onChange={(e) => setRemoveZero(e.target.checked)} /> Прибрати з кошика предмети з нульовою часткою ({zero}). Інакше вони лишаться зі старою кількістю.</label>}
+      {zero > 0 && <label className="check"><input type="checkbox" checked={removeZero} onChange={(e) => setRemoveZero(e.target.checked)} /> Прибрати з кошика предмети з нульовою часткою ({zero}). Без позначки вони лишаться зі старою кількістю.</label>}
     </Dialog>
   );
 }

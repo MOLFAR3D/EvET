@@ -1,4 +1,6 @@
-import '@fontsource-variable/sofia-sans-semi-condensed';
+import '@fontsource/fira-sans-condensed/400.css';
+import '@fontsource/fira-sans-condensed/500.css';
+import '@fontsource/fira-sans-condensed/600.css';
 import './ui/styles.css';
 import { createRoot } from 'react-dom/client';
 import { start } from './state/app';

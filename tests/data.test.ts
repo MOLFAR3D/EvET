@@ -137,8 +137,15 @@ describe('history statistics', () => {
   it('measures a straight trend', () => {
     const days = Array.from({ length: 7 }, (_, i) => day(`2026-12-${String(7 + i).padStart(2, '0')}`, 100 + i, 10));
     const s = periodStats(days, 7, NOW)!;
-    expect(s.trend).toBeCloseTo((6 / 103) * 100, 6);
+    expect(s.trend).toBeCloseTo((105.5 / 100.5 - 1) * 100, 6);
     expect(s.volatility).toBeLessThan(0.1);
+  });
+  it('does not let one odd day or a collapse push the trend below -100%', () => {
+    const days = (f: (i: number) => number) => Array.from({ length: 30 }, (_, i) => day(new Date(NOW - (30 - i) * 86_400_000).toISOString().slice(0, 10), f(i), 10));
+    expect(periodStats(days((i) => (i === 2 ? 9000 : 100)), 30, NOW)!.trend).toBe(0);
+    const fall = periodStats(days((i) => (i < 8 ? 10_000 : 10)), 30, NOW)!.trend;
+    expect(fall).toBeLessThan(-99);
+    expect(fall).toBeGreaterThanOrEqual(-100);
   });
   it('is null without data in the period', () => {
     expect(periodStats([day('2026-01-01', 1, 1)], 30, NOW)).toBeNull();

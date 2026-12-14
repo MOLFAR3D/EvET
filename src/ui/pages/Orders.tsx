@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
+import { readQueue } from '../../core/backup';
 import { planText } from '../../core/exports';
 import { buildQueue, mergeQueue, multibuyText, multisellPricesText, plainNumber, quickbarText, STATUS_LABELS, type OrderStatus, type PlannedOrder } from '../../core/orderGen';
 import { basketStore, currentHub, queueStore, settingsStore, toast } from '../../state/app';
@@ -143,7 +144,8 @@ export function Orders() {
   const [reset, setReset] = useState(false);
   const fresh = useMemo(() => buildQueue(basket, s), [basket, s]);
   const merged = useMemo(() => mergeQueue(fresh, queue), [fresh, queue]);
-  const changed = JSON.stringify(merged) !== JSON.stringify(queue);
+  // The reader gives both lists the same field order, saved data may differ in it.
+  const changed = JSON.stringify(readQueue(merged)) !== JSON.stringify(readQueue(queue));
   const plan = planText(basket, s, currentHub(), Date.now());
   const generate = () => {
     queueStore.set(merged);

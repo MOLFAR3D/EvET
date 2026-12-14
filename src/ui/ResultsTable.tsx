@@ -20,7 +20,7 @@ const PAGE = 40;
 
 const tone = (v: number | null | undefined) => (v === null || v === undefined ? '' : v > 0 ? 'pos' : v < 0 ? 'neg' : '');
 
-export function ActionButtons({ a, full }: { a: Analysis; full?: boolean }) {
+export function ActionButtons({ a, full, here }: { a: Analysis; full?: boolean; here?: boolean }) {
   const inBasket = useStore(basketStore).some((i) => i.typeId === a.typeId);
   const watched = useStore(watchStore).some((w) => w.typeId === a.typeId);
   const name = sde().name(a.typeId);
@@ -29,7 +29,7 @@ export function ActionButtons({ a, full }: { a: Analysis; full?: boolean }) {
       <button type="button" className={cx('btn', full && 'primary', 'small')} disabled={inBasket} aria-label={`До торгового кошика: ${name}`} onClick={() => addToBasket(a)}>
         {inBasket ? 'У кошику' : full ? 'До торгового кошика' : '+ Кошик'}
       </button>
-      {full && <a className="btn small" href={`#/item/${a.typeId}`}>Детальний аналіз</a>}
+      {full && !here && <a className="btn small" href={`#/item/${a.typeId}`}>Детальний аналіз</a>}
       <button type="button" className={cx('btn small', watched && 'on')} aria-pressed={watched} aria-label={`До списку спостереження: ${name}`} title="До списку спостереження" onClick={() => toggleWatch(a.typeId)}>
         {full ? (watched ? 'У списку спостереження' : 'До списку спостереження') : watched ? '★' : '☆'}
       </button>
@@ -53,6 +53,7 @@ export function ItemDetails({ a }: { a: Analysis }) {
           <dt>Ті самі ордери по регіону</dt><dd>{fmtQty(b.regionBuyOrders)} / {fmtQty(b.regionSellOrders)}</dd>
           <dt>Глибина купівлі, {DEPTH_PERCENT}%</dt><dd>{fmtQty(a.buyDepth.volume)} од., <Isk v={a.buyDepth.value} /> ISK</dd>
           <dt>Глибина продажу, {DEPTH_PERCENT}%</dt><dd>{fmtQty(a.sellDepth.volume)} од., <Isk v={a.sellDepth.value} /> ISK</dd>
+          <dt title="Оцінка за середньою ціною угод за 7 днів">Обсяг через ордери купівлі</dt><dd>{a.buyShare === null ? '—' : `≈ ${fmtPct(a.buyShare * 100, 0)}`}</dd>
           <dt>Оновлено</dt><dd>{fmtDateTime(a.book.lastModified)}</dd>
         </dl>
         <div className="table-scroll">
@@ -140,7 +141,7 @@ export function ResultsTable({ list, initialSort = 'score' }: { list: Analysis[]
         <label>Сортувати <select value={sort.id} onChange={(e) => setSort({ id: e.target.value, desc: e.target.value !== 'name' })}>{columns.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
         <button type="button" className="btn small" onClick={() => setSort((s) => ({ ...s, desc: !s.desc }))} aria-label="Змінити напрям сортування">{sort.desc ? '↓' : '↑'}</button>
       </div>
-      <div className="table-scroll desktop-only">
+      <div className="table-scroll results-box desktop-only">
         <table className="grid results">
           <thead>
             <tr>
@@ -179,7 +180,7 @@ export function ResultsTable({ list, initialSort = 'score' }: { list: Analysis[]
               <div><dt>Рек. продаж</dt><dd>{get('recSell', a)}</dd></div>
               <div><dt>Обсяг/день</dt><dd>{get('volume', a)}</dd></div>
             </dl>
-            <div className="card-tags"><RiskBadge v={a.risk} /><LiquidityBadge v={a.liquidity} /><FreshBadge a={a} now={now} /></div>
+            <div className="card-tags"><RiskBadge v={a.risk} named /><LiquidityBadge v={a.liquidity} named /><FreshBadge a={a} now={now} /></div>
             <div className="card-foot">
               <ActionButtons a={a} />
               <button type="button" className="btn small" aria-expanded={open === a.typeId} onClick={() => setOpen(open === a.typeId ? null : a.typeId)}>{open === a.typeId ? 'Згорнути' : 'Подробиці'}</button>

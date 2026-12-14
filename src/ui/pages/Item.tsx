@@ -144,10 +144,10 @@ export function Item({ arg }: { arg: string }) {
               <Stat label="Чистий ROI" tone={(a.rec.trade?.netRoi ?? 0) >= 0 ? 'pos' : 'neg'} note={a.rec.worthwhile ? 'вище мінімуму' : 'нижче мінімуму'}>{fmtPct(a.rec.trade?.netRoi)}</Stat>
               <Stat label="Оцінка" note="не гарантія прибутку"><ScoreBar v={a.score.total} /></Stat>
               <Stat label="Обсяг на день" note={`весь регіон, ${settings.period} дн.`}>{fmtQty(stats?.avgDailyVolume)}</Stat>
+              <Stat label="Через ордери купівлі" note="оцінка за 7 дн." tone={a.buyShare !== null && (a.buyShare < 0.1 || a.buyShare > 0.9) ? 'neg' : undefined}>{a.buyShare === null ? '—' : `≈ ${fmtPct(a.buyShare * 100, 0)}`}</Stat>
             </dl>
-            <div className="card-tags"><span>Ризик <RiskBadge v={a.risk} /></span><span>Ліквідність <LiquidityBadge v={a.liquidity} /></span><FreshBadge a={a} now={now} /></div>
-            <ActionButtons a={a} full />
-            <a className="btn small" href={`#/builder/${id}`}>Відкрити в конструкторі</a>
+            <div className="card-tags"><RiskBadge v={a.risk} named /><LiquidityBadge v={a.liquidity} named /><FreshBadge a={a} now={now} /></div>
+            <div className="row"><ActionButtons a={a} full here /><a className="btn small" href={`#/builder/${id}`}>Відкрити в конструкторі</a></div>
           </Panel>
 
           <div className="split wide-left">

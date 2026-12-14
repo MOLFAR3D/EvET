@@ -117,6 +117,9 @@ export function itemNotices(i: BasketItem, s: Settings, a: Analysis | null): Not
     out.push({ severity: 'danger', text: `Ціна купівлі не нижча за найдешевший продаж ${fmtPrice(a.bestSell)}: ордер виконається одразу як миттєва купівля.` });
   if (i.sellMode === 'passive' && a.bestBuy !== null && i.sellPrice <= a.bestBuy)
     out.push({ severity: 'danger', text: `Ціна продажу не вища за найкращу купівлю ${fmtPrice(a.bestBuy)}: ордер виконається одразу як миттєвий продаж.` });
+  // Market dangers that do not depend on the planned prices alone.
+  const relevant = new Set([...(i.buyMode === 'passive' ? ['buy-unproven'] : []), ...(i.sellMode === 'passive' ? ['sell-unproven'] : []), 'falling', 'price-spike', 'manipulation', 'low-volume', 'short-history']);
+  for (const f of a.flags) if (f.severity === 'danger' && relevant.has(f.id)) out.push({ severity: 'danger', text: f.text });
   if (a.bestSell !== null && r.netProfit >= 0) {
     const today = computeTrade({ ...tradeInput(i, s), sellPrice: Math.min(i.sellPrice, a.bestSell) });
     if (today.netRoi < 0) out.push({ severity: 'danger', text: `Ринок змінився: найдешевший продаж уже ${fmtPrice(a.bestSell)}, за такою ціною план збитковий.` });
@@ -133,6 +136,6 @@ export function basketNotices(items: BasketItem[], s: Settings): Notice[] {
   if (t.buyOrders > s.orderSlots) out.push({ severity: 'danger', text: `Ордерів купівлі ${t.buyOrders}, а слотів лише ${s.orderSlots}.` });
   else if (t.buyOrders + t.sellOrders > s.orderSlots)
     out.push({ severity: 'warn', text: `Купівля й продаж разом займуть ${t.buyOrders + t.sellOrders} слотів із ${s.orderSlots}. Виставляйте продажі після того, як закриються купівлі.` });
-  if (items.length > 1 && t.concentration > 50) out.push({ severity: 'warn', text: `На один предмет припадає ${fmtPct(t.concentration, 0)} запланованого капіталу.` });
+  if (items.length > 2 && t.concentration > 50) out.push({ severity: 'warn', text: `На один предмет припадає ${fmtPct(t.concentration, 0)} запланованого капіталу.` });
   return out;
 }

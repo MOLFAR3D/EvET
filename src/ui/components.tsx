@@ -50,10 +50,10 @@ export function Badge({ tone = 'dim', children, title }: { tone?: 'ok' | 'warn' 
 }
 
 const RISK: Record<Risk, [string, 'ok' | 'warn' | 'bad']> = { low: ['Низький', 'ok'], medium: ['Середній', 'warn'], high: ['Високий', 'bad'] };
-export const RiskBadge = ({ v }: { v: Risk }) => <Badge tone={RISK[v][1]}>{RISK[v][0]}</Badge>;
+export const RiskBadge = ({ v, named }: { v: Risk; named?: boolean }) => <Badge tone={RISK[v][1]}>{named ? `Ризик ${RISK[v][0].toLowerCase()}` : RISK[v][0]}</Badge>;
 
 const LIQ: Record<Liquidity, [string, 'ok' | 'info' | 'warn' | 'bad']> = { high: ['Висока', 'ok'], medium: ['Середня', 'info'], low: ['Низька', 'warn'], none: ['Невідома', 'bad'] };
-export const LiquidityBadge = ({ v }: { v: Liquidity }) => <Badge tone={LIQ[v][1]}>{LIQ[v][0]}</Badge>;
+export const LiquidityBadge = ({ v, named }: { v: Liquidity; named?: boolean }) => <Badge tone={LIQ[v][1]}>{named ? `Ліквідність ${LIQ[v][0].toLowerCase()}` : LIQ[v][0]}</Badge>;
 
 const FRESH: Record<Freshness, [string, 'ok' | 'info' | 'warn']> = { fresh: ['Актуальні', 'ok'], aging: ['З кешу', 'info'], stale: ['Застарілі', 'warn'] };
 export function FreshBadge({ a, now }: { a: Analysis; now: number }) {
