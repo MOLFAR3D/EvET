@@ -30,7 +30,7 @@ export function Overview() {
   const note = (k: 'totalCapital' | 'budget') => (s[k] === DEFAULT_SETTINGS[k] ? 'типове, введіть своє' : 'введено вручну');
   return (
     <>
-      <h1>Огляд</h1>
+      <h1>Командний центр</h1>
       <div className="quick">
         <button type="button" className="btn primary" disabled={running} onClick={() => { go('discover'); void startDiscovery(); }}>{running ? 'Пошук триває' : 'Знайти можливості'}</button>
         <a className="btn" href="#/scanner">Сканувати ринок</a>

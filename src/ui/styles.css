@@ -462,7 +462,7 @@ dialog::backdrop { background: #05070899; }
   .export-list .btn { margin-top: 8px; }
   .details-cols { grid-template-columns: minmax(0, 1fr); }
 
-  .tabs { position: fixed; z-index: 40; inset: auto 0 0; display: grid !important; grid-template-columns: repeat(5, 1fr); height: var(--tabs); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line-strong); }
+  .tabs { position: fixed; z-index: 40; inset: auto 0 0; display: grid !important; grid-auto-flow: column; grid-auto-columns: 1fr; height: var(--tabs); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line-strong); }
   .tabs > * { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; background: none; border: 0; padding: 0; color: var(--dim); text-decoration: none; font-size: 13.5px; }
   .tabs > [aria-current], .tabs > .current { color: var(--text); box-shadow: inset 0 2px var(--accent); }
   .tabs b { position: absolute; top: 5px; left: calc(50% + 9px); min-width: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 12px; line-height: 18px; text-align: center; }
