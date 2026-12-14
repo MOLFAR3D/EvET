@@ -31,6 +31,10 @@ export const watchStore = persistentStore<WatchItem[]>('watchlist', [], readWatc
 const readIds = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => Number.isSafeInteger(x) && (x as number) > 0) : []);
 /** Recently analyzed items, newest first. */
 export const recentStore = persistentStore<number[]>('recent', [], readIds);
+/** Loot pasted by the player for valuation. */
+export const lootText = persistentStore<string>('lootText', '', (v) => (typeof v === 'string' ? v : ''));
+/** Query of the reference search, shared between the command center and the exploration page. */
+export const refQuery = createStore('');
 export const scannerText = persistentStore<string>('scannerText', '', (v) => (typeof v === 'string' ? v : ''));
 
 interface SavedDiscovery {
@@ -100,7 +104,7 @@ export async function start(): Promise<void> {
   const r = await fetch(`${import.meta.env.BASE_URL}sde.json`);
   if (!r.ok) throw new Error(`Не вдалося завантажити довідник предметів (HTTP ${r.status}).`);
   sdeInstance = new Sde((await r.json()) as SdeFile);
-  await Promise.all([basketStore, queueStore, journalStore, operationStore, watchStore, recentStore, scannerText, savedDiscovery].map((s) => s.hydrate()));
+  await Promise.all([basketStore, queueStore, journalStore, operationStore, watchStore, recentStore, scannerText, lootText, savedDiscovery].map((s) => s.hydrate()));
   setInterval(() => clock.set(Date.now()), 30_000);
   setInterval(() => document.visibilityState === 'visible' && void checkApi(), 5 * 60_000);
   void checkApi();
@@ -242,7 +246,7 @@ export async function loadItem(id: number, signal?: AbortSignal): Promise<Market
 
 export interface Batch {
   running: boolean;
-  owner: 'scanner' | 'basket' | 'watchlist' | 'overview' | null;
+  owner: 'scanner' | 'basket' | 'watchlist' | 'overview' | 'ore' | 'gas' | 'loot' | null;
   done: number;
   total: number;
   /** Items of the last scanner run, in input order. */
@@ -279,6 +283,72 @@ export async function runBatch(ids: number[], owner: NonNullable<Batch['owner']>
     const { errors } = batch.get();
     toast(errors.length ? `Оновлено, помилок: ${errors.length}` : 'Ринкові дані оновлено', errors.length ? 'error' : 'ok');
   }
+}
+
+/** Puts locally saved data of the listed items on the screen. Costs no requests. */
+export async function showCached(ids: readonly number[]): Promise<void> {
+  const hub = currentHub();
+  await Promise.all(ids.filter((id) => !marketStore.get().has(id)).map(async (id) => {
+    const book = await market.cachedBook(hub, id).catch(() => null);
+    if (!book) return;
+    const history = await market.cachedHistory(hub.regionId, id).catch(() => null);
+    if (hub.stationId === currentHub().stationId && !marketStore.get().has(id)) putInput(id, { book, history });
+  }));
+  flushInputs();
+}
+
+/**
+ * Prices of many items: all order books first, so values appear within seconds, then the slower history.
+ * Only `withHistory` items spend the history limit.
+ */
+export async function loadPrices(ids: readonly number[], owner: NonNullable<Batch['owner']>, withHistory: readonly number[] = ids): Promise<void> {
+  batchAbort?.abort();
+  const control = new AbortController();
+  batchAbort = control;
+  const hub = currentHub();
+  const { signal } = control;
+  const mine = () => batchAbort === control;
+  const step = (id: number, error?: unknown) => {
+    if (!mine()) return;
+    batch.set((b) => ({ ...b, done: b.done + 1, errors: error === undefined ? b.errors : [...b.errors, { id, text: errorText(error) }] }));
+  };
+  batch.set((b) => ({ ...b, running: true, owner, done: 0, total: ids.length + withHistory.length, errors: [] }));
+  const books = new Map<number, MarketInput>();
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const b = await market.book(hub, id, signal);
+      const input: MarketInput = { book: b.entry, history: await market.cachedHistory(hub.regionId, id).catch(() => null), ...(b.staleReason ? { problem: b.staleReason } : {}) };
+      books.set(id, input);
+      if (!signal.aborted) putInput(id, input);
+      step(id, b.staleReason);
+    } catch (e) {
+      if (isAbort(e)) return;
+      noteError(e);
+      step(id, e);
+    }
+  }));
+  flushInputs();
+  await Promise.all(withHistory.map(async (id) => {
+    if (signal.aborted) return;
+    const input = books.get(id);
+    if (!input) return step(id);
+    try {
+      const h = await market.history(hub.regionId, id, signal);
+      if (!signal.aborted) putInput(id, { ...input, history: h.entry, ...(h.staleReason ? { problem: h.staleReason } : {}) });
+      step(id, h.staleReason);
+    } catch (e) {
+      if (isAbort(e)) return;
+      noteError(e);
+      step(id, e);
+    }
+  }));
+  if (!mine()) return;
+  flushInputs();
+  batch.set((b) => ({ ...b, running: false }));
+  if (signal.aborted) return;
+  const { errors } = batch.get();
+  if (!errors.length) noteSuccess();
+  toast(errors.length ? `Ціни оновлено, помилок: ${errors.length}` : 'Ціни оновлено', errors.length ? 'error' : 'ok');
 }
 
 // ---------- opportunity discovery

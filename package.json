@@ -11,6 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "sde": "node scripts/build-sde.mjs",
+    "intel": "node scripts/build-intel.mjs",
     "verify:esi": "vitest run --config vitest.live.config.ts"
   },
   "dependencies": {

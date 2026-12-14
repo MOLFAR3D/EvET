@@ -6,6 +6,8 @@ export interface SdeFile {
   types: [id: number, name: string, group: number, volume: number][];
   groups: [id: number, parent: number, name: string][];
   hubs: Hub[];
+  /** Russian names that differ from the English ones. */
+  ru?: [id: number, name: string][];
 }
 
 export interface ItemType {
@@ -38,6 +40,12 @@ export class Sde {
     this.source = file.source;
     for (const [id, parent, name] of file.groups) this.groups.set(id, { parent, name });
     for (const [id, name, group, volume] of file.types) this.add({ id, name, group, volume });
+    // Lists copied from a Russian client and Cyrillic search find the same items. English names win a clash.
+    for (const [id, name] of file.ru ?? []) {
+      const t = this.types.get(id);
+      const key = normalizeName(name);
+      if (t && !this.byName.has(key)) this.byName.set(key, t);
+    }
   }
 
   add(t: ItemType): void {
@@ -78,8 +86,11 @@ export class Sde {
     if (q.length < 2) return [];
     const starts: ItemType[] = [];
     const contains: ItemType[] = [];
+    const seen = new Set<ItemType>();
     for (const [key, t] of this.byName) {
       const at = key.indexOf(q);
+      if (at < 0 || seen.has(t)) continue;
+      seen.add(t);
       if (at === 0) starts.push(t);
       else if (at > 0 && contains.length < limit * 4) contains.push(t);
     }

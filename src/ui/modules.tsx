@@ -4,6 +4,7 @@ import { Basket } from './pages/Basket';
 import { Builder } from './pages/Builder';
 import { Calculator } from './pages/Calculator';
 import { Discover } from './pages/Discover';
+import { Exploration } from './pages/Exploration';
 import { Journal } from './pages/Journal';
 import { Orders } from './pages/Orders';
 import { Overview } from './pages/Overview';
@@ -45,6 +46,7 @@ export const MODULES: ModuleDef[] = [
       { page: 'calculator', label: 'Калькулятор', render: Calculator },
     ],
   },
+  { id: 'exploration', label: 'Розвідка', tab: 'Розвідка', pages: [{ page: 'exploration', label: 'Розвідка', render: Exploration }] },
   { id: 'settings', label: 'Налаштування', pages: [{ page: 'settings', label: 'Налаштування', render: Settings }] },
 ];
 

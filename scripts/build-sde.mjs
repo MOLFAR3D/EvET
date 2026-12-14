@@ -58,6 +58,8 @@ const sde = {
   source: (await fetch(`${BASE}types.jsonl`, { method: 'HEAD', redirect: 'manual' })).headers.get('location'),
   // [typeID, name, marketGroupID, packaged volume m3]
   types: usable.map((t) => [t.typeID, t.name.en, t.marketGroupID, t.packagedVolume ?? t.volume ?? 0]).sort((a, b) => a[0] - b[0]),
+  // Russian names that differ from English, so lists copied from a Russian client are recognised.
+  ru: usable.filter((t) => t.name.ru && t.name.ru !== t.name.en).map((t) => [t.typeID, t.name.ru]).sort((a, b) => a[0] - b[0]),
   // [marketGroupID, parent or 0, name]
   groups: marketGroups.map((g) => [g.marketGroupID, g.parentGroupID ?? 0, g.name.en]),
   hubs,
