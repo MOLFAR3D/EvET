@@ -11,7 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "sde": "node scripts/build-sde.mjs",
-    "verify:esi": "node scripts/verify-esi.mjs"
+    "verify:esi": "vitest run --config vitest.live.config.ts"
   },
   "dependencies": {
     "idb": "^8.0.4",
