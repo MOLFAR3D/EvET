@@ -1,0 +1,140 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BACKUP_FORMAT, readBackup, readSettingsFile } from '../../core/backup';
+import { fmtQty } from '../../core/format';
+import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type ScoreKey, type Settings as S } from '../../core/settings';
+import { PERIODS } from '../../core/stats';
+import { cacheCount } from '../../data/db';
+import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore } from '../../state/app';
+import { useStore } from '../../state/store';
+import { Confirm, download, fileStamp, NumberInput, Panel, Select } from '../components';
+
+const saveJson = (name: string, v: unknown) => download(`${name}-${fileStamp()}.json`, JSON.stringify(v, null, 2), 'application/json');
+
+function FileButton({ children, onText }: { children: ReactNode; onText: (text: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="btn" onClick={() => ref.current!.click()}>{children}</button>
+      <input ref={ref} type="file" accept="application/json,.json" hidden onChange={async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (f) onText(await f.text());
+      }} />
+    </>
+  );
+}
+
+type Ask = { title: string; confirm: string; text: ReactNode; run: () => void | Promise<void> };
+
+export function Settings() {
+  const s = useStore(settingsStore);
+  const basket = useStore(basketStore);
+  const queue = useStore(queueStore);
+  const journal = useStore(journalStore);
+  const watch = useStore(watchStore);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [cached, setCached] = useState<number | null>(null);
+  useEffect(() => void cacheCount().then(setCached, () => setCached(null)), []);
+  const set = (p: Partial<S>) => settingsStore.set((x) => sanitizeSettings({ ...x, ...p }));
+  const weightSum = Object.values(s.weights).reduce((a, b) => a + b, 0);
+
+  const importSettings = (text: string) => {
+    try {
+      const next = readSettingsFile(text);
+      setAsk({ title: 'Замінити налаштування?', confirm: 'Замінити', text: <p>Буде застосовано профіль «{next.profileName}» з файлу. Кошик, журнал і список спостереження не зміняться.</p>, run: () => settingsStore.set(next) });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const importBackup = (text: string) => {
+    try {
+      const b = readBackup(text);
+      setAsk({
+        title: 'Відновити всі дані з файлу?', confirm: 'Замінити все',
+        text: <><p>У файлі: кошик {b.basket.length}, черга {b.queue.length}, експериментів {b.journal.length}, спостереження {b.watchlist.length}.</p><p>Поточні дані буде замінено: кошик {basket.length}, черга {queue.length}, експериментів {journal.length}, спостереження {watch.length}.</p></>,
+        run: async () => {
+          await restoreBackup(text);
+          toast('Дані відновлено');
+        },
+      });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+
+  return (
+    <>
+      <h1>Налаштування</h1>
+      <div className="split">
+        <Panel title="Торговий профіль">
+          <div className="fields">
+            <div className="field"><label htmlFor="profile">Назва профілю</label><span className="input"><input id="profile" maxLength={60} defaultValue={s.profileName} key={s.profileName} onBlur={(e) => set({ profileName: e.target.value })} /></span></div>
+            <NumberInput label="Загальний капітал" suffix="ISK" value={s.totalCapital} onChange={(totalCapital) => set({ totalCapital })} />
+            <NumberInput label="Торговий бюджет" suffix="ISK" value={s.budget} onChange={(budget) => set({ budget })} />
+            <NumberInput label="Слоти ордерів" whole min={1} max={305} value={s.orderSlots} onChange={(orderSlots) => set({ orderSlots })} />
+            <NumberInput label="Мінімальний ROI" suffix="%" max={1000} value={s.minRoi} onChange={(minRoi) => set({ minRoi })} />
+            <NumberInput label="Бажаний ROI" suffix="%" max={1000} value={s.preferredRoi} onChange={(preferredRoi) => set({ preferredRoi })} />
+            <NumberInput label="Максимум на предмет" suffix="% бюджету" min={1} max={100} value={s.maxAllocation} onChange={(maxAllocation) => set({ maxAllocation })} />
+            <NumberInput label="Мінімум на предмет" suffix="ISK" value={s.minAllocation} onChange={(minAllocation) => set({ minAllocation })} />
+          </div>
+          <p className="dim">Слоти: 5 базових, +4 за рівень Trade, +8 за Retail, +16 за Wholesale. Для Trade III це 17.</p>
+          {s.budget > s.totalCapital && <p className="notice warn">Торговий бюджет більший за загальний капітал.</p>}
+        </Panel>
+        <Panel title="Податки та комісії">
+          <div className="fields">
+            <NumberInput label="Податок з продажу" suffix="%" max={50} value={s.fees.salesTax} onChange={(salesTax) => set({ fees: { ...s.fees, salesTax } })} />
+            <NumberInput label="Брокер купівлі" suffix="%" max={50} value={s.fees.buyBroker} onChange={(buyBroker) => set({ fees: { ...s.fees, buyBroker } })} />
+            <NumberInput label="Брокер продажу" suffix="%" max={50} value={s.fees.sellBroker} onChange={(sellBroker) => set({ fees: { ...s.fees, sellBroker } })} />
+            <NumberInput label="Очікувано змін ціни купівлі" whole max={100} value={s.relist.buyTimes} onChange={(buyTimes) => set({ relist: { ...s.relist, buyTimes } })} />
+            <NumberInput label="Очікувано змін ціни продажу" whole max={100} value={s.relist.sellTimes} onChange={(sellTimes) => set({ relist: { ...s.relist, sellTimes } })} />
+            <NumberInput label="Знижка на зміну ордера" suffix="%" max={100} value={s.relist.discount} onChange={(discount) => set({ relist: { ...s.relist, discount } })} />
+          </div>
+          <p className="dim">Податок 7,5% без Accounting. Брокер 3% мінус 0,3% за рівень Broker Relations, ще менше зі стосунками. Точні ставки видно в грі, у вікні створення ордера. Формула перевиставлення взята з EVE University Wiki.</p>
+          <p className="dim">Нові ставки діють для нових розрахунків. Предмети в кошику зберігають власні ставки, їх можна змінити там.</p>
+        </Panel>
+      </div>
+      <div className="split">
+        <Panel title="Ринок і аналіз">
+          <div className="fields">
+            <Select label="Торгова станція" value={s.stationId} options={sde().hubs.map((h) => [h.stationId, h.name] as const)} onChange={(stationId) => set({ stationId })} />
+            <Select label="Період історії" value={s.period} options={PERIODS.map((p) => [p, `${p} днів`] as const)} onChange={(period) => set({ period })} />
+            <Select label="Профіль ризику" value={s.riskProfile} options={(Object.keys(PROFILES) as RiskProfile[]).map((k) => [k, PROFILES[k].label] as const)} onChange={(riskProfile) => set({ riskProfile })} />
+            <NumberInput label="Застарілі після" suffix="хв" whole min={5} max={1440} value={s.staleMinutes} onChange={(staleMinutes) => set({ staleMinutes })} />
+            <NumberInput label="Запитів історії на хвилину" whole min={5} max={90} value={s.historyPerMinute} onChange={(historyPerMinute) => set({ historyPerMinute })} />
+            <NumberInput label="Кандидатів за один пошук" whole min={10} max={1000} value={s.historyBatch} onChange={(historyBatch) => set({ historyBatch })} />
+          </div>
+          <p className="dim">{PROFILES[s.riskProfile].about}</p>
+          <p className="dim">ESI дозволяє 100 запитів історії на хвилину з однієї адреси, і цей ліміт спільний із запущеним клієнтом гри.</p>
+        </Panel>
+        <Panel title="Вага чинників оцінки">
+          <div className="fields">
+            {(Object.keys(WEIGHT_LABELS) as ScoreKey[]).map((k) => <NumberInput key={k} label={WEIGHT_LABELS[k]} max={100} value={s.weights[k]} onChange={(v) => set({ weights: { ...s.weights, [k]: v } })} />)}
+          </div>
+          <p className="dim">Сума ваг {fmtQty(weightSum)}. Вона може бути будь-якою: оцінка зводиться до 100.</p>
+        </Panel>
+      </div>
+      <div className="split">
+        <Panel title="Вигляд">
+          <label className="check"><input type="checkbox" checked={s.fullNumbers} onChange={(e) => set({ fullNumbers: e.target.checked })} /> Повні суми замість скорочених (30 000 000 замість 30 млн)</label>
+          <label className="check"><input type="checkbox" checked={s.reduceMotion} onChange={(e) => set({ reduceMotion: e.target.checked })} /> Без анімацій</label>
+        </Panel>
+        <Panel title="Кеш ринку">
+          <div className="fields"><NumberInput label="Зберігати ринкові дані" suffix="дн." whole min={1} max={120} value={s.cacheDays} onChange={(cacheDays) => set({ cacheDays })} /></div>
+          <p className="dim">{cached === null ? 'Кеш недоступний.' : `Записів у кеші: ${fmtQty(cached)}.`} Вік даних завжди видно поруч із цінами.</p>
+          <button type="button" className="btn" onClick={() => setAsk({ title: 'Очистити кеш ринку?', confirm: 'Очистити', text: <p>Збережені ордери й історію цін доведеться завантажити знову. Кошик, журнал і налаштування лишаться.</p>, run: async () => { await clearMarketCache(); setCached(await cacheCount()); toast('Кеш очищено'); } })}>Очистити кеш</button>
+        </Panel>
+      </div>
+      <Panel title="Резервна копія">
+        <p>Усі дані зберігаються лише в цьому браузері. Очищення даних сайту їх знищить, тож час від часу зберігайте копію.</p>
+        <div className="row wrap">
+          <button type="button" className="btn primary" onClick={() => saveJson('molfar-backup', backupNow())}>Експорт усіх даних</button>
+          <FileButton onText={importBackup}>Відновити з файлу</FileButton>
+          <button type="button" className="btn" onClick={() => saveJson('molfar-settings', { format: BACKUP_FORMAT, version: 1, exportedAt: new Date().toISOString(), settings: s })}>Експорт налаштувань</button>
+          <FileButton onText={importSettings}>Імпорт налаштувань</FileButton>
+          <button type="button" className="btn ghost" onClick={() => setAsk({ title: 'Відновити типові налаштування?', confirm: 'Відновити', text: <p>Капітал, комісії, ваги й решта налаштувань повернуться до профілю «ALPHA — MOLFAR». Кошик і журнал не зміняться.</p>, run: () => { resetSettings(); toast('Типові налаштування відновлено'); } })}>Відновити типові</button>
+        </div>
+      </Panel>
+      {ask && <Confirm title={ask.title} confirm={ask.confirm} danger onClose={() => setAsk(null)} onConfirm={() => void Promise.resolve(ask.run()).catch((e: Error) => toast(e.message, 'error'))}>{ask.text}</Confirm>}
+    </>
+  );
+}

@@ -1,0 +1,23 @@
+import '@fontsource-variable/sofia-sans-semi-condensed';
+import './ui/styles.css';
+import { createRoot } from 'react-dom/client';
+import { start } from './state/app';
+import { App } from './ui/App';
+
+const root = createRoot(document.getElementById('root')!);
+
+async function boot() {
+  try {
+    await start();
+    root.render(<App />);
+  } catch (e) {
+    root.render(
+      <section className="boot" role="alert">
+        <h1>Термінал не запустився</h1>
+        <p>{e instanceof Error ? e.message : String(e)}</p>
+        <button type="button" className="btn primary" onClick={() => location.reload()}>Спробувати ще раз</button>
+      </section>,
+    );
+  }
+}
+void boot();

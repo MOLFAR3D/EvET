@@ -1,0 +1,231 @@
+import { useMemo, useState } from 'react';
+import { fmtDateTime, fmtDuration, fmtPct, fmtPrice, fmtQty } from '../../core/format';
+import {
+  canRemoveFill, experimentFromBasket, fillError, newId, suggestedFees, summarizeJournal, summarizeTrade, TRADE_STATUS_LABELS,
+  type Experiment, type Fill, type FillKind, type Trade, type TradeStatus,
+} from '../../core/journal';
+import { basketStore, go, journalStore, settingsStore, toast } from '../../state/app';
+import { useStore } from '../../state/store';
+import { Badge, Confirm, Dialog, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat } from '../components';
+import { ExportButton, journalSource } from '../ExportDialog';
+
+const TONE: Record<TradeStatus, 'dim' | 'info' | 'ok' | 'bad'> = { planned: 'dim', active: 'info', completed: 'ok', cancelled: 'bad' };
+const KIND: [FillKind, string][] = [['buy', 'Купівля'], ['sell', 'Продаж'], ['cost', 'Витрати']];
+const KIND_LABEL = Object.fromEntries(KIND) as Record<FillKind, string>;
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+const localTime = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+const editExperiment = (id: string, f: (e: Experiment) => Experiment) => journalStore.set((l) => l.map((e) => (e.id === id ? f(e) : e)));
+const editTrade = (exp: string, id: string, p: Partial<Trade>) => editExperiment(exp, (e) => ({ ...e, trades: e.trades.map((t) => (t.id === id ? { ...t, ...p } : t)) }));
+
+function FillDialog({ exp, trade, fill, onClose }: { exp: string; trade: Trade; fill: Fill | null; onClose: () => void }) {
+  const sum = summarizeTrade(trade);
+  const nextKind: FillKind = sum.boughtQty >= trade.plannedQty || trade.closed ? 'sell' : 'buy';
+  const start = (kind: FillKind) => {
+    if (kind === 'cost') return { qty: 0, price: 0, fees: 0 };
+    const qty = Math.max(1, kind === 'buy' ? trade.plannedQty - sum.boughtQty : sum.inventory);
+    const price = kind === 'buy' ? trade.plannedBuy : trade.plannedSell;
+    return { qty, price, fees: suggestedFees(trade, kind, qty, price) };
+  };
+  const [f, setF] = useState<Omit<Fill, 'id'>>(() => fill ?? { kind: nextKind, at: Date.now(), ...start(nextKind) });
+  // Once the player types the fee it is theirs, the estimate stops replacing it.
+  const [ownFees, setOwnFees] = useState(!!fill);
+  const change = (p: Partial<Omit<Fill, 'id'>>) => setF((x) => {
+    const n = { ...x, ...p };
+    return ownFees || n.kind === 'cost' || 'fees' in p ? n : { ...n, fees: suggestedFees(trade, n.kind, n.qty, n.price) };
+  });
+  const error = fillError(trade, f, fill?.id);
+  const save = () => {
+    const saved: Fill = { ...f, id: fill?.id ?? newId() };
+    editTrade(exp, trade.id, { fills: fill ? trade.fills.map((x) => (x.id === fill.id ? saved : x)) : [...trade.fills, saved] });
+    onClose();
+  };
+  return (
+    <Dialog title={`${fill ? 'Змінити запис' : 'Новий запис'}: ${trade.name}`} onClose={onClose} footer={
+      <>
+        <button type="button" className="btn" onClick={onClose}>Відмінити</button>
+        <button type="button" className="btn primary" disabled={!!error} onClick={save}>Зберегти</button>
+      </>
+    }>
+      <p className="dim">Запишіть те, що справді сталося у грі. Часткове виконання записуйте окремими рядками.</p>
+      <Segmented label="Вид запису" value={f.kind} options={KIND} onChange={(kind) => { setOwnFees(false); setF((x) => ({ at: x.at, kind, ...start(kind) })); }} />
+      <div className="fields">
+        {f.kind !== 'cost' && (
+          <>
+            <NumberInput label="Кількість" suffix="од." whole min={1} max={1e12} value={f.qty} onChange={(qty) => change({ qty })} />
+            <NumberInput label="Фактична ціна за одиницю" suffix="ISK" min={0.01} price value={f.price} onChange={(price) => change({ price })} />
+          </>
+        )}
+        <NumberInput label={f.kind === 'buy' ? 'Комісія брокера' : f.kind === 'sell' ? 'Комісія та податок' : 'Сума витрат'} suffix="ISK" value={f.fees} onChange={(fees) => { setOwnFees(true); change({ fees }); }} />
+        <div className="field"><label htmlFor="fill-at">Дата й час</label><span className="input"><input id="fill-at" type="datetime-local" value={Number.isFinite(f.at) ? localTime(f.at) : ''} onChange={(e) => change({ at: Date.parse(e.target.value) })} /></span></div>
+      </div>
+      {f.kind !== 'cost' && !ownFees && <p className="dim">Комісії розраховано за ставками угоди. Звірте їх із гаманцем у грі.</p>}
+      {error && <p className="notice warn" role="alert">{error}</p>}
+    </Dialog>
+  );
+}
+
+function PlanDialog({ exp, trade, onClose }: { exp: string; trade: Trade; onClose: () => void }) {
+  const [t, setT] = useState(trade);
+  return (
+    <Dialog title={`План і нотатки: ${trade.name}`} onClose={onClose} footer={
+      <>
+        <button type="button" className="btn" onClick={onClose}>Відмінити</button>
+        <button type="button" className="btn primary" onClick={() => {
+          // The planned profit follows the edited plan with the fees of this trade.
+          const buyFee = suggestedFees(t, 'buy', t.plannedQty, t.plannedBuy);
+          const sellFee = suggestedFees(t, 'sell', t.plannedQty, t.plannedSell);
+          const same = t.plannedBuy === trade.plannedBuy && t.plannedSell === trade.plannedSell && t.plannedQty === trade.plannedQty;
+          const plannedProfit = same ? trade.plannedProfit : cents((t.plannedSell - t.plannedBuy) * t.plannedQty - buyFee - sellFee);
+          editTrade(exp, trade.id, { plannedBuy: t.plannedBuy, plannedSell: t.plannedSell, plannedQty: t.plannedQty, plannedProfit, notes: t.notes });
+          onClose();
+        }}>Зберегти</button>
+      </>
+    }>
+      <div className="fields">
+        <NumberInput label="Планова купівля" suffix="ISK" price min={0.01} value={t.plannedBuy} onChange={(plannedBuy) => setT({ ...t, plannedBuy })} />
+        <NumberInput label="Плановий продаж" suffix="ISK" price min={0.01} value={t.plannedSell} onChange={(plannedSell) => setT({ ...t, plannedSell })} />
+        <NumberInput label="Планова кількість" suffix="од." whole min={1} max={1e12} value={t.plannedQty} onChange={(plannedQty) => setT({ ...t, plannedQty })} />
+      </div>
+      <div className="field"><label htmlFor="trade-notes">Нотатки</label><textarea id="trade-notes" rows={4} maxLength={2000} value={t.notes} onChange={(e) => setT({ ...t, notes: e.target.value })} /></div>
+    </Dialog>
+  );
+}
+
+function TradeCard({ exp, trade }: { exp: string; trade: Trade }) {
+  const [dialog, setDialog] = useState<'plan' | 'new' | Fill | null>(null);
+  const [remove, setRemove] = useState(false);
+  const s = summarizeTrade(trade);
+  const set = (p: Partial<Trade>) => editTrade(exp, trade.id, p);
+  return (
+    <li className="panel trade">
+      <div className="trade-head">
+        <ItemLink id={trade.typeId} name={trade.name} />
+        <Badge tone={TONE[s.status]}>{TRADE_STATUS_LABELS[s.status]}</Badge>
+        {s.status === 'active' && <span className="dim">куплено {fmtQty(s.boughtQty)} з {fmtQty(trade.plannedQty)}, продано {fmtQty(s.soldQty)}</span>}
+      </div>
+      <div className="table-scroll">
+        <table className="grid">
+          <thead><tr><th /><th>Купівля</th><th>Продаж</th><th>Кількість</th><th>Комісії</th><th>Прибуток</th></tr></thead>
+          <tbody>
+            <tr><th>План</th><td>{fmtPrice(trade.plannedBuy)}</td><td>{fmtPrice(trade.plannedSell)}</td><td>{fmtQty(trade.plannedQty)}</td><td><Isk v={cents(suggestedFees(trade, 'buy', trade.plannedQty, trade.plannedBuy) + suggestedFees(trade, 'sell', trade.plannedQty, trade.plannedSell))} /></td><td className="dim"><Isk v={trade.plannedProfit} /></td></tr>
+            <tr><th>Факт</th><td>{fmtPrice(s.avgBuy === null ? null : cents(s.avgBuy))}</td><td>{fmtPrice(s.avgSell === null ? null : cents(s.avgSell))}</td><td>{fmtQty(s.boughtQty)} / {fmtQty(s.soldQty)}</td><td><Isk v={s.totalFees} /></td><td><Isk v={s.realized} signed /></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="trade-sum">
+        <span>Реалізовано <Isk v={s.realized} signed />{s.roi !== null && ` (ROI ${fmtPct(s.roi)})`}</span>
+        {s.inventory > 0 && <span>Залишок {fmtQty(s.inventory)} од. на <Isk v={s.inventoryCost} /></span>}
+        {s.inventory > 0 && <span title="Якщо продати залишок за плановою ціною. Це ще не дохід.">Нереалізовано ≈ <Isk v={s.unrealized} signed /></span>}
+        {s.holdingMs !== null && <span>Утримання {fmtDuration(s.holdingMs)}</span>}
+      </p>
+      {trade.notes && <p className="note">{trade.notes}</p>}
+      {trade.fills.length > 0 && (
+        <details>
+          <summary>Записи ({trade.fills.length})</summary>
+          <ul className="fills">
+            {[...trade.fills].sort((a, b) => a.at - b.at).map((f) => (
+              <li key={f.id}>
+                <span className={`side ${f.kind}`}>{KIND_LABEL[f.kind]}</span>
+                <span className="dim">{fmtDateTime(f.at)}</span>
+                <span className="num">{f.kind === 'cost' ? fmtPrice(f.fees) : `${fmtQty(f.qty)} × ${fmtPrice(f.price)}, комісії ${fmtPrice(f.fees)}`}</span>
+                <button type="button" className="link" onClick={() => setDialog(f)}>Змінити</button>
+                <button type="button" className="link" disabled={!canRemoveFill(trade, f.id)} title={canRemoveFill(trade, f.id) ? undefined : 'Спершу приберіть продажі цієї кількості'} onClick={() => set({ fills: trade.fills.filter((x) => x.id !== f.id) })}>Прибрати</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="row wrap">
+        <button type="button" className="btn small primary" onClick={() => setDialog('new')}>Додати запис</button>
+        <button type="button" className="btn small" onClick={() => setDialog('plan')}>План і нотатки</button>
+        {s.boughtQty > 0 && s.boughtQty < trade.plannedQty && <button type="button" className="btn small" aria-pressed={trade.closed} onClick={() => set({ closed: !trade.closed })}>{trade.closed ? 'Продовжити купівлю' : 'Купівлю завершено'}</button>}
+        {s.boughtQty === 0 && <button type="button" className="btn small" onClick={() => set({ cancelled: !trade.cancelled })}>{trade.cancelled ? 'Відновити' : 'Скасувати угоду'}</button>}
+        <button type="button" className="btn small ghost" onClick={() => setRemove(true)}>Видалити</button>
+      </div>
+      {dialog === 'plan' && <PlanDialog exp={exp} trade={trade} onClose={() => setDialog(null)} />}
+      {dialog && dialog !== 'plan' && <FillDialog exp={exp} trade={trade} fill={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} />}
+      {remove && <Confirm title="Видалити угоду?" confirm="Видалити" danger onClose={() => setRemove(false)} onConfirm={() => editExperiment(exp, (e) => ({ ...e, trades: e.trades.filter((t) => t.id !== trade.id) }))}><p>Угода «{trade.name}» і всі її записи ({trade.fills.length}) зникнуть із журналу.</p></Confirm>}
+    </li>
+  );
+}
+
+function Summary({ list }: { list: Experiment[] }) {
+  const j = useMemo(() => summarizeJournal(list), [list]);
+  return (
+    <>
+      <dl className="stats">
+        <Stat label="Реалізований прибуток" note={j.roi === null ? 'продажів ще немає' : `ROI ${fmtPct(j.roi)}`}><Isk v={j.realized} signed /></Stat>
+        <Stat label="Нереалізований" note="залишок за плановою ціною, не дохід"><Isk v={j.unrealized} signed /></Stat>
+        <Stat label="Вкладено"><Isk v={j.invested} /></Stat>
+        <Stat label="Угоди" note={`завершено ${j.counts.completed}, активних ${j.counts.active}`}>{j.counts.planned + j.counts.active + j.counts.completed}</Stat>
+        <Stat label="Прибуткові / збиткові">{j.profitable} / {j.unprofitable}</Stat>
+        <Stat label="Середнє утримання">{j.avgHoldingMs === null ? '—' : fmtDuration(j.avgHoldingMs)}</Stat>
+      </dl>
+      {j.best.length > 0 && <p className="dim">Найкращі предмети: {j.best.map((b) => `${b.name} (${fmtPct(b.roi)})`).join(', ')}.</p>}
+    </>
+  );
+}
+
+function ExperimentView({ e }: { e: Experiment }) {
+  const [filter, setFilter] = useState<TradeStatus | 'all'>('all');
+  const [remove, setRemove] = useState(false);
+  const shown = e.trades.filter((t) => filter === 'all' || summarizeTrade(t).status === filter);
+  return (
+    <>
+      <p><a href="#/journal">← Усі експерименти</a></p>
+      <Panel title={e.name} side={<ExportButton label="Експорт торгового журналу для ШІ" className="btn small" source={() => journalSource([e])} />}>
+        <Summary list={[e]} />
+        <div className="fields">
+          <div className="field"><label htmlFor="exp-name">Назва</label><span className="input"><input id="exp-name" maxLength={200} value={e.name} onChange={(ev) => editExperiment(e.id, (x) => ({ ...x, name: ev.target.value }))} /></span></div>
+          <NumberInput label="Початковий капітал" suffix="ISK" value={e.startingCapital} onChange={(startingCapital) => editExperiment(e.id, (x) => ({ ...x, startingCapital }))} />
+        </div>
+        <div className="field"><label htmlFor="exp-notes">Нотатки</label><textarea id="exp-notes" rows={2} maxLength={2000} value={e.notes} onChange={(ev) => editExperiment(e.id, (x) => ({ ...x, notes: ev.target.value }))} /></div>
+        <div className="row wrap">
+          <Select label="Показати" value={filter} options={[['all', 'Усі угоди'], ...Object.entries(TRADE_STATUS_LABELS) as [TradeStatus, string][]]} onChange={setFilter} />
+          <button type="button" className="btn ghost" onClick={() => setRemove(true)}>Видалити експеримент</button>
+        </div>
+      </Panel>
+      <ul className="trades">{shown.map((t) => <TradeCard key={t.id} exp={e.id} trade={t} />)}</ul>
+      {shown.length === 0 && <Panel><Empty>Угод із таким станом немає.</Empty></Panel>}
+      {remove && <Confirm title="Видалити експеримент?" confirm="Видалити" danger onClose={() => setRemove(false)} onConfirm={() => { journalStore.set((l) => l.filter((x) => x.id !== e.id)); go('journal'); toast('Експеримент видалено'); }}><p>«{e.name}» і всі його угоди ({e.trades.length}) буде видалено назавжди. Якщо дані ще потрібні, спершу зробіть резервну копію в налаштуваннях.</p></Confirm>}
+    </>
+  );
+}
+
+export function Journal({ arg }: { arg: string }) {
+  const list = useStore(journalStore);
+  const basket = useStore(basketStore);
+  const s = useStore(settingsStore);
+  const e = list.find((x) => x.id === arg);
+  if (e) return <><h1>Торговий журнал</h1><ExperimentView key={e.id} e={e} /></>;
+  const create = () => {
+    const x = experimentFromBasket(basket, s, '', Date.now());
+    journalStore.set((l) => [x, ...l]);
+    go('journal', x.id);
+  };
+  return (
+    <>
+      <h1>Торговий журнал</h1>
+      {list.length > 0 && <Panel title="Загальний результат" side={<ExportButton label="Експорт торгового журналу для ШІ" className="btn small" source={() => journalSource(list)} />}><Summary list={list} /></Panel>}
+      <Panel title="Експерименти" side={<button type="button" className="btn small" disabled={!basket.length} onClick={create}>Зберегти кошик як експеримент</button>}>
+        {list.length === 0 ? <Empty><p>Журнал порожній.</p><p>Збережіть <a href="#/basket">кошик</a> як експеримент і записуйте, що справді купили та продали.</p></Empty> : (
+          <ul className="experiments">
+            {list.map((x) => {
+              const j = summarizeJournal([x]);
+              return (
+                <li key={x.id}>
+                  <a href={`#/journal/${x.id}`}>
+                    <b>{x.name}</b><span className="dim">{fmtDateTime(x.createdAt)}, угод {x.trades.length}, активних {j.counts.active}</span>
+                    <span>Реалізовано <Isk v={j.realized} signed /></span><span className="dim">План <Isk v={x.trades.reduce((a, t) => a + t.plannedProfit, 0)} /></span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+    </>
+  );
+}

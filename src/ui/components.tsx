@@ -1,0 +1,363 @@
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Analysis, Flag, Freshness, Liquidity, Risk } from '../core/analyze';
+import { fmtAge, fmtDateTime, fmtIsk, fmtPrice, fmtQty, fmtShort } from '../core/format';
+import { parseNumber } from '../core/parseNumber';
+import type { ItemType } from '../core/sde';
+import { ceilToTick, floorToTick, isValidPrice } from '../core/ticks';
+import { sde, settingsStore, toast } from '../state/app';
+import { useStore } from '../state/store';
+
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+export function Panel({ title, side, children, className }: { title?: ReactNode; side?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx('panel', className)}>
+      {(title || side) && (
+        <header className="panel-head">
+          <h2>{title}</h2>
+          {side && <div className="panel-side">{side}</div>}
+        </header>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Amount in the player's preferred notation, with the exact value on hover. */
+export function Isk({ v, signed, className }: { v: number | null | undefined; signed?: boolean; className?: string }) {
+  const full = useStore(settingsStore).fullNumbers;
+  if (v === null || v === undefined) return <span className={className}>—</span>;
+  return (
+    <span className={cx('num', signed && (v > 0 ? 'pos' : v < 0 ? 'neg' : ''), className)} title={`${fmtIsk(v)} ISK`}>
+      {signed && v > 0 ? '+' : ''}
+      {full ? fmtIsk(v) : fmtShort(v)}
+    </span>
+  );
+}
+
+export function Stat({ label, children, note, tone }: { label: ReactNode; children: ReactNode; note?: ReactNode; tone?: 'pos' | 'neg' | 'accent' | undefined }) {
+  return (
+    <div className="stat">
+      <dt>{label}</dt>
+      <dd className={cx('num', tone)}>{children}</dd>
+      {note && <small>{note}</small>}
+    </div>
+  );
+}
+
+export function Badge({ tone = 'dim', children, title }: { tone?: 'ok' | 'warn' | 'bad' | 'info' | 'dim'; children: ReactNode; title?: string }) {
+  return <span className={`badge ${tone}`} title={title}>{children}</span>;
+}
+
+const RISK: Record<Risk, [string, 'ok' | 'warn' | 'bad']> = { low: ['Низький', 'ok'], medium: ['Середній', 'warn'], high: ['Високий', 'bad'] };
+export const RiskBadge = ({ v }: { v: Risk }) => <Badge tone={RISK[v][1]}>{RISK[v][0]}</Badge>;
+
+const LIQ: Record<Liquidity, [string, 'ok' | 'info' | 'warn' | 'bad']> = { high: ['Висока', 'ok'], medium: ['Середня', 'info'], low: ['Низька', 'warn'], none: ['Невідома', 'bad'] };
+export const LiquidityBadge = ({ v }: { v: Liquidity }) => <Badge tone={LIQ[v][1]}>{LIQ[v][0]}</Badge>;
+
+const FRESH: Record<Freshness, [string, 'ok' | 'info' | 'warn']> = { fresh: ['Актуальні', 'ok'], aging: ['З кешу', 'info'], stale: ['Застарілі', 'warn'] };
+export function FreshBadge({ a, now }: { a: Analysis; now: number }) {
+  const [label, tone] = FRESH[a.freshness];
+  return <Badge tone={tone} title={`Ордери створено ESI ${fmtDateTime(a.book.lastModified)}, отримано ${fmtDateTime(a.book.fetchedAt)}`}>{label}, {fmtAge(now - a.book.lastModified)}</Badge>;
+}
+
+export function ScoreBar({ v }: { v: number }) {
+  return (
+    <span className="score" title={`Оцінка ${v} зі 100. Це не гарантія прибутку.`}>
+      <b className="num">{v}</b>
+      <i><i style={{ width: `${v}%` }} /></i>
+    </span>
+  );
+}
+
+export function FlagList({ flags }: { flags: Pick<Flag, 'severity' | 'text'>[] }) {
+  if (flags.length === 0) return <p className="dim">Попереджень немає.</p>;
+  return (
+    <ul className="flags">
+      {flags.map((f, i) => (
+        <li key={i} className={f.severity}>
+          <span aria-label={f.severity === 'danger' ? 'Небезпека' : 'Увага'}>{f.severity === 'danger' ? '■' : '▲'}</span>
+          {f.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ItemIcon({ id, size = 32 }: { id: number; size?: 32 | 64 }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [id]);
+  return (
+    <span className={`icon s${size}`} aria-hidden="true">
+      {!broken && <img src={`https://images.evetech.net/types/${id}/icon?size=${size * 2}`} width={size} height={size} loading="lazy" alt="" onError={() => setBroken(true)} />}
+    </span>
+  );
+}
+
+export function ItemLink({ id, name, size }: { id: number; name: string; size?: 32 | 64 }) {
+  return (
+    <a className="item-link" href={`#/item/${id}`}>
+      <ItemIcon id={id} size={size ?? 32} />
+      <span>{name}</span>
+    </a>
+  );
+}
+
+export async function copyText(text: string, what = 'Скопійовано'): Promise<boolean> {
+  if (!text) {
+    toast('Немає що копіювати', 'error');
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Clipboard API needs a secure context and focus; the old way works in more cases.
+    const t = document.createElement('textarea');
+    t.value = text;
+    t.style.position = 'fixed';
+    t.style.opacity = '0';
+    document.body.append(t);
+    t.select();
+    const ok = document.execCommand('copy');
+    t.remove();
+    if (!ok) {
+      toast('Браузер заборонив копіювання', 'error');
+      return false;
+    }
+  }
+  toast(what);
+  return true;
+}
+
+export function CopyButton({ text, children, className, disabled, onCopied }: { text: string | (() => string); children: ReactNode; className?: string; disabled?: boolean; onCopied?: () => void }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className={cx('btn', className, done && 'copied')}
+      disabled={disabled}
+      onClick={async () => {
+        const value = typeof text === 'function' ? text() : text;
+        if (await copyText(value, value.includes('\n') ? 'Список скопійовано' : `Скопійовано: ${value}`)) {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+          onCopied?.();
+        }
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface NumberInputProps {
+  value: number;
+  onChange: (v: number) => void;
+  label?: string;
+  ariaLabel?: string;
+  suffix?: string;
+  min?: number;
+  max?: number;
+  whole?: boolean;
+  /** Adds checks and arrows for market price increments. */
+  price?: boolean;
+  className?: string;
+  disabled?: boolean;
+}
+
+/** Text field for numbers: understands spaces, commas and "30m", and shows why a value is refused. */
+export function NumberInput({ value, onChange, label, ariaLabel, suffix, min = 0, max = 1e15, whole, price, className, disabled }: NumberInputProps) {
+  const show = (v: number) => (price ? fmtPrice(v) : fmtIskPlain(v));
+  const [text, setText] = useState(() => show(value));
+  const [error, setError] = useState<string | null>(null);
+  const focused = useRef(false);
+  const last = useRef(value);
+  const id = useId();
+  useEffect(() => {
+    // A change from outside wins unless the player is typing that very value.
+    if (!focused.current || last.current !== value) {
+      setText(show(value));
+      setError(null);
+      last.current = value;
+    }
+  }, [value]);
+
+  const check = (t: string): [number | null, string | null] => {
+    const n = parseNumber(t);
+    if (n === null) return [null, 'Введіть число'];
+    if (whole && !Number.isInteger(n)) return [null, 'Потрібне ціле число'];
+    if (n < min) return [null, `Не менше ${fmtQty(min)}`];
+    if (n > max) return [null, `Не більше ${fmtShort(max)}`];
+    return [n, null];
+  };
+  const invalidTick = price && !error && value > 0 && !isValidPrice(value);
+  return (
+    <div className={cx('field', className, (error || invalidTick) && 'invalid')}>
+      {label && <label htmlFor={id}>{label}</label>}
+      <span className="input">
+        <input
+          id={id}
+          type="text"
+          inputMode={whole ? 'numeric' : 'decimal'}
+          autoComplete="off"
+          aria-label={label ? undefined : ariaLabel}
+          aria-invalid={!!error}
+          disabled={disabled}
+          value={text}
+          onFocus={(e) => {
+            focused.current = true;
+            e.currentTarget.select();
+          }}
+          onChange={(e) => {
+            setText(e.target.value);
+            const [n, problem] = check(e.target.value);
+            setError(problem);
+            if (n !== null) {
+              last.current = n;
+              onChange(n);
+            }
+          }}
+          onBlur={() => {
+            focused.current = false;
+            setError(null);
+            setText(show(value));
+          }}
+        />
+        {suffix && <em>{suffix}</em>}
+      </span>
+      {error && <small className="err" role="alert">{error}</small>}
+      {invalidTick && (
+        <small className="err">
+          Крок ціни:{' '}
+          {[floorToTick(value), ceilToTick(value)].map((p) => (
+            <button key={p} type="button" className="link" onClick={() => onChange(p)}>{fmtPrice(p)}</button>
+          ))}
+        </small>
+      )}
+    </div>
+  );
+}
+const fmtIskPlain = (v: number) => new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 4 }).format(v);
+
+export function Select<T extends string | number>({ label, value, options, onChange, className }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; className?: string }) {
+  const id = useId();
+  return (
+    <div className={cx('field', className)}>
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={String(value)} onChange={(e) => onChange(options.find(([v]) => String(v) === e.target.value)![0])}>
+        {options.map(([v, text]) => <option key={String(v)} value={String(v)}>{text}</option>)}
+      </select>
+    </div>
+  );
+}
+
+export function Segmented<T extends string | number>({ value, options, onChange, label }: { value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={String(v)} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
+export function Progress({ done, total, label }: { done: number; total: number; label: string }) {
+  return (
+    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}>
+      <i style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+export function Confirm({ title, children, confirm, danger, onConfirm, onClose }: { title: string; children: ReactNode; confirm: string; danger?: boolean; onConfirm: () => void; onClose: () => void }) {
+  return (
+    <Dialog title={title} onClose={onClose} footer={
+      <>
+        <button type="button" className="btn" onClick={onClose}>Відмінити</button>
+        <button type="button" className={cx('btn', danger ? 'danger' : 'primary')} onClick={() => { onConfirm(); onClose(); }}>{confirm}</button>
+      </>
+    }>
+      {children}
+    </Dialog>
+  );
+}
+
+export function Dialog({ title, children, footer, onClose, wide }: { title: string; children: ReactNode; footer?: ReactNode; onClose: () => void; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current!;
+    if (!d.open) d.showModal();
+    return () => d.close();
+  }, []);
+  return (
+    <dialog ref={ref} className={cx(wide && 'wide')} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()}>
+      <div className="dialog-body">
+        <header><h2>{title}</h2><button type="button" className="btn ghost" aria-label="Закрити" onClick={onClose}>✕</button></header>
+        <div className="dialog-content">{children}</div>
+        {footer && <footer>{footer}</footer>}
+      </div>
+    </dialog>
+  );
+}
+
+/** Finds an item by a part of its name. */
+export function ItemSearch({ onPick, placeholder = 'Знайти предмет' }: { onPick: (t: ItemType) => void; placeholder?: string }) {
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const found = useMemo(() => sde().search(q), [q]);
+  const listId = useId();
+  const pick = (t: ItemType | undefined) => {
+    if (!t) return;
+    onPick(t);
+    setQ('');
+  };
+  return (
+    <div className="search">
+      <input
+        type="search"
+        role="combobox"
+        aria-expanded={found.length > 0}
+        aria-controls={listId}
+        aria-label={placeholder}
+        placeholder={placeholder}
+        autoComplete="off"
+        value={q}
+        onChange={(e) => { setQ(e.target.value); setActive(0); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(found.length - 1, a + 1)); }
+          if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
+          if (e.key === 'Enter') { e.preventDefault(); pick(found[active]); }
+          if (e.key === 'Escape') setQ('');
+        }}
+      />
+      {q.trim().length > 1 && (
+        <ul id={listId} role="listbox">
+          {found.length === 0 && <li className="dim">Такого предмета на ринку немає</li>}
+          {found.map((t, i) => (
+            <li key={t.id} role="option" aria-selected={i === active} onMouseEnter={() => setActive(i)} onMouseDown={(e) => { e.preventDefault(); pick(t); }}>
+              <ItemIcon id={t.id} /> {t.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function download(name: string, text: string, type: string): void {
+  // The mark makes spreadsheets read CSV as UTF-8.
+  const url = URL.createObjectURL(new Blob([type === 'text/csv' ? '﻿' + text : text], { type: `${type};charset=utf-8` }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  toast(`Збережено ${name}`);
+}
+
+export const fileStamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="empty">{children}</div>;
+}
