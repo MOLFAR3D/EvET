@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Analysis } from '../../core/analyze';
+import { DEPTH_PERCENT, type Analysis } from '../../core/analyze';
 import { computeTrade, type Mode } from '../../core/finance';
 import { fmtDateTime, fmtPct, fmtPrice, fmtQty, fmtShort, fmtSigned } from '../../core/format';
 import { executionPrice } from '../../core/orderIndex';
@@ -10,6 +10,35 @@ import { useStore } from '../../state/store';
 import { DepthChart, HistoryChart } from '../charts';
 import { cx, Empty, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat } from '../components';
 import { ActionButtons } from '../ResultsTable';
+
+const LEVEL_NOTES = { high: 'висока', medium: 'середня', low: 'низька', none: 'невідома' };
+
+/** Three different questions that one word "liquidity" would mix up. */
+function LiquidityPanel({ a }: { a: Analysis }) {
+  const { entry, exit, rec } = a;
+  const b = a.book.book;
+  const days = (l: Analysis['entry']) => (l.touched ? `${l.touched.days} з ${l.touched.of} торгових днів` : 'замало днів');
+  const part = (v: number, total: number) => (total > 0 ? `${fmtQty(v)} од. (${fmtPct((v / total) * 100, 0)})` : '—');
+  const row = (label: string, buy: React.ReactNode, sell: React.ReactNode, basis: string) => <tr><th>{label}</th><td>{buy}</td><td>{sell}</td><td className="dim">{basis}</td></tr>;
+  return (
+    <Panel title="Ліквідність" side={<span className="dim">ринок загалом {LEVEL_NOTES[a.liquidity]}: {fmtQty(a.stats[30]?.avgDailyTrades)} угод на день у регіоні</span>}>
+      <div className="table-scroll">
+        <table className="grid">
+          <thead><tr><th /><th>Вхід (купівля)</th><th>Вихід (продаж)</th><th>Звідки</th></tr></thead>
+          <tbody>
+            {row('Рівень', <LiquidityBadge v={entry.level} />, <LiquidityBadge v={exit.level} />, 'висновок із рядків нижче')}
+            {row('Ціна досягала поточної', days(entry), days(exit), 'спостереження, історія регіону')}
+            {row('Обсяг цього боку на день', `≈ ${fmtQty(entry.dailyUnits)} од.`, `≈ ${fmtQty(exit.dailyUnits)} од.`, 'непряма оцінка за середньою ціною')}
+            {row('Черга перед ордером', `${fmtQty(rec.buyAhead)} од.`, `${fmtQty(rec.sellAhead)} од.`, 'ордери станції зараз')}
+            {row(`Значуща глибина, ${DEPTH_PERCENT}%`, part(a.buyDepth.volume, b.buyVolume), part(a.sellDepth.volume, b.sellVolume), 'частка від усього обсягу ордерів')}
+            {row('Усього в ордерах', `${fmtQty(b.buyVolume)} од.`, `${fmtQty(b.sellVolume)} од.`, 'включно з далекими цінами')}
+          </tbody>
+        </table>
+      </div>
+      <p className="dim">ESI не показує, які саме ордери виконалися і з якою ймовірністю виконається ваш. Великий загальний обсяг часто стоїть за цінами, до яких ринок не дійде, тому рахунок спирається на значущу глибину.</p>
+    </Panel>
+  );
+}
 
 function Book({ title, levels, tone }: { title: string; levels: Level[]; tone: 'buy' | 'sell' }) {
   const top = levels.slice(0, 15);
@@ -144,7 +173,6 @@ export function Item({ arg }: { arg: string }) {
               <Stat label="Чистий ROI" tone={(a.rec.trade?.netRoi ?? 0) >= 0 ? 'pos' : 'neg'} note={a.rec.worthwhile ? 'вище мінімуму' : 'нижче мінімуму'}>{fmtPct(a.rec.trade?.netRoi)}</Stat>
               <Stat label="Оцінка" note="не гарантія прибутку"><ScoreBar v={a.score.total} /></Stat>
               <Stat label="Обсяг на день" note={`весь регіон, ${settings.period} дн.`}>{fmtQty(stats?.avgDailyVolume)}</Stat>
-              <Stat label="Через ордери купівлі" note="оцінка за 7 дн." tone={a.buyShare !== null && (a.buyShare < 0.1 || a.buyShare > 0.9) ? 'neg' : undefined}>{a.buyShare === null ? '—' : `≈ ${fmtPct(a.buyShare * 100, 0)}`}</Stat>
             </dl>
             <div className="card-tags"><RiskBadge v={a.risk} named /><LiquidityBadge v={a.liquidity} named /><FreshBadge a={a} now={now} /></div>
             <div className="row"><ActionButtons a={a} full here /><a className="btn small" href={`#/builder/${id}`}>Відкрити в конструкторі</a></div>
@@ -175,6 +203,7 @@ export function Item({ arg }: { arg: string }) {
             </Panel>
           </div>
 
+          <LiquidityPanel a={a} />
           <div className="split">
             <Panel title="Глибина ринку станції"><DepthChart buys={a.book.book.buys} sells={a.book.book.sells} /></Panel>
             <Panel title="Ордери, доступні на станції">

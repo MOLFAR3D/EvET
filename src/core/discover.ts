@@ -1,6 +1,7 @@
 import type { Analysis, Liquidity, Risk } from './analyze';
 import { computeTrade } from './finance';
 import { depthWithin } from './orderIndex';
+import { overnightCheck } from './overnight';
 import { inCategory, type Sde } from './sde';
 import { itemCap, type Settings } from './settings';
 import { nextDown, nextUp } from './ticks';
@@ -18,6 +19,8 @@ export interface DiscoverFilters {
   minScore: number;
   liquidity: Liquidity;
   risk: Risk;
+  /** Extra checks for orders left for 8 to 12 hours. */
+  overnight: boolean;
 }
 
 export const DEFAULT_FILTERS: DiscoverFilters = {
@@ -31,6 +34,7 @@ export const DEFAULT_FILTERS: DiscoverFilters = {
   minScore: 0,
   liquidity: 'low',
   risk: 'high',
+  overnight: false,
 };
 
 export interface Candidate {
@@ -107,6 +111,7 @@ export function passes(a: Analysis, f: DiscoverFilters, s: Settings): boolean {
   if (Math.min(a.book.book.buyOrders, a.book.book.sellOrders) < f.minOrders) return false;
   if (f.maxVolatility && (stats?.volatility ?? Infinity) > f.maxVolatility) return false;
   if (a.score.total < f.minScore) return false;
+  if (f.overnight && !overnightCheck(a, s).ok) return false;
   if (LIQUIDITY_ORDER.indexOf(a.liquidity) < LIQUIDITY_ORDER.indexOf(f.liquidity)) return false;
   return RISK_ORDER.indexOf(a.risk) <= RISK_ORDER.indexOf(f.risk);
 }

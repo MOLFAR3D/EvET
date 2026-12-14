@@ -6,7 +6,7 @@ import { addToBasket, basketStore, clock, marketStore, sde, settingsStore, toggl
 import { useStore } from '../state/store';
 import { cx, FlagList, FreshBadge, Isk, ItemLink, LiquidityBadge, RiskBadge, ScoreBar } from './components';
 
-interface Column {
+export interface Column {
   id: string;
   label: string;
   title?: string;
@@ -53,7 +53,8 @@ export function ItemDetails({ a }: { a: Analysis }) {
           <dt>Ті самі ордери по регіону</dt><dd>{fmtQty(b.regionBuyOrders)} / {fmtQty(b.regionSellOrders)}</dd>
           <dt>Глибина купівлі, {DEPTH_PERCENT}%</dt><dd>{fmtQty(a.buyDepth.volume)} од., <Isk v={a.buyDepth.value} /> ISK</dd>
           <dt>Глибина продажу, {DEPTH_PERCENT}%</dt><dd>{fmtQty(a.sellDepth.volume)} од., <Isk v={a.sellDepth.value} /> ISK</dd>
-          <dt title="Оцінка за середньою ціною угод за 7 днів">Обсяг через ордери купівлі</dt><dd>{a.buyShare === null ? '—' : `≈ ${fmtPct(a.buyShare * 100, 0)}`}</dd>
+          <dt>Ліквідність входу</dt><dd><LiquidityBadge v={a.entry.level} /></dd>
+          <dt>Ліквідність виходу</dt><dd><LiquidityBadge v={a.exit.level} /></dd>
           <dt>Оновлено</dt><dd>{fmtDateTime(a.book.lastModified)}</dd>
         </dl>
         <div className="table-scroll">
@@ -87,7 +88,7 @@ export function ItemDetails({ a }: { a: Analysis }) {
   );
 }
 
-export function ResultsTable({ list, initialSort = 'score' }: { list: Analysis[]; initialSort?: string }) {
+export function ResultsTable({ list, initialSort = 'score', extra }: { list: Analysis[]; initialSort?: string; extra?: Column[] }) {
   const settings = useStore(settingsStore);
   const now = useStore(clock);
   const [sort, setSort] = useState<{ id: string; desc: boolean }>({ id: initialSort, desc: true });
@@ -101,6 +102,7 @@ export function ResultsTable({ list, initialSort = 'score' }: { list: Analysis[]
       { id: 'score', label: 'Оцінка', value: (a) => a.score.total, render: (a) => <ScoreBar v={a.score.total} /> },
       { id: 'roi', label: 'Чистий ROI', value: (a) => a.rec.trade?.netRoi ?? null, render: (a) => <b className={tone(a.rec.trade?.netRoi)}>{fmtPct(a.rec.trade?.netRoi)}</b> },
       { id: 'profit', label: 'Прибуток', title: 'Потенційний, для рекомендованої кількості', value: (a) => (a.rec.qty ? a.rec.trade!.netProfit : null), render: (a) => (a.rec.qty ? <Isk v={a.rec.trade!.netProfit} signed /> : '—') },
+      ...(extra ?? []),
       { id: 'buy', label: 'Купівля', title: 'Найкраща доступна ціна купівлі', value: (a) => a.bestBuy, render: (a) => fmtPrice(a.bestBuy) },
       { id: 'sell', label: 'Продаж', title: 'Найдешевший продаж на станції', value: (a) => a.bestSell, render: (a) => fmtPrice(a.bestSell) },
       { id: 'spread', label: 'Спред', value: (a) => a.spreadPct, render: (a) => fmtPct(a.spreadPct) },
@@ -111,10 +113,12 @@ export function ResultsTable({ list, initialSort = 'score' }: { list: Analysis[]
       { id: 'trend', label: 'Тренд', title: `За ${settings.period} днів`, value: (a) => s(a)?.trend ?? null, render: (a) => fmtSigned(s(a)?.trend, fmtPct) },
       { id: 'volatility', label: 'Коливання', title: 'Типова зміна ціни за день', value: (a) => s(a)?.volatility ?? null, render: (a) => fmtPct(s(a)?.volatility) },
       { id: 'liquidity', label: 'Ліквідність', value: (a) => LIQ_N[a.liquidity], render: (a) => <LiquidityBadge v={a.liquidity} /> },
+      { id: 'entry', label: 'Вхід', title: 'Оцінка ліквідності з боку купівлі', value: (a) => LIQ_N[a.entry.level], render: (a) => <LiquidityBadge v={a.entry.level} /> },
+      { id: 'exit', label: 'Вихід', title: 'Оцінка ліквідності з боку продажу', value: (a) => LIQ_N[a.exit.level], render: (a) => <LiquidityBadge v={a.exit.level} /> },
       { id: 'risk', label: 'Ризик', value: (a) => RISK_N[a.risk], render: (a) => <RiskBadge v={a.risk} /> },
       { id: 'fresh', label: 'Дані', value: (a) => a.book.lastModified, render: (a) => <FreshBadge a={a} now={now} /> },
     ];
-  }, [settings.period, now]);
+  }, [settings.period, now, extra]);
 
   const sorted = useMemo(() => {
     const col = columns.find((c) => c.id === sort.id) ?? columns[1]!;

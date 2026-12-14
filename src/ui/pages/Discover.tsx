@@ -1,12 +1,14 @@
+import { useMemo } from 'react';
 import type { Liquidity, Risk } from '../../core/analyze';
 import { DEFAULT_FILTERS, REJECT_LABELS, type DiscoverFilters, type RejectReason } from '../../core/discover';
-import { fmtAge, fmtDateTime, fmtQty, plural } from '../../core/format';
+import { fmtAge, fmtDateTime, fmtPct, fmtQty, plural } from '../../core/format';
+import { OVERNIGHT, overnightCheck, overnightFilters } from '../../core/overnight';
 import { CATEGORIES } from '../../core/sde';
 import { cancelDiscovery, clock, continueDiscovery, discovery, discoveryRunning, filterStore, settingsStore, snapshotInfo, startDiscovery, useOpportunities } from '../../state/app';
 import { useStore } from '../../state/store';
-import { Empty, NumberInput, Panel, Progress, Select } from '../components';
+import { Empty, Isk, NumberInput, Panel, Progress, Segmented, Select } from '../components';
 import { ExportButton, marketSource } from '../ExportDialog';
-import { ResultsTable } from '../ResultsTable';
+import { ResultsTable, type Column } from '../ResultsTable';
 
 const LIQUIDITY: [Liquidity, string][] = [['none', 'Будь-яка'], ['low', 'Від низької'], ['medium', 'Від середньої'], ['high', 'Лише висока']];
 const RISK: [Risk, string][] = [['high', 'Будь-який'], ['medium', 'До середнього'], ['low', 'Лише низький']];
@@ -53,9 +55,23 @@ export function Discover() {
   const set = <K extends keyof DiscoverFilters>(k: K) => (v: DiscoverFilters[K]) => filterStore.set((x) => ({ ...x, [k]: v }));
   const running = discoveryRunning(d);
   const left = d.queue.length - d.taken;
+  const s = useStore(settingsStore);
+  const extra = useMemo((): Column[] | undefined => f.overnight ? [
+    { id: 'night', label: 'Обережний ROI', title: 'Продаж не дорожче звичного денного максимуму і ще одна зміна ціни кожного ордера', value: (a) => overnightCheck(a, s).trade?.netRoi ?? null, render: (a) => <b className="pos">{fmtPct(overnightCheck(a, s).trade?.netRoi)}</b> },
+    { id: 'nightCapital', label: 'Капітал', value: (a) => a.rec.trade?.requiredCapital ?? null, render: (a) => <Isk v={a.rec.trade?.requiredCapital} /> },
+  ] : undefined, [f.overnight, s]);
   return (
     <>
-      <h1>Пошук можливостей</h1>
+      <div className="page-head">
+        <h1>Пошук можливостей</h1>
+        <Segmented label="Режим пошуку" value={f.overnight ? 'night' : 'day'} options={[['day', 'Звичайний'], ['night', 'На ніч, 8–12 год']] as const} onChange={(m) => filterStore.set((x) => (m === 'night' ? overnightFilters(x, s) : { ...DEFAULT_FILTERS, category: x.category }))} />
+      </div>
+      {f.overnight && (
+        <div className="notice info">
+          <p>Відбір для ордерів, які лишаються без нагляду на ніч. Предмет проходить, якщо ліквідний загалом і з обох боків, ціна стабільна, конкурентів небагато, а черга разом з вашим ордером менша за оцінений обсяг за {OVERNIGHT.hours} годин.</p>
+          <p>Це не обіцянка виконання: ESI не дає ймовірностей, а ринок за ніч може змінитися.</p>
+        </div>
+      )}
       <Panel title="Умови пошуку" side={<button type="button" className="link" onClick={() => filterStore.set({ ...DEFAULT_FILTERS })}>Скинути</button>}>
         <div className="chips" role="group" aria-label="Категорія">
           {CATEGORIES.map((c) => <button key={c.id} type="button" aria-pressed={f.category === c.id} onClick={() => set('category')(c.id)}>{c.label}</button>)}
@@ -81,7 +97,7 @@ export function Discover() {
       </Panel>
       <Panel title={`Можливості${list.length ? ` (${list.length})` : ''}`} side={<ExportButton label="Експорт для ШІ" className="btn small" disabled={!list.length} source={() => marketSource(list.slice(0, 100))} />}>
         {list.length > 0 && <p className="dim">Широкий спред сам по собі не робить угоду доброю: оцінка враховує обсяг, стабільність, конкуренцію та історію цін. Прибуток потенційний.</p>}
-        {list.length ? <ResultsTable list={list} /> : (
+        {list.length ? <ResultsTable list={list} {...(extra ? { extra } : {})} /> : (
           <Empty>{running ? 'Шукаємо, перші результати з\'являться за кілька секунд.' : d.ids.length ? 'Жоден перевірений предмет не відповідає умовам. Послабте фільтри або проаналізуйте більше кандидатів.' : 'Запустіть пошук: програма сама перегляне весь ринок станції.'}</Empty>
         )}
       </Panel>

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { optimize } from '../src/core/allocate';
-import { analyze, buySideShare, freshnessOf, usableFlow, type Analysis } from '../src/core/analyze';
+import { analyze, buySideShare, freshnessOf, type Analysis } from '../src/core/analyze';
 import { makeBackup, readBackup, readSettingsFile } from '../src/core/backup';
 import { basketNotices, basketTotals, itemFromAnalysis, itemNotices, itemResult, type BasketItem } from '../src/core/basket';
 import { STORAGE } from '../src/core/brand';
@@ -11,6 +11,7 @@ import { computeTrade } from '../src/core/finance';
 import { canRemoveFill, experimentFromBasket, fillError, suggestedFees, summarizeJournal, summarizeTrade, type Fill, type Trade } from '../src/core/journal';
 import { emptyOperation } from '../src/core/operations';
 import { buildQueue, mergeQueue, multibuyText, multisellPricesText, quickbarText } from '../src/core/orderGen';
+import { overnightCheck, overnightFilters } from '../src/core/overnight';
 import { Sde } from '../src/core/sde';
 import { DEFAULT_SETTINGS, itemCap, sanitizeSettings, type Settings } from '../src/core/settings';
 import { isValidPrice } from '../src/core/ticks';
@@ -99,16 +100,42 @@ describe('which side of the market trades', () => {
     expect(buySideShare(100, 100, 102), 'narrow spread').toBeNull();
     expect(buySideShare(300, 100, 200), 'market has moved').toBeNull();
   });
-  it('does not praise a pair whose buy orders hardly ever fill', () => {
+  it('treats an estimate of 0% as a hint, not as proof that buy orders never fill', () => {
     const good = run();
+    // The average stands at the selling price, yet daily lows still reach the buy orders.
+    const h = history({ price: 1_300_000 });
+    h.days = h.days.map((d) => ({ ...d, lowest: 990_000, highest: 1_320_000 }));
+    const a = run(book(), h);
+    expect(a.entry).toMatchObject({ estimatedShare: 0, touched: { days: 7, of: 7 } });
+    expect(a.rec.qty).toBeGreaterThan(0);
+    expect(a.usableFlow).toBeGreaterThanOrEqual(good.usableFlow / 2);
+    expect(a.flags.find((f) => f.id === 'buy-estimate')).toMatchObject({ severity: 'warn', estimate: true });
+    expect(ids(a)).not.toContain('buy-unproven');
+    expect(a.risk).not.toBe('high');
+    expect(a.score.caps).toEqual([]);
+    expect(good.score.total - a.score.total).toBeLessThan(15);
+  });
+  it('limits a pair whose price was never reached in observed history', () => {
     const a = run(book(), history({ price: 1_285_000 }));
-    expect(good.buyShare).toBeGreaterThan(0.4);
-    expect(a.buyShare).toBeLessThan(0.1);
+    expect(a.entry.touched).toEqual({ days: 0, of: 7 });
     expect(a.flags.find((f) => f.id === 'buy-unproven')?.severity).toBe('danger');
     expect(a.risk).toBe('high');
     expect(a.score.total).toBeLessThanOrEqual(50);
-    expect(usableFlow(a.stats[30], a.buyShare)).toBeLessThan(usableFlow(good.stats[30], good.buyShare) / 4);
-    expect(a.rec.qty).toBeLessThanOrEqual(good.rec.qty);
+    expect(a.entry.level).toBe('low');
+    expect(a.exit.level).toBe('high');
+  });
+  it('separates market, entry and exit liquidity', () => {
+    const a = run();
+    expect([a.liquidity, a.entry.level, a.exit.level]).toEqual(['high', 'high', 'high']);
+    expect(run(book(), null).entry).toMatchObject({ level: 'none', touched: null, dailyUnits: 0 });
+    expect(run(book(), history({ trades: 12 })).entry.level).toBe('medium');
+  });
+  it('does not let far away orders count as depth', () => {
+    const a = run(book({ buys: [[1_000_000, 50, 4], [1, 1_000_000_000, 1]] }));
+    expect(a.buyDepth.volume).toBe(50);
+    const r = analysisRecord(a, 'x', S);
+    expect(r.liquidity.entry).toMatchObject({ observedDaysPriceWasReached: 7, observedTradingDays: 7 });
+    expect(r.liquidity).toHaveProperty('economicallyRelevantBuyVolumePercent');
   });
   it('flags a falling price', () => {
     const h = history();
@@ -149,6 +176,31 @@ describe('score and flags', () => {
   });
   it('is deterministic', () => {
     expect(run()).toEqual(run());
+  });
+});
+
+describe('overnight preset', () => {
+  const h = () => history({ volume: 20_000, trades: 400 });
+  const strict = { ...S, minRoi: 10 };
+  const crowded = () => book({ buys: [[1_050_000, 90_000, 30]] });
+  it('accepts a liquid, calm item and stays below the plain result', () => {
+    const a = run(book(), h());
+    const c = overnightCheck(a, S);
+    expect(c.problems).toEqual([]);
+    expect(c.trade!.netRoi).toBeLessThan(a.rec.trade!.netRoi);
+  });
+  it('explains every refusal', () => {
+    // The minimum ROI pushes the order below a long queue.
+    const long = overnightCheck(run(crowded(), h(), strict), strict);
+    expect(long.ok).toBe(false);
+    expect(long.problems.join(' ')).toContain('Черга купівлі');
+    expect(overnightCheck(run(book(), history({ trades: 5 })), S).problems.join(' ')).toContain('ліквідність');
+    expect(overnightCheck(run(book(), null), S)).toMatchObject({ ok: false, trade: null });
+  });
+  it('is part of the discovery filters', () => {
+    const f = overnightFilters(DEFAULT_FILTERS, S);
+    expect(passes(run(book(), h()), f, S)).toBe(true);
+    expect(passes(run(crowded(), h(), strict), f, strict)).toBe(false);
   });
 });
 

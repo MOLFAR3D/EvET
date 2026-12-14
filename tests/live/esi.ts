@@ -56,7 +56,7 @@ describe('ESI', () => {
       expect(a.bestBuy).toBeGreaterThan(0);
       expect(a.bestSell).toBeGreaterThan(a.bestBuy!);
       expect(a.stats[30]!.avgDailyVolume).toBeGreaterThan(0);
-      report(n, { buy: a.bestBuy, sell: a.bestSell, roi: +a.rec.trade!.netRoi.toFixed(1), perDay: Math.round(a.stats[30]!.avgDailyVolume), buySide: a.buyShare && +a.buyShare.toFixed(2), score: a.score.total });
+      report(n, { buy: a.bestBuy, sell: a.bestSell, roi: +a.rec.trade!.netRoi.toFixed(1), perDay: Math.round(a.stats[30]!.avgDailyVolume), entry: a.entry.level, exit: a.exit.level, buyDays: a.entry.touched, score: a.score.total });
     }
   });
 });

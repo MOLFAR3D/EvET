@@ -1,4 +1,4 @@
-import { DEPTH_PERCENT, type Analysis } from './analyze';
+import { DEPTH_PERCENT, type Analysis, type SideLiquidity } from './analyze';
 import { BRAND } from './brand';
 import { basketNotices, basketTotals, itemBreakEven, itemNotices, itemResult, type BasketItem } from './basket';
 import { fmtDateTime, fmtDuration, fmtIsk, fmtPct, fmtPrice, fmtQty } from './format';
@@ -33,7 +33,8 @@ export const ASSUMPTIONS = [
   'Комісії округлюються до 0,01 ISK за звичайним правилом. Точне правило гри не підтверджено, різниця не перевищує кількох копійок на ордер.',
   'Вартість перевиставлення рахується за формулою EVE University Wiki, офіційна сторінка підтримки була недоступна для перевірки.',
   'Ціни кратні четвертій значущій цифрі.',
-  'Частку обсягу, що доходить до ордерів купівлі, оцінено за місцем середньої ціни угод за 7 днів між поточними цінами купівлі та продажу. ESI такого поділу не дає, тож це наближення.',
+  'Ліквідність входу й виходу спирається на спостереження (скільки останніх торгових днів ціна в регіоні досягала поточної ціни цього боку) і на оцінку частки обсягу за місцем середньої ціни між купівлею та продажем. ESI не показує, які ордери виконалися, тож частка є непрямою оцінкою: 0% не доводить, що ордери купівлі не виконуються. Вона може зменшити кількість, але не обнуляє її.',
+  `Економічно значуща глибина: обсяг у межах ${DEPTH_PERCENT}% від найкращої ціни. Решта загального обсягу ордерів стоїть за цінами, до яких ринок може не дійти.`,
 ];
 
 export const LIMITATIONS = [
@@ -50,6 +51,12 @@ export interface ExportContext {
   now: number;
 }
 
+const share = (part: number, total: number) => (total > 0 ? round((part / total) * 100, 1) : null);
+const sideRecord = (l: SideLiquidity) => ({
+  level: l.level, observedDaysPriceWasReached: l.touched?.days ?? null, observedTradingDays: l.touched?.of ?? null,
+  heuristicShareOfVolumePercent: l.estimatedShare === null ? null : round(l.estimatedShare * 100, 0), heuristicUnitsPerDay: round(l.dailyUnits, 1),
+});
+
 export function analysisRecord(a: Analysis, name: string, s: Settings) {
   const t = a.rec.trade;
   return {
@@ -61,7 +68,6 @@ export function analysisRecord(a: Analysis, name: string, s: Settings) {
       buyVolume: a.book.book.buyVolume, sellVolume: a.book.book.sellVolume,
       [`buyDepthIskWithin${DEPTH_PERCENT}Percent`]: round(a.buyDepth.value, 0),
       [`sellDepthIskWithin${DEPTH_PERCENT}Percent`]: round(a.sellDepth.value, 0),
-      estimatedPercentOfVolumeReachingBuyOrders: a.buyShare === null ? null : round(a.buyShare * 100, 0),
       ordersChangedIn24h: a.book.book.recentBuys + a.book.book.recentSells,
       topBuyLevels: a.book.book.buys.slice(0, 5).map(([price, volume, orders]) => ({ price, volume, orders })),
       topSellLevels: a.book.book.sells.slice(0, 5).map(([price, volume, orders]) => ({ price, volume, orders })),
@@ -86,8 +92,13 @@ export function analysisRecord(a: Analysis, name: string, s: Settings) {
       parts: a.score.parts.map((p) => ({ factor: p.key, value: round(p.value, 0), weight: p.weight, points: round(p.points, 1), note: p.note })),
       caps: a.score.caps,
     },
-    risk: a.risk, liquidity: a.liquidity,
-    flags: a.flags.map((f) => ({ id: f.id, severity: f.severity, text: f.text })),
+    risk: a.risk,
+    liquidity: {
+      market: a.liquidity, entry: sideRecord(a.entry), exit: sideRecord(a.exit), usableUnitsPerDayEstimate: round(a.usableFlow, 1),
+      economicallyRelevantBuyVolumePercent: share(a.buyDepth.volume, a.book.book.buyVolume), economicallyRelevantSellVolumePercent: share(a.sellDepth.volume, a.book.book.sellVolume),
+      unitsAheadOfBuyOrder: a.rec.buyAhead, unitsAheadOfSellOrder: a.rec.sellAhead,
+    },
+    flags: a.flags.map((f) => ({ id: f.id, severity: f.severity, basis: f.estimate ? 'estimate' : 'observed', text: f.text })),
     analysisPeriodDays: s.period,
   };
 }
@@ -133,13 +144,13 @@ export interface NamedAnalysis {
 
 export function analysisCsv(rows: NamedAnalysis[], s: Settings): string {
   return toCsv(
-    ['type_id', 'name', 'score', 'risk', 'liquidity', 'best_buy', 'best_sell', 'spread_pct', 'buy_orders', 'sell_orders', 'buy_depth_isk', 'sell_depth_isk',
+    ['type_id', 'name', 'score', 'risk', 'liquidity', 'entry_liquidity', 'exit_liquidity', 'best_buy', 'best_sell', 'spread_pct', 'buy_orders', 'sell_orders', 'buy_depth_isk', 'sell_depth_isk',
       'hist_days', 'hist_min', 'hist_max', 'hist_avg', 'regional_daily_volume', 'trend_pct', 'volatility_pct', 'rec_buy', 'rec_sell', 'rec_qty', 'calc_qty',
       'capital', 'net_profit', 'net_profit_per_unit', 'net_roi_pct', 'break_even', 'flags', 'orders_generated_at'],
     rows.map(({ name, a }) => {
       const h = a.stats[s.period];
       const t = a.rec.trade;
-      return [a.typeId, name, a.score.total, a.risk, a.liquidity, a.bestBuy, a.bestSell, round(a.spreadPct), a.book.book.buyOrders, a.book.book.sellOrders,
+      return [a.typeId, name, a.score.total, a.risk, a.liquidity, a.entry.level, a.exit.level, a.bestBuy, a.bestSell, round(a.spreadPct), a.book.book.buyOrders, a.book.book.sellOrders,
         round(a.buyDepth.value, 0), round(a.sellDepth.value, 0), s.period, h?.min, h?.max, round(h?.average), round(h?.avgDailyVolume, 1), round(h?.trend), round(h?.volatility),
         a.rec.buyPrice, a.rec.sellPrice, a.rec.qty, a.rec.tradeQty, round(t?.requiredCapital), round(t?.netProfit), round(t?.netProfitPerUnit), round(t?.netRoi), a.rec.breakEven,
         a.flags.map((f) => f.id).join(' '), iso(a.book.lastModified)];
