@@ -1,0 +1,32 @@
+{
+  "name": "molfar-market-terminal",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal station trading decision-support terminal for EVE Online",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "sde": "node scripts/build-sde.mjs",
+    "verify:esi": "node scripts/verify-esi.mjs"
+  },
+  "dependencies": {
+    "idb": "^8.0.4",
+    "lightweight-charts": "^5.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}
