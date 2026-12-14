@@ -18,7 +18,7 @@ import { watchStatus } from '../src/core/watch';
 const NOW = Date.parse('2026-12-14T20:00:00Z');
 const DAY = 86_400_000;
 const sde = new Sde(JSON.parse(readFileSync('public/sde.json', 'utf8')));
-const S: Settings = { ...DEFAULT_SETTINGS };
+const S: Settings = { ...DEFAULT_SETTINGS, budget: 30_000_000 };
 
 interface BookOptions { typeId?: number; buys?: Level[]; sells?: Level[]; age?: number; orders?: number }
 function book({ typeId = 2185, buys = [[1_000_000, 50, 4], [990_000, 500, 9]], sells = [[1_300_000, 40, 3], [1_310_000, 400, 8]], age = 60_000, orders = 12 }: BookOptions = {}): BookEntry {

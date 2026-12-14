@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { basketTotals } from '../../core/basket';
+import { DEFAULT_SETTINGS } from '../../core/settings';
 import { fmtAge, fmtDateTime, fmtPct, fmtQty, plural } from '../../core/format';
 import { summarizeJournal } from '../../core/journal';
 import {
@@ -26,6 +27,7 @@ export function Overview() {
   const j = useMemo(() => summarizeJournal(journal), [journal]);
   const openOrders = queue.filter((o) => o.status === 'planned' || o.status === 'placed' || o.status === 'partial').length;
   const running = discoveryRunning(d);
+  const note = (k: 'totalCapital' | 'budget') => (s[k] === DEFAULT_SETTINGS[k] ? 'типове, введіть своє' : 'введено вручну');
   return (
     <>
       <h1>Огляд</h1>
@@ -38,8 +40,8 @@ export function Overview() {
       <div className="split">
         <Panel title="Капітал" side={<a className="link" href="#/settings">Змінити</a>}>
           <dl className="stats">
-            <Stat label="Загальний капітал" note="введено вручну"><Isk v={s.totalCapital} /></Stat>
-            <Stat label="Торговий бюджет" note="введено вручну"><Isk v={s.budget} /></Stat>
+            <Stat label="Загальний капітал" note={note('totalCapital')}><Isk v={s.totalCapital} /></Stat>
+            <Stat label="Торговий бюджет" note={note('budget')}><Isk v={s.budget} /></Stat>
             <Stat label="Заплановано" note={fmtPct(s.budget ? (t.requiredCapital / s.budget) * 100 : 0, 0) + ' бюджету'}><Isk v={t.requiredCapital} /></Stat>
             <Stat label="Залишок бюджету" tone={t.remaining < 0 ? 'neg' : undefined}><Isk v={t.remaining} /></Stat>
           </dl>

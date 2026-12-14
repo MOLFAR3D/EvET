@@ -34,8 +34,9 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   profileName: 'ALPHA — MOLFAR',
-  totalCapital: 195_394_229,
-  budget: 30_000_000,
+  // Neutral placeholders: the site is public, every player enters their own amounts.
+  totalCapital: 100_000_000,
+  budget: 50_000_000,
   // 5 base orders plus 4 for each level of Trade III.
   orderSlots: 17,
   fees: { salesTax: 7.5, buyBroker: 2.4, sellBroker: 2.4 },
