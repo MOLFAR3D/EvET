@@ -361,3 +361,17 @@ export const fileStamp = () => new Date().toISOString().slice(0, 16).replace(/[:
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
+
+/** Links of one level below a page or module, scrolls sideways on a phone. */
+export function SubNav({ label, items, current, className }: { label: string; items: readonly (readonly [path: string, label: string])[]; current: string; className?: string }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const at = ref.current?.querySelector<HTMLElement>('[aria-current]');
+    if (at) ref.current!.scrollLeft = at.offsetLeft - ref.current!.offsetLeft - 40;
+  }, [current]);
+  return (
+    <nav ref={ref} className={cx('subnav', className)} aria-label={label}>
+      {items.map(([path, text]) => <a key={path} href={`#/${path}`} aria-current={path === current ? 'page' : undefined}>{text}</a>)}
+    </nav>
+  );
+}

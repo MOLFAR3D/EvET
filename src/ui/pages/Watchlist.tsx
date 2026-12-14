@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { FILE_PREFIX } from '../../core/brand';
 import { toCsv } from '../../core/exports';
 import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { watchStatus, type WatchItem } from '../../core/watch';
@@ -42,7 +43,7 @@ export function Watchlist() {
   }));
   const saveCsv = () => {
     const r = exportRows();
-    download(`molfar-watchlist-${fileStamp()}.csv`, toCsv(Object.keys(r[0]!), r.map((x) => Object.values(x))), 'text/csv');
+    download(`${FILE_PREFIX}-watchlist-${fileStamp()}.csv`, toCsv(Object.keys(r[0]!), r.map((x) => Object.values(x))), 'text/csv');
   };
 
   return (
@@ -53,7 +54,7 @@ export function Watchlist() {
           <ItemSearch placeholder="Додати предмет" onPick={(t) => { if (!list.some((w) => w.typeId === t.id)) toggleWatch(t.id); void runBatch([t.id], 'watchlist'); }} />
           <button type="button" className="btn primary" disabled={!list.length} onClick={() => (running ? cancelBatch() : void runBatch(ids, 'watchlist'))}>{running ? 'Зупинити' : 'Оновити ринок'}</button>
           <button type="button" className="btn" disabled={!rows.length} onClick={saveCsv}>CSV</button>
-          <button type="button" className="btn" disabled={!rows.length} onClick={() => download(`molfar-watchlist-${fileStamp()}.json`, JSON.stringify(exportRows(), null, 2), 'application/json')}>JSON</button>
+          <button type="button" className="btn" disabled={!rows.length} onClick={() => download(`${FILE_PREFIX}-watchlist-${fileStamp()}.json`, JSON.stringify(exportRows(), null, 2), 'application/json')}>JSON</button>
         </div>
         {running && <Progress done={b.done} total={b.total} label={`Оновлено ${b.done} з ${b.total}`} />}
         {list.length > 0 && (

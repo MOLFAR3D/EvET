@@ -4,10 +4,12 @@ import { optimize } from '../src/core/allocate';
 import { analyze, buySideShare, freshnessOf, usableFlow, type Analysis } from '../src/core/analyze';
 import { makeBackup, readBackup, readSettingsFile } from '../src/core/backup';
 import { basketNotices, basketTotals, itemFromAnalysis, itemNotices, itemResult, type BasketItem } from '../src/core/basket';
+import { STORAGE } from '../src/core/brand';
 import { DEFAULT_FILTERS, passes, prefilter } from '../src/core/discover';
 import { analysisCsv, analysisMd, analysisRecord, basketCsv, basketMd, basketRecord, contextRecord, journalCsv, journalMd, planText, toCsv } from '../src/core/exports';
 import { computeTrade } from '../src/core/finance';
 import { canRemoveFill, experimentFromBasket, fillError, suggestedFees, summarizeJournal, summarizeTrade, type Fill, type Trade } from '../src/core/journal';
+import { emptyOperation } from '../src/core/operations';
 import { buildQueue, mergeQueue, multibuyText, multisellPricesText, quickbarText } from '../src/core/orderGen';
 import { Sde } from '../src/core/sde';
 import { DEFAULT_SETTINGS, itemCap, sanitizeSettings, type Settings } from '../src/core/settings';
@@ -270,8 +272,8 @@ describe('order generator', () => {
   it('writes the documented clipboard formats', () => {
     expect(multibuyText([{ name: 'Hammerhead II', qty: 100 }, { name: 'X', qty: 0 }])).toBe('Hammerhead II 100');
     expect(multisellPricesText([{ name: 'Veldspar', price: 10 }, { name: 'Scordite', price: 20.5 }, { name: 'Plagioclase', price: 1_234_000 }])).toBe('Veldspar 10\nScordite 20.5\nPlagioclase 1234000');
-    expect(quickbarText(['Hammerhead II', 'Hobgoblin II'], 'MOLFAR')).toBe('+ MOLFAR\n- Hammerhead II\n- Hobgoblin II');
-    expect(quickbarText([], 'MOLFAR')).toBe('');
+    expect(quickbarText(['Hammerhead II', 'Hobgoblin II'], 'NEXORA')).toBe('+ NEXORA\n- Hammerhead II\n- Hobgoblin II');
+    expect(quickbarText([], 'NEXORA')).toBe('');
   });
 });
 
@@ -358,8 +360,21 @@ describe('exports and backup', () => {
     expect(planText(basket, S, ctx.hub, NOW)).toContain('потенційний');
   });
   it('restores exactly what was saved', () => {
-    const data = { settings: { ...S, budget: 5 }, basket, queue: buildQueue(basket, S), journal, watchlist: [{ typeId: 1, name: 'x', targetBuy: 5, targetSell: null, note: 'n', addedAt: 1 }] };
+    const data = { settings: { ...S, budget: 5 }, basket, queue: buildQueue(basket, S), journal, watchlist: [{ typeId: 1, name: 'x', targetBuy: 5, targetSell: null, note: 'n', addedAt: 1 }], operations: [{ ...emptyOperation('gas', NOW), end: NOW + 3_600_000, grossRevenue: 5 }] };
     expect(readBackup(JSON.stringify(makeBackup(data, NOW)))).toEqual(data);
+  });
+  it('restores a backup made by version 0.2, before the product was renamed', () => {
+    const watchlist = [{ typeId: 34, name: 'Tritanium', targetBuy: 4, targetSell: null, note: '', addedAt: 1 }];
+    const old = { format: 'molfar-market-terminal', version: 1, exportedAt: '2026-12-13T10:00:00Z', settings: { ...S, budget: 7, profileName: 'ALPHA — MOLFAR' }, basket, queue: [], journal, watchlist };
+    const r = readBackup(JSON.stringify(old));
+    expect(r).toMatchObject({ basket, journal, watchlist, operations: [] });
+    expect(r.settings).toMatchObject({ budget: 7, profileName: 'ALPHA — NEXORA' });
+    expect(sanitizeSettings({ profileName: 'Мій профіль' }).profileName).toBe('Мій профіль');
+    expect(() => readBackup(JSON.stringify({ ...old, format: 'nexora' }))).toThrow('іншою версією');
+    expect(makeBackup(r, NOW)).toMatchObject({ format: 'nexora', version: 2 });
+  });
+  it('keeps the storage names under which version 0.2 saved player data', () => {
+    expect(STORAGE).toEqual({ database: 'molfar-market-terminal', channel: 'molfar-market-terminal', settings: 'molfar.settings', filters: 'molfar.filters' });
   });
   it('rejects foreign files and drops broken entries', () => {
     expect(() => readBackup('{')).toThrow('JSON');

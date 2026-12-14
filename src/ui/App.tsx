@@ -1,42 +1,11 @@
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Component, Fragment, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { basketTotals } from '../core/basket';
-import { APP_VERSION } from '../core/exports';
+import { BRAND } from '../core/brand';
 import { apiStatus, basketStore, currentHub, go, queueStore, route, sde, settingsStore, toasts } from '../state/app';
 import { storageProblem, useStore } from '../state/store';
-import { cx, Isk, ItemSearch } from './components';
+import { cx, Isk, ItemSearch, SubNav } from './components';
 import { NavIcon, type IconName } from './icons';
-import { Basket } from './pages/Basket';
-import { Builder } from './pages/Builder';
-import { Calculator } from './pages/Calculator';
-import { Discover } from './pages/Discover';
-import { Journal } from './pages/Journal';
-import { Orders } from './pages/Orders';
-import { Overview } from './pages/Overview';
-import { Scanner } from './pages/Scanner';
-import { Settings } from './pages/Settings';
-import { Watchlist } from './pages/Watchlist';
-
-// The chart library is needed on this page only.
-const Item = lazy(() => import('./pages/Item').then((m) => ({ default: m.Item })));
-
-const NAV: [page: IconName, label: string, short: string][] = [
-  ['overview', 'Огляд', 'Огляд'],
-  ['scanner', 'Сканер ринку', 'Сканер'],
-  ['discover', 'Пошук можливостей', 'Пошук'],
-  ['builder', 'Конструктор ордерів', 'Конструктор'],
-  ['basket', 'Торговий кошик', 'Кошик'],
-  ['orders', 'Генератор ордерів', 'Ордери'],
-  ['journal', 'Торговий журнал', 'Журнал'],
-  ['watchlist', 'Список спостереження', 'Спостереження'],
-  ['calculator', 'Калькулятор', 'Калькулятор'],
-  ['settings', 'Налаштування', 'Налаштування'],
-];
-const MOBILE = ['overview', 'discover', 'basket', 'orders'];
-
-const PAGES: Record<string, (p: { arg: string }) => ReactNode> = {
-  overview: Overview, scanner: Scanner, discover: Discover, builder: Builder, basket: Basket, orders: Orders,
-  journal: Journal, watchlist: Watchlist, calculator: Calculator, settings: Settings, item: Item,
-};
+import { moduleOf, MODULES, PAGES, renderPage } from './modules';
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   override state = { error: null as Error | null };
@@ -63,6 +32,15 @@ function NavLink({ page, label, current, badge }: { page: IconName; label: strin
   );
 }
 
+function ModuleLinks({ current, badge }: { current: string; badge: (page: string) => number }) {
+  return MODULES.map((m) => (
+    <Fragment key={m.id}>
+      {m.pages.length > 1 && <p className="side-group">{m.label}</p>}
+      {m.pages.map((p) => <NavLink key={p.page} page={p.page} label={p.label} current={current} badge={badge(p.page)} />)}
+    </Fragment>
+  ));
+}
+
 function TopBar() {
   const s = useStore(settingsStore);
   const basket = useStore(basketStore);
@@ -70,7 +48,7 @@ function TopBar() {
   const t = basketTotals(basket, s);
   return (
     <header className="top">
-      <a className="brand mobile-only" href="#/overview"><Mark />MOLFAR</a>
+      <a className="brand mobile-only" href="#/overview"><Mark />{BRAND.name}</a>
       <div className="top-search desktop-only"><ItemSearch placeholder="Відкрити аналіз предмета" onPick={(i) => go('item', i.id)} /></div>
       <span className="grow" />
       <span className="top-fact desktop-only">{currentHub().short}</span>
@@ -83,8 +61,8 @@ function TopBar() {
   );
 }
 
-/** A diamond split by a spread: the gap is what the player earns. */
-const Mark = () => <svg className="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 22 11H2Z" /><path d="M2 14h20L12 23Z" /></svg>;
+/** The letter N whose diagonal breaks around an unknown point. */
+const Mark = () => <svg className="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 21V3l5 6M19.500 3v18l-5-6" /><path d="m12 8.500 3.500 3.500-3.500 3.500L8.500 12z" /></svg>;
 
 export function App() {
   const r = useStore(route);
@@ -94,15 +72,15 @@ export function App() {
   const problem = useStore(storageProblem);
   const messages = useStore(toasts);
   const [more, setMore] = useState(false);
-  const page = r.page in PAGES ? r.page : 'overview';
-  const Page = PAGES[page]!;
+  const page = r.page === 'item' || PAGES.has(r.page) ? r.page : 'overview';
+  const here = moduleOf(page);
   const waiting = queue.filter((o) => o.status === 'planned').length;
   const badge = (p: string) => (p === 'basket' ? basket.length : p === 'orders' ? waiting : 0);
 
   useEffect(() => {
     setMore(false);
-    const name = page === 'item' ? sde().types.get(Number(r.arg))?.name ?? 'Аналіз' : NAV.find((n) => n[0] === page)![1];
-    document.title = `${name} | MOLFAR Market Terminal`;
+    const name = page === 'item' ? sde().types.get(Number(r.arg))?.name ?? 'Аналіз' : PAGES.get(page)!.label;
+    document.title = `${name} | ${BRAND.name}`;
   }, [page, r.arg]);
   useEffect(() => {
     document.documentElement.classList.toggle('still', s.reduceMotion);
@@ -112,16 +90,19 @@ export function App() {
     <div className="app">
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>До вмісту</a>
       <nav className="side desktop-only" aria-label="Розділи">
-        <a className="brand" href="#/overview"><Mark /><span>MOLFAR<small>Market Terminal</small></span></a>
-        {NAV.map(([p, label]) => <NavLink key={p} page={p} label={label} current={page} badge={badge(p)} />)}
-        <p className="side-foot">{s.profileName}<br />версія {APP_VERSION}</p>
+        <a className="brand" href="#/overview"><Mark /><span>{BRAND.name}<small>{BRAND.subtitle}</small></span></a>
+        <ModuleLinks current={page} badge={badge} />
+        <p className="side-foot">{s.profileName}<br />v{BRAND.version} {BRAND.codename}</p>
       </nav>
       <TopBar />
       <main id="main" tabIndex={-1}>
         {problem && <p className="notice danger" role="alert">{problem}</p>}
-        <Boundary key={`${page}/${r.arg}`}><Suspense fallback={<p className="empty">Завантажуємо сторінку.</p>}><Page arg={r.arg} /></Suspense></Boundary>
+        {here.pages.length > 1 && (
+          <SubNav label={here.label} className="mobile-only" current={page} items={here.pages.map((p) => [p.page, p.short ?? p.label])} />
+        )}
+        <Boundary key={`${page}/${r.arg}`}><Suspense fallback={<p className="empty">Завантажуємо сторінку.</p>}>{renderPage(page, r.arg)}</Suspense></Boundary>
         <footer className="legal">
-          <p>Програма лише допомагає рахувати. Вона не торгує, не керує клієнтом гри й не обіцяє прибутку: усі ордери виставляєте ви.</p>
+          <p>NEXORA лише показує дані й рахує. Вона не керує клієнтом гри, не торгує замість вас і не обіцяє прибутку: усі дії в грі виконуєте ви.</p>
           <p>Дані: EVE Swagger Interface і Static Data Export. EVE Online and the EVE logo are the registered trademarks of CCP hf. All rights are reserved worldwide. CCP hf. is in no way responsible for the content on or functioning of this application, nor can it be liable for any damage arising from its use.</p>
         </footer>
       </main>
@@ -129,13 +110,13 @@ export function App() {
         <div className="more" onClick={() => setMore(false)}>
           <nav aria-label="Інші розділи" onClick={(e) => e.stopPropagation()}>
             <ItemSearch placeholder="Відкрити аналіз предмета" onPick={(i) => go('item', i.id)} />
-            {NAV.filter(([p]) => !MOBILE.includes(p)).map(([p, label]) => <NavLink key={p} page={p} label={label} current={page} />)}
+            <ModuleLinks current={page} badge={badge} />
           </nav>
         </div>
       )}
       <nav className="tabs mobile-only" aria-label="Розділи">
-        {NAV.filter(([p]) => MOBILE.includes(p)).map(([p, , short]) => <NavLink key={p} page={p} label={short} current={page} badge={badge(p)} />)}
-        <button type="button" aria-expanded={more} className={cx(!MOBILE.includes(page) && 'current')} onClick={() => setMore(!more)}><NavIcon name="more" /><span>Ще</span></button>
+        {MODULES.filter((m) => m.tab).map((m) => <NavLink key={m.id} page={m.pages[0]!.page} label={m.tab!} current={here === m ? m.pages[0]!.page : ''} />)}
+        <button type="button" aria-expanded={more} className={cx(!here.tab && 'current')} onClick={() => setMore(!more)}><NavIcon name="more" /><span>Ще</span></button>
       </nav>
       <div className="toasts" role="status" aria-live="polite">{messages.map((m) => <p key={m.id} className={m.kind}>{m.text}</p>)}</div>
     </div>

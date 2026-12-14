@@ -33,7 +33,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  profileName: 'ALPHA — MOLFAR',
+  profileName: 'ALPHA — NEXORA',
   // Neutral placeholders: the site is public, every player enters their own amounts.
   totalCapital: 100_000_000,
   budget: 50_000_000,
@@ -129,7 +129,8 @@ export function sanitizeSettings(input: unknown): Settings {
   const weights = obj(s.weights);
   for (const k of Object.keys(d.weights) as ScoreKey[]) out.weights[k] = bounded(weights[k], d.weights[k], [0, 100]);
   if (Object.values(out.weights).every((w) => w === 0)) out.weights = { ...d.weights };
-  if (typeof s.profileName === 'string' && s.profileName.trim()) out.profileName = s.profileName.trim().slice(0, 60);
+  // The old automatic name follows the new brand, a name typed by the player stays.
+  if (typeof s.profileName === 'string' && s.profileName.trim() && s.profileName !== 'ALPHA — MOLFAR') out.profileName = s.profileName.trim().slice(0, 60);
   if (s.riskProfile === 'conservative' || s.riskProfile === 'balanced' || s.riskProfile === 'aggressive') out.riskProfile = s.riskProfile;
   if (s.period === 7 || s.period === 30 || s.period === 90) out.period = s.period;
   if (typeof s.stationId === 'number') out.stationId = s.stationId;

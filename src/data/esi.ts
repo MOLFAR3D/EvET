@@ -1,8 +1,10 @@
 // Read-only client for the public ESI market endpoints.
 
+import { BRAND } from '../core/brand';
+
 export const ESI_BASE = 'https://esi.evetech.net';
 export const COMPATIBILITY_DATE = '2026-11-19';
-export const APP_AGENT = 'MolfarMarketTerminal/0.2.0';
+export const APP_AGENT = `Nexora/${BRAND.version}`;
 
 export type EsiErrorKind = 'network' | 'not-found' | 'rate' | 'server' | 'client' | 'data';
 

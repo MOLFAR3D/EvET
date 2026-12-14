@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { STORAGE } from '../core/brand';
 import { kvGet, kvSet } from '../data/db';
 
 export interface Store<T> {
@@ -33,7 +34,7 @@ export function useStore<T>(store: Store<T>): T {
 export const storageProblem = createStore<string | null>(null);
 const fail = (e: unknown) => storageProblem.set(`Браузер не зміг зберегти дані: ${e instanceof Error ? e.message : String(e)}. Зробіть резервну копію.`);
 
-const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('molfar-market-terminal');
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(STORAGE.channel);
 const reloaders = new Map<string, () => void>();
 channel?.addEventListener('message', (e: MessageEvent<string>) => reloaders.get(e.data)?.());
 

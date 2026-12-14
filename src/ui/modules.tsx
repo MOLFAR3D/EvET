@@ -1,0 +1,59 @@
+import { lazy, type ReactNode } from 'react';
+import type { IconName } from './icons';
+import { Basket } from './pages/Basket';
+import { Builder } from './pages/Builder';
+import { Calculator } from './pages/Calculator';
+import { Discover } from './pages/Discover';
+import { Journal } from './pages/Journal';
+import { Orders } from './pages/Orders';
+import { Overview } from './pages/Overview';
+import { Scanner } from './pages/Scanner';
+import { Settings } from './pages/Settings';
+import { Watchlist } from './pages/Watchlist';
+
+export interface PageDef {
+  page: IconName;
+  label: string;
+  /** For the phone strip, where space is scarce. */
+  short?: string;
+  render: (p: { arg: string }) => ReactNode;
+}
+
+export interface ModuleDef {
+  id: string;
+  label: string;
+  /** Label of the phone tab. Modules without one live in the "More" menu. */
+  tab?: string;
+  pages: PageDef[];
+}
+
+/**
+ * Navigation is built from this list. A new module (combat, ships, industry) is one more entry,
+ * the shell does not change. Page ids are part of saved links, so they never change.
+ */
+export const MODULES: ModuleDef[] = [
+  { id: 'command', label: 'Командний центр', tab: 'Центр', pages: [{ page: 'overview', label: 'Командний центр', render: Overview }] },
+  {
+    id: 'market', label: 'Ринок', tab: 'Ринок', pages: [
+      { page: 'discover', label: 'Пошук можливостей', short: 'Пошук', render: Discover },
+      { page: 'scanner', label: 'Сканер ринку', short: 'Сканер', render: Scanner },
+      { page: 'basket', label: 'Торговий кошик', short: 'Кошик', render: Basket },
+      { page: 'orders', label: 'Генератор ордерів', short: 'Ордери', render: Orders },
+      { page: 'builder', label: 'Конструктор ордерів', short: 'Конструктор', render: Builder },
+      { page: 'journal', label: 'Торговий журнал', short: 'Угоди', render: Journal },
+      { page: 'watchlist', label: 'Список спостереження', short: 'Спостереження', render: Watchlist },
+      { page: 'calculator', label: 'Калькулятор', render: Calculator },
+    ],
+  },
+  { id: 'settings', label: 'Налаштування', pages: [{ page: 'settings', label: 'Налаштування', render: Settings }] },
+];
+
+// The chart library is needed on this page only.
+const Item = lazy(() => import('./pages/Item').then((m) => ({ default: m.Item })));
+
+export const PAGES = new Map<string, PageDef>(MODULES.flatMap((m) => m.pages.map((p) => [p.page, p] as const)));
+export const moduleOf = (page: string): ModuleDef => MODULES.find((m) => m.pages.some((p) => p.page === page)) ?? MODULES.find((m) => m.id === 'market')!;
+export const renderPage = (page: string, arg: string): ReactNode => {
+  const Page = page === 'item' ? Item : PAGES.get(page)!.render;
+  return <Page arg={arg} />;
+};

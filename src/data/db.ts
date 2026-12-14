@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { STORAGE } from '../core/brand';
 
 export interface CacheRecord<T = unknown> {
   key: string;
@@ -19,7 +20,7 @@ interface Schema extends DBSchema {
 let db: Promise<IDBPDatabase<Schema>> | null = null;
 
 export function database(): Promise<IDBPDatabase<Schema>> {
-  db ??= openDB<Schema>('molfar-market-terminal', 1, {
+  db ??= openDB<Schema>(STORAGE.database, 1, {
     upgrade(d) {
       d.createObjectStore('kv');
       d.createObjectStore('cache', { keyPath: 'key' }).createIndex('fetchedAt', 'fetchedAt');

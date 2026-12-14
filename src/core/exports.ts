@@ -1,4 +1,5 @@
 import { DEPTH_PERCENT, type Analysis } from './analyze';
+import { BRAND } from './brand';
 import { basketNotices, basketTotals, itemBreakEven, itemNotices, itemResult, type BasketItem } from './basket';
 import { fmtDateTime, fmtDuration, fmtIsk, fmtPct, fmtPrice, fmtQty } from './format';
 import { summarizeJournal, summarizeTrade, TRADE_STATUS_LABELS, type Experiment } from './journal';
@@ -6,7 +7,7 @@ import { PROFILES, type Settings } from './settings';
 import { PERIODS } from './stats';
 import type { Hub } from './types';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION: string = BRAND.version;
 
 type Cell = string | number | boolean | null | undefined;
 
@@ -94,7 +95,7 @@ export function analysisRecord(a: Analysis, name: string, s: Settings) {
 export function contextRecord(c: ExportContext) {
   const s = c.settings;
   return {
-    application: 'MOLFAR Market Terminal', version: APP_VERSION, generatedAt: iso(c.now),
+    application: BRAND.name, applicationSubtitle: BRAND.subtitle, version: APP_VERSION, generatedAt: iso(c.now),
     market: { region: c.hub.region, regionId: c.hub.regionId, station: c.hub.name, stationId: c.hub.stationId, source: 'EVE Swagger Interface, https://esi.evetech.net' },
     profile: {
       name: s.profileName, riskProfile: s.riskProfile, totalCapital: s.totalCapital, tradingBudget: s.budget, capitalIsManuallyEntered: true,
@@ -207,7 +208,7 @@ const tailMd = () => ['## Припущення розрахунків', '', ...A
 export function analysisMd(rows: NamedAnalysis[], c: ExportContext): string {
   const s = c.settings;
   return [
-    '# MOLFAR Market Terminal: ринковий звіт для аналізу', '',
+    '# NEXORA: ринковий звіт для аналізу', '',
     'Завдання аналітику: перевірте розрахунки, ризики й обґрунтування рекомендацій. Не сприймайте потенційний прибуток як гарантований.', '',
     ...contextMd(c), `## Предмети (${rows.length}), історія за ${s.period} дн.`, '',
     table(['Предмет', 'Оцінка', 'Купівля', 'Продаж', 'Рек. купівля', 'Рек. продаж', 'К-сть', 'ROI', 'Прибуток', 'Обсяг/день (регіон)', 'Коливання', 'Ризик', 'Дані'],
@@ -229,7 +230,7 @@ export function basketMd(items: BasketItem[], analyses: ReadonlyMap<number, Anal
   const s = c.settings;
   const t = basketTotals(items, s);
   return [
-    '# MOLFAR Market Terminal: торговий план для аналізу', '',
+    '# NEXORA: торговий план для аналізу', '',
     'Завдання аналітику: перевірте арифметику, розподіл капіталу й ризики плану. Запропонуйте зміни з поясненням.', '',
     ...contextMd(c), '## План', '',
     table(['Предмет', 'К-сть', 'Купівля', 'Ціль продажу', 'Капітал', 'Чистий прибуток', 'ROI', 'Беззбитковість', 'Частка бюджету'],
@@ -257,7 +258,7 @@ export function basketMd(items: BasketItem[], analyses: ReadonlyMap<number, Anal
 export function journalMd(list: Experiment[], c: ExportContext): string {
   const j = summarizeJournal(list);
   return [
-    '# MOLFAR Market Terminal: торговий журнал для аналізу', '', 'Завдання аналітику: знайдіть, що приносить прибуток, а що ні, і порівняйте план із фактом.', '',
+    '# NEXORA: торговий журнал для аналізу', '', 'Завдання аналітику: знайдіть, що приносить прибуток, а що ні, і порівняйте план із фактом.', '',
     ...contextMd(c), '## Підсумок', '',
     table(['Показник', 'Значення'], [['Реалізований прибуток', `${fmtIsk(j.realized)} ISK`], ['Вкладено в купівлі', `${fmtIsk(j.invested)} ISK`], ['ROI проданого', fmtPct(j.roi)], ['Прибуткові / збиткові', `${j.profitable} / ${j.unprofitable}`],
       ['Середнє утримання', j.avgHoldingMs === null ? '—' : fmtDuration(j.avgHoldingMs)], ['Нереалізований потенціал (не дохід)', `${fmtIsk(j.unrealized)} ISK`]]), '',

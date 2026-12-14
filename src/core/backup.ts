@@ -1,21 +1,26 @@
 import type { BasketItem } from './basket';
 import type { Fees, Mode } from './finance';
 import { newId, type Experiment, type Fill, type Trade } from './journal';
+import { OPERATION_LABELS, type Operation, type OperationKind } from './operations';
 import { STATUS_LABELS, type OrderStatus, type PlannedOrder } from './orderGen';
 import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from './settings';
 import type { WatchItem } from './watch';
 
-export const BACKUP_FORMAT = 'molfar-market-terminal';
+export const BACKUP_FORMAT = 'nexora';
+export const BACKUP_VERSION = 2;
+/** Files saved by version 0.2, before the product was renamed. */
+const LEGACY_FORMAT = 'molfar-market-terminal';
 
 export interface Backup {
   format: typeof BACKUP_FORMAT;
-  version: 1;
+  version: typeof BACKUP_VERSION;
   exportedAt: string;
   settings: Settings;
   basket: BasketItem[];
   queue: PlannedOrder[];
   journal: Experiment[];
   watchlist: WatchItem[];
+  operations: Operation[];
 }
 
 // Stored and imported data is checked field by field: a broken file must not break the application.
@@ -100,8 +105,23 @@ export const readWatchlist = (v: unknown): WatchItem[] =>
     return id && { ...id, targetBuy: price(r.targetBuy), targetSell: price(r.targetSell), note: str(r.note), addedAt: num(r.addedAt) };
   }), (w) => w.typeId);
 
+const rating = (v: unknown): number | null => (typeof v === 'number' && v >= 0 && v <= 10 ? v : null);
+
+export const readOperations = (v: unknown): Operation[] =>
+  unique(list(v, (r): Operation | null => {
+    const start = num(r.start);
+    if (start === 0) return null;
+    const end = num(r.end);
+    return {
+      id: str(r.id, 80) || newId(), kind: typeof r.kind === 'string' && Object.hasOwn(OPERATION_LABELS, r.kind) ? (r.kind as OperationKind) : 'other',
+      ship: str(r.ship, 120), location: str(r.location, 120), start, end: end > start ? end : null,
+      grossRevenue: num(r.grossRevenue), expenses: num(r.expenses), marketFees: num(r.marketFees), losses: num(r.losses), capital: num(r.capital),
+      attention: rating(r.attention), danger: rating(r.danger), enjoyment: rating(r.enjoyment), notes: str(r.notes), experimentId: str(r.experimentId, 80) || null,
+    };
+  }), (o) => o.id);
+
 export function makeBackup(d: Omit<Backup, 'format' | 'version' | 'exportedAt'>, now: number): Backup {
-  return { format: BACKUP_FORMAT, version: 1, exportedAt: new Date(now).toISOString(), ...d };
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date(now).toISOString(), ...d };
 }
 
 function parse(text: string): Rec {
@@ -111,15 +131,15 @@ function parse(text: string): Rec {
   } catch {
     throw new Error('Файл не є правильним JSON.');
   }
-  if (!isRec(v) || v.format !== BACKUP_FORMAT) throw new Error('Це не файл MOLFAR Market Terminal.');
-  if (v.version !== 1) throw new Error('Файл створено іншою версією програми.');
+  if (!isRec(v) || (v.format !== BACKUP_FORMAT && v.format !== LEGACY_FORMAT)) throw new Error('Це не файл NEXORA.');
+  if (v.version !== (v.format === BACKUP_FORMAT ? BACKUP_VERSION : 1)) throw new Error('Файл створено іншою версією програми.');
   return v;
 }
 
 export function readBackup(text: string): Omit<Backup, 'format' | 'version' | 'exportedAt'> {
   const v = parse(text);
-  if (!('journal' in v) && !('basket' in v)) throw new Error('У файлі лише налаштування. Скористайтеся імпортом налаштувань.');
-  return { settings: sanitizeSettings(v.settings ?? DEFAULT_SETTINGS), basket: readBasket(v.basket), queue: readQueue(v.queue), journal: readJournal(v.journal), watchlist: readWatchlist(v.watchlist) };
+  if (!('journal' in v) && !('basket' in v) && !('operations' in v)) throw new Error('У файлі лише налаштування. Скористайтеся імпортом налаштувань.');
+  return { settings: sanitizeSettings(v.settings ?? DEFAULT_SETTINGS), basket: readBasket(v.basket), queue: readQueue(v.queue), journal: readJournal(v.journal), watchlist: readWatchlist(v.watchlist), operations: readOperations(v.operations) };
 }
 
 export function readSettingsFile(text: string): Settings {

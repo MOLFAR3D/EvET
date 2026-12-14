@@ -157,7 +157,7 @@ describe('EsiClient', () => {
   it('sends identification headers and reads cache headers', async () => {
     const f = fakeFetch(() => ({ body: [], headers: { 'x-pages': '3', expires: http(NOW + 300_000), 'last-modified': http(NOW), etag: 'e1' } }));
     const r = await new EsiClient({ fetchFn: f.fn }).get('/x');
-    expect(f.calls[0]!.init.headers).toMatchObject({ 'X-Compatibility-Date': '2026-11-19', 'X-User-Agent': expect.stringContaining('MolfarMarketTerminal') });
+    expect(f.calls[0]!.init.headers).toMatchObject({ 'X-Compatibility-Date': '2026-11-19', 'X-User-Agent': expect.stringContaining('Nexora/0.3.0') });
     expect(r).toMatchObject({ pages: 3, expires: NOW + 300_000, lastModified: NOW, etag: 'e1' });
   });
   it('retries server and network errors, then succeeds', async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BACKUP_FORMAT, readBackup, readSettingsFile } from '../../core/backup';
+import { BACKUP_FORMAT, BACKUP_VERSION, readBackup, readSettingsFile } from '../../core/backup';
+import { FILE_PREFIX } from '../../core/brand';
 import { fmtQty } from '../../core/format';
 import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type ScoreKey, type Settings as S } from '../../core/settings';
 import { PERIODS } from '../../core/stats';
@@ -127,11 +128,11 @@ export function Settings() {
       <Panel title="Резервна копія">
         <p>Усі дані зберігаються лише в цьому браузері. Очищення даних сайту їх знищить, тож час від часу зберігайте копію.</p>
         <div className="row wrap">
-          <button type="button" className="btn primary" onClick={() => saveJson('molfar-backup', backupNow())}>Експорт усіх даних</button>
+          <button type="button" className="btn primary" onClick={() => saveJson(`${FILE_PREFIX}-backup`, backupNow())}>Експорт усіх даних</button>
           <FileButton onText={importBackup}>Відновити з файлу</FileButton>
-          <button type="button" className="btn" onClick={() => saveJson('molfar-settings', { format: BACKUP_FORMAT, version: 1, exportedAt: new Date().toISOString(), settings: s })}>Експорт налаштувань</button>
+          <button type="button" className="btn" onClick={() => saveJson(`${FILE_PREFIX}-settings`, { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), settings: s })}>Експорт налаштувань</button>
           <FileButton onText={importSettings}>Імпорт налаштувань</FileButton>
-          <button type="button" className="btn ghost" onClick={() => setAsk({ title: 'Відновити типові налаштування?', confirm: 'Відновити', text: <p>Капітал, комісії, ваги й решта налаштувань повернуться до профілю «ALPHA — MOLFAR». Кошик і журнал не зміняться.</p>, run: () => { resetSettings(); toast('Типові налаштування відновлено'); } })}>Відновити типові</button>
+          <button type="button" className="btn ghost" onClick={() => setAsk({ title: 'Відновити типові налаштування?', confirm: 'Відновити', text: <p>Капітал, комісії, ваги й решта налаштувань повернуться до профілю «ALPHA — NEXORA». Кошик і журнал не зміняться.</p>, run: () => { resetSettings(); toast('Типові налаштування відновлено'); } })}>Відновити типові</button>
         </div>
       </Panel>
       {ask && <Confirm title={ask.title} confirm={ask.confirm} danger onClose={() => setAsk(null)} onConfirm={() => void Promise.resolve(ask.run()).catch((e: Error) => toast(e.message, 'error'))}>{ask.text}</Confirm>}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
+import { BRAND } from '../../core/brand';
 import { readQueue } from '../../core/backup';
 import { planText } from '../../core/exports';
 import { buildQueue, mergeQueue, multibuyText, multisellPricesText, plainNumber, quickbarText, STATUS_LABELS, type OrderStatus, type PlannedOrder } from '../../core/orderGen';
@@ -105,7 +106,7 @@ function ClipboardTab({ queue }: { queue: PlannedOrder[] }) {
   const sells = queue.filter((o) => o.side === 'sell' && !o.immediate);
   const multibuy = multibuyText(buys);
   const prices = multisellPricesText(sells);
-  const quickbar = quickbarText([...new Set(queue.map((o) => o.name))], 'MOLFAR');
+  const quickbar = quickbarText([...new Set(queue.map((o) => o.name))], BRAND.name);
   return (
     <div className="clip">
       <section>

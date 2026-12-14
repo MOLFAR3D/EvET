@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { analyze, type Analysis } from '../core/analyze';
-import { makeBackup, readBackup, readBasket, readJournal, readQueue, readWatchlist } from '../core/backup';
+import { makeBackup, readBackup, readBasket, readJournal, readOperations, readQueue, readWatchlist } from '../core/backup';
+import { STORAGE } from '../core/brand';
 import { itemFromAnalysis, type BasketItem } from '../core/basket';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
+import type { Operation } from '../core/operations';
 import type { PlannedOrder } from '../core/orderGen';
 import type { ParseResult } from '../core/parseList';
 import { Sde, type SdeFile } from '../core/sde';
@@ -19,10 +21,11 @@ import { createStore, localStore, persistentStore, useStore } from './store';
 
 // ---------- persistent player data
 
-export const settingsStore = localStore<Settings>('molfar.settings', sanitizeSettings);
+export const settingsStore = localStore<Settings>(STORAGE.settings, sanitizeSettings);
 export const basketStore = persistentStore<BasketItem[]>('basket', [], readBasket);
 export const queueStore = persistentStore<PlannedOrder[]>('queue', [], readQueue);
 export const journalStore = persistentStore<Experiment[]>('journal', [], readJournal);
+export const operationStore = persistentStore<Operation[]>('operations', [], readOperations);
 export const watchStore = persistentStore<WatchItem[]>('watchlist', [], readWatchlist);
 
 const readIds = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => Number.isSafeInteger(x) && (x as number) > 0) : []);
@@ -39,7 +42,7 @@ const savedDiscovery = persistentStore<SavedDiscovery | null>('discovery', null,
   const r = v as SavedDiscovery | null;
   return r && typeof r.at === 'number' && typeof r.stationId === 'number' ? { stationId: r.stationId, at: r.at, ids: readIds(r.ids) } : null;
 });
-export const filterStore = localStore<DiscoverFilters>('molfar.filters', (v) => {
+export const filterStore = localStore<DiscoverFilters>(STORAGE.filters, (v) => {
   const out: Record<string, unknown> = { ...DEFAULT_FILTERS };
   if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k in out && typeof x === typeof out[k]) out[k] = x;
   return out as unknown as DiscoverFilters;
@@ -97,7 +100,7 @@ export async function start(): Promise<void> {
   const r = await fetch(`${import.meta.env.BASE_URL}sde.json`);
   if (!r.ok) throw new Error(`Не вдалося завантажити довідник предметів (HTTP ${r.status}).`);
   sdeInstance = new Sde((await r.json()) as SdeFile);
-  await Promise.all([basketStore, queueStore, journalStore, watchStore, recentStore, scannerText, savedDiscovery].map((s) => s.hydrate()));
+  await Promise.all([basketStore, queueStore, journalStore, operationStore, watchStore, recentStore, scannerText, savedDiscovery].map((s) => s.hydrate()));
   setInterval(() => clock.set(Date.now()), 30_000);
   setInterval(() => document.visibilityState === 'visible' && void checkApi(), 5 * 60_000);
   void checkApi();
@@ -464,7 +467,7 @@ export async function clearMarketCache(): Promise<void> {
 }
 
 export const backupNow = () =>
-  makeBackup({ settings: settingsStore.get(), basket: basketStore.get(), queue: queueStore.get(), journal: journalStore.get(), watchlist: watchStore.get() }, Date.now());
+  makeBackup({ settings: settingsStore.get(), basket: basketStore.get(), queue: queueStore.get(), journal: journalStore.get(), watchlist: watchStore.get(), operations: operationStore.get() }, Date.now());
 
 export async function restoreBackup(text: string): Promise<void> {
   const b = readBackup(text);
@@ -473,7 +476,8 @@ export async function restoreBackup(text: string): Promise<void> {
   queueStore.set(b.queue);
   journalStore.set(b.journal);
   watchStore.set(b.watchlist);
-  await Promise.all([basketStore, queueStore, journalStore, watchStore].map((s) => s.flush()));
+  operationStore.set(b.operations);
+  await Promise.all([basketStore, queueStore, journalStore, watchStore, operationStore].map((s) => s.flush()));
   await loadCached();
 }
 

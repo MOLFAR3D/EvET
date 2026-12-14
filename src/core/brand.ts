@@ -1,0 +1,22 @@
+/** One place for the product name, so that pages, files and reports never disagree. */
+export const BRAND = {
+  name: 'NEXORA',
+  subtitle: 'New Eden Intelligence System',
+  codename: 'BEYOND THE MARKET',
+  tagline: 'KNOW THE UNKNOWN.',
+  version: '0.3.0',
+} as const;
+
+/** Start of every exported file name. */
+export const FILE_PREFIX = 'nexora';
+
+/**
+ * Names under which browsers of version 0.2 already keep player data. They are never shown.
+ * Renaming them would make a basket or journal look lost, so they stay as they are.
+ */
+export const STORAGE = {
+  database: 'molfar-market-terminal',
+  channel: 'molfar-market-terminal',
+  settings: 'molfar.settings',
+  filters: 'molfar.filters',
+} as const;

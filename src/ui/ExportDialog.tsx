@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Analysis } from '../core/analyze';
 import type { BasketItem } from '../core/basket';
+import { FILE_PREFIX } from '../core/brand';
 import { analysisCsv, analysisMd, analysisRecord, basketCsv, basketMd, basketRecord, contextRecord, journalCsv, journalMd, journalRecord, type ExportContext } from '../core/exports';
 import type { Experiment } from '../core/journal';
 import type { PlannedOrder } from '../core/orderGen';
@@ -24,7 +25,7 @@ export function marketSource(list: Analysis[]): ExportSource {
   const rows = () => list.map((a) => ({ name: sde().name(a.typeId), a }));
   const s = () => settingsStore.get();
   return {
-    file: 'molfar-market',
+    file: `${FILE_PREFIX}-market`,
     json: () => ({ ...contextRecord(context()), items: rows().map((r) => analysisRecord(r.a, r.name, s())), basket: basketRecord(basketStore.get(), basketAnalyses(basketStore.get()), s()) }),
     csv: () => analysisCsv(rows(), s()),
     md: () => analysisMd(rows(), context()),
@@ -34,7 +35,7 @@ export function marketSource(list: Analysis[]): ExportSource {
 export function planSource(items: BasketItem[], queue: PlannedOrder[] = queueStore.get()): ExportSource {
   const s = () => settingsStore.get();
   return {
-    file: 'molfar-plan',
+    file: `${FILE_PREFIX}-plan`,
     json: () => {
       const analyses = basketAnalyses(items);
       return {
@@ -49,7 +50,7 @@ export function planSource(items: BasketItem[], queue: PlannedOrder[] = queueSto
 }
 
 export function journalSource(list: Experiment[]): ExportSource {
-  return { file: 'molfar-journal', json: () => ({ ...contextRecord(context()), journal: journalRecord(list) }), csv: () => journalCsv(list), md: () => journalMd(list, context()) };
+  return { file: `${FILE_PREFIX}-journal`, json: () => ({ ...contextRecord(context()), journal: journalRecord(list) }), csv: () => journalCsv(list), md: () => journalMd(list, context()) };
 }
 
 export function ExportButton({ label, source, disabled, className = 'btn' }: { label: string; source: () => ExportSource; disabled?: boolean; className?: string }) {
