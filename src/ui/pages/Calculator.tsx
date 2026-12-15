@@ -5,6 +5,9 @@ import { settingsStore } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
 import { CopyButton, Isk, NumberInput, Panel, Select, RoiTerm } from '../components';
 import { BUY_MODES, SELL_MODES } from '../TradeFields';
+import { usePageExport } from '../AiExport';
+import { ASSUMPTIONS } from '../../core/exports';
+import { fact, isk, num } from '../../core/report';
 
 const draft = createStore<{ t: TradeInput & { additionalCosts: number; relist: NonNullable<TradeInput['relist']> }; target: number; budget: number } | null>(null);
 
@@ -20,6 +23,42 @@ export function Calculator() {
   const forRoi = sellPriceForRoi(t, d.target);
   const maxBuy = maxBuyPrice(t, d.target);
   const afford = maxAffordableQty(t, d.budget);
+  const mode = (m: string, list: readonly (readonly [string, string])[]) => list.find(([k]) => k === m)?.[1] ?? m;
+  usePageExport({
+    file: 'calculator', noCharacter: true,
+    build: () => ({
+      module: { id: 'calculator', title: 'Торговий калькулятор угоди' },
+      parameters: [
+        fact('Ціна купівлі', t.buyPrice, 'user', 'ISK'), fact('Ціна продажу', t.sellPrice, 'user', 'ISK'), fact('Кількість', t.qty, 'user'),
+        fact('Спосіб купівлі', mode(t.buyMode, BUY_MODES), 'user'), fact('Спосіб продажу', mode(t.sellMode, SELL_MODES), 'user'),
+        fact('Додаткові витрати', t.additionalCosts, 'user', 'ISK'),
+        fact('Брокер купівлі', t.fees.buyBroker, 'user', '%'), fact('Брокер продажу', t.fees.sellBroker, 'user', '%'), fact('Податок з продажу', t.fees.salesTax, 'user', '%'),
+        fact('Змін ціни купівлі', t.relist.buyTimes, 'user'), fact('Змін ціни продажу', t.relist.sellTimes, 'user'), fact('Знижка на перевиставлення', t.relist.discount, 'user', '%'),
+        fact('Цільовий ROI', d.target, 'user', '%'), fact('Бюджет', d.budget, 'user', 'ISK'),
+      ],
+      sections: [
+        { title: 'Результат угоди', facts: [
+          fact('Купівля без комісії', isk(r.grossPurchase), 'calculated', 'ISK'), fact('Комісія брокера за купівлю', isk(r.buyBrokerFee), 'calculated', 'ISK'),
+          fact('Потрібний капітал', isk(r.requiredCapital), 'calculated', 'ISK'), fact('Виручка до комісій', isk(r.grossRevenue), 'calculated', 'ISK'),
+          fact('Комісія брокера за продаж', isk(r.sellBrokerFee), 'calculated', 'ISK'), fact('Податок з продажу', isk(r.salesTax), 'calculated', 'ISK'),
+          fact('Перевиставлення', isk(r.relistCost), 'calculated', 'ISK'), fact('Чиста виручка', isk(r.netRevenue), 'calculated', 'ISK'),
+          fact('Потенційний чистий прибуток', isk(r.netProfit), 'calculated', 'ISK'), fact('Прибуток з одиниці', num(r.netProfitPerUnit), 'calculated', 'ISK'),
+          fact('Чистий ROI', num(r.netRoi, 2), 'calculated', '%'),
+        ] },
+        { title: 'Зворотні розрахунки', facts: [
+          fact('Беззбиткова ціна продажу', even?.valid ?? null, 'calculated', 'ISK', even ? undefined : 'неможливо'),
+          fact(`Ціна продажу для ROI ${d.target}%`, forRoi?.valid ?? null, 'calculated', 'ISK', forRoi ? undefined : 'неможливо'),
+          fact(`Найвища ціна купівлі для ROI ${d.target}%`, maxBuy?.valid ?? null, 'calculated', 'ISK', maxBuy ? undefined : 'неможливо'),
+          fact('Найбільша кількість за бюджетом', afford, 'calculated'),
+        ] },
+      ],
+      sources: [],
+      assumptions: ASSUMPTIONS.slice(0, 5),
+      methodology: ['Розрахунок у цілих сотих ISK (BigInt) у core/finance.ts. Ціни округлено до кроку ринку EVE (4 значущі цифри).'],
+      limitations: ['Усі ціни введено гравцем, ринок тут не перевіряється. Час і ймовірність виконання ордерів не оцінюються.'],
+      request: 'Перевір цей розрахунок угоди NEXORA: комісії, податок, перевиставлення, прибуток і зворотні ціни. Скажи, чи розумні припущення про кількість змін ціни й де угода найчутливіша до помилки.',
+    }),
+  });
   return (
     <>
       <h1>Калькулятор</h1>

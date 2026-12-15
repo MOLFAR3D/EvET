@@ -16,6 +16,8 @@ import {
   accountsStore, activeStore, authProblem, autoSyncStore, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
 } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
+import { RegisterExport } from '../AiExport';
+import { assetsReport, omegaReport, portfolioReport, tradingReport, walletReport } from '../reports/capsuleer';
 import { Badge, Confirm, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat, cx } from '../components';
 
 const portrait = (id: number, size = 64) => `https://images.evetech.net/characters/${id}/portrait?size=${size}`;
@@ -243,6 +245,7 @@ export function Wallet() {
   return (
     <>
       <h1>Гаманець: {acc.name}</h1>
+      <RegisterExport spec={summary && journal ? { file: 'wallet', build: () => walletReport(data, PERIOD_LABELS[period], range, summary, realized, method, journal) } : null} />
       <SyncBar acc={acc} />
       <Panel title="Період" side={<Source at={data.journal?.fetchedAt} />}>
         <Segmented label="Період" value={period} options={Object.entries(PERIOD_LABELS) as [PeriodId, string][]} onChange={setPeriod} />
@@ -357,6 +360,7 @@ export function Portfolio() {
   return (
     <>
       <h1>Мої ордери: {acc.name}</h1>
+      <RegisterExport spec={{ file: 'portfolio', build: () => portfolioReport(data, views, sum, market?.at ?? null, (id) => place(data, id)) }} />
       <SyncBar acc={acc} />
       <Panel title="Зведення" side={<Source at={data.orders.fetchedAt} />}>
         <dl className="stats">
@@ -425,6 +429,7 @@ export function Trading() {
   return (
     <>
       <h1>Результати торгівлі: {acc.name}</h1>
+      <RegisterExport spec={{ file: 'trading', build: () => tradingReport(data, rec, days) }} />
       <SyncBar acc={acc} />
       <Panel title="Метод собівартості" side={<Source at={data.transactions?.fetchedAt} />}>
         <Segmented label="Метод" value={method} options={[['fifo', 'FIFO'], ['wac', 'Середня ціна']]} onChange={(m) => costMethodStore.set(m)} />
@@ -474,6 +479,7 @@ export function Assets() {
   return (
     <>
       <h1>Майно: {acc.name}</h1>
+      <RegisterExport spec={{ file: 'assets', build: () => assetsReport(data, places, total, typeTotals(assets), hub.name, (id) => place(data, id), priced) }} />
       <SyncBar acc={acc} />
       <Panel title="Оцінка" side={<Source at={data.assets.fetchedAt} />}>
         <dl className="stats">
@@ -538,6 +544,7 @@ export function Omega() {
   return (
     <>
       <h1>Ціль Omega</h1>
+      <RegisterExport spec={{ file: 'omega', build: () => omegaReport(goal, plex, p, data?.balance?.fetchedAt) }} />
       <div className="split">
         <Panel title="Ціль">
           <NumberInput label="PLEX за пакет Omega" value={goal.plexNeeded ?? 0} whole onChange={(v) => set({ plexNeeded: v > 0 ? v : null })} />

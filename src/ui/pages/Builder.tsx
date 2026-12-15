@@ -7,6 +7,8 @@ import { basketStore, clock, go, loadItem, putInBasket, sde, settingsStore, toas
 import { createStore, useStore } from '../../state/store';
 import { CopyButton, Empty, FlagList, FreshBadge, ItemIcon, ItemLink, ItemSearch, Panel } from '../components';
 import { FeeFields, MainFields, ModeFields, ResultLines } from '../TradeFields';
+import { legacySpec, planSource } from '../ExportDialog';
+import { usePageExport } from '../AiExport';
 
 /** Unsaved work survives a visit to another page. */
 const drafts = createStore<ReadonlyMap<number, BasketItem>>(new Map());
@@ -38,6 +40,7 @@ export function Builder({ arg }: { arg: string }) {
   const others = basket.filter((i) => i.typeId !== id);
   const free = Math.max(0, s.budget - basketTotals(others, s).requiredCapital);
   const max = item ? maxAffordableQty(tradeInput(item, s), free) : 0;
+  usePageExport(item ? legacySpec(planSource([item]), { id: 'order-builder', title: `Конструктор ордера: ${item.name}` }, 'Перевір цей ордер NEXORA: ціни купівлі й продажу, кількість, комісії, перевиставлення й потенційний прибуток. Скажи, чи розумні ціни відносно ринку й ліквідності, і що змінити. Ордер виставляє гравець вручну.', draft ? ['Чернетка ще не збережена в кошику.'] : []) : null);
   const invalid = item ? itemNotices(item, s, a).filter((n) => n.text.startsWith('Клієнт не прийме') || n.text.startsWith('Кількість')) : [];
 
   const save = () => {

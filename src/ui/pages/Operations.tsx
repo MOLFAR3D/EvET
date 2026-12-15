@@ -13,6 +13,9 @@ const toLocal = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() *
 const fromLocal = (s: string) => Date.parse(s) || 0;
 
 /** Activities the player recorded, plus trading days added from the wallet. Results here are realized, not estimates. */
+import { usePageExport } from '../AiExport';
+import { fact, isk, num } from '../../core/report';
+
 export function Operations() {
   const list = useStore(operationStore);
   const now = useStore(clock);
@@ -29,6 +32,30 @@ export function Operations() {
     operationStore.set((l) => [...l, ...freshJobs]);
     toast(`Додано промислових робіт: ${freshJobs.length}. Допишіть матеріали й продаж.`);
   };
+  usePageExport(list.length ? {
+    file: 'operations', noCharacter: false,
+    build: () => ({
+      module: { id: 'operations', title: 'Журнал операцій' },
+      parameters: [fact('Фільтр діяльності', kind === 'all' ? 'усі' : OPERATION_LABELS[kind], 'user'), fact('Записів у звіті', shown.length, 'calculated'), fact('Ще триває', summary.running, 'calculated', undefined, 'не входять у порівняння')],
+      sections: [
+        { title: 'Що приносить більше за годину', tables: [{ title: 'Порівняння діяльностей (завершені записи)', origin: 'calculated' as const,
+          columns: ['Діяльність', 'Записів', 'Годин', 'Чистий результат, ISK', 'ISK за годину', 'Втрати, ISK', 'Увага 0–10', 'Небезпека 0–10', 'Задоволення 0–10'],
+          rows: summary.kinds.map((k) => [OPERATION_LABELS[k.kind], k.count, num(k.hours, 1), isk(k.net), isk(k.netPerHour), isk(k.losses), num(k.attention, 1), num(k.danger, 1), num(k.enjoyment, 1)]) }] },
+        { title: 'Записи', tables: [{ title: 'Операції', origin: 'user' as const, note: 'Суми й оцінки ввів гравець; позначка ESI означає, що запис створено з синхронізованих даних.',
+          columns: ['Початок', 'Кінець', 'Діяльність', 'Що вироблено', 'Корабель', 'Місце', 'Виручка, ISK', 'Витрати, ISK', 'з них матеріали, ISK', 'Комісії, ISK', 'Втрати, ISK', 'Капітал, ISK', 'Чистий, ISK', 'ROI, %', 'За годину, ISK', 'Увага', 'Небезпека', 'Задоволення', 'Джерело', 'Нотатки'],
+          rows: shown.map((o) => {
+            const r = operationResult(o);
+            const roi = o.capital > 0 ? ratioIsk(r.net, o.capital) : null;
+            return [new Date(o.start).toISOString(), o.end === null ? 'триває' : new Date(o.end).toISOString(), OPERATION_LABELS[o.kind], o.output, o.ship, o.location, o.grossRevenue, o.expenses, o.materials, o.marketFees, o.losses, o.capital, isk(r.net), roi === null ? null : num(roi * 100, 1), isk(r.netPerHour), o.attention, o.danger, o.enjoyment, o.syncKey ? 'ESI' : 'вручну', o.notes];
+          }) }] },
+      ],
+      sources: [{ name: 'Записи гравця на цьому пристрої; промислові роботи й торгівля частково з ESI персонажа' }],
+      methodology: ['Чистий = виручка − витрати − комісії − втрати. За годину = чистий / тривалість. ROI = чистий / капітал.', 'Оцінки уваги, небезпеки й задоволення суб\'єктивні: їх ставить гравець.'],
+      limitations: ['Журнал повний лише настільки, наскільки гравець його веде. Записи з ESI знають лише збір за промислову роботу, матеріали й продаж дописує гравець.'],
+      request: 'Проаналізуй журнал операцій NEXORA. Порівняй діяльності за ISK за годину, ризиком, увагою й задоволенням, знайди, де записи неповні, і порадь, на що витрачати ігровий час. Записане гравцем відділи від розрахованого.',
+      payload: { operations: shown, summary },
+    }),
+  } : null);
   const save = (o: Operation) => {
     const err = operationError(o);
     if (err) return toast(err, 'error');

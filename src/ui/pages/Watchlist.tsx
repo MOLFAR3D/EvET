@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { FILE_PREFIX } from '../../core/brand';
-import { toCsv } from '../../core/exports';
+import { ASSUMPTIONS, LIMITATIONS, toCsv } from '../../core/exports';
 import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { watchStatus, type WatchItem } from '../../core/watch';
-import { addToBasket, batch, cancelBatch, clock, runBatch, settingsStore, toggleWatch, useAnalyses, watchStore } from '../../state/app';
+import { addToBasket, batch, cancelBatch, clock, currentHub, runBatch, settingsStore, toggleWatch, useAnalyses, watchStore } from '../../state/app';
 import { useStore } from '../../state/store';
 import { Badge, download, Empty, fileStamp, FreshBadge, ItemLink, ItemSearch, NumberInput, Panel, Progress, Select, RoiTerm } from '../components';
+import { usePageExport } from '../AiExport';
+import { fact } from '../../core/report';
 
 type Sort = 'status' | 'name' | 'roi' | 'score' | 'added';
 const SORTS: [Sort, string][] = [['status', 'Станом'], ['name', 'Назвою'], ['roi', 'ROI'], ['score', 'Оцінкою'], ['added', 'Датою додавання']];
@@ -41,6 +43,24 @@ export function Watchlist() {
     netRoi: a?.rec.trade?.netRoi ?? null, avgDailyVolume: a?.stats[s.period]?.avgDailyVolume ?? null, score: a?.score.total ?? null,
     dataFrom: a ? new Date(a.book.lastModified).toISOString() : null,
   }));
+  usePageExport(rows.length ? {
+    file: 'watchlist', csv: () => { const r = exportRows(); return toCsv(Object.keys(r[0]!), r.map((x) => Object.values(x))); },
+    build: () => {
+      const r = exportRows();
+      const hub = currentHub();
+      return {
+        module: { id: 'watchlist', title: 'Список спостереження' },
+        location: [fact('Ринок', `${hub.name} (${hub.region})`, 'user', undefined, 'історія стосується всього регіону')],
+        parameters: [fact('Сортування', sort, 'user'), fact('Пошук', q || 'немає', 'user'), fact('Лише ті, що потребують уваги', only, 'user'), fact('Період статистики', s.period, 'user')],
+        sections: [{ title: `Предмети: ${r.length}`, tables: [{ title: 'Список спостереження', origin: 'calculated' as const, note: 'Цілі й нотатки ввів гравець; ціни й оцінки з ринку ESI.',
+          columns: Object.keys(r[0]!), rows: r.map((x) => Object.values(x) as (string | number | null)[]) }] }],
+        sources: [{ name: 'ESI: ринкові ордери (кеш 5 хв) та історія регіону', url: 'https://esi.evetech.net', at: r.reduce((m, x) => Math.min(m, x.dataFrom ? Date.parse(x.dataFrom) : Infinity), Infinity) === Infinity ? null : r.reduce((m, x) => Math.min(m, x.dataFrom ? Date.parse(x.dataFrom) : Infinity), Infinity) }],
+        missing: r.filter((x) => x.bestBuy === null && x.bestSell === null).map((x) => `${x.name}: ринок ще не оновлено.`),
+        assumptions: ASSUMPTIONS, limitations: LIMITATIONS,
+        request: 'Переглянь цей список спостереження NEXORA. Скажи, які предмети досягли цілей гравця, де ціни рухаються проти нього, і на що звернути увагу першим.',
+      };
+    },
+  } : null);
   const saveCsv = () => {
     const r = exportRows();
     download(`${FILE_PREFIX}-watchlist-${fileStamp()}.csv`, toCsv(Object.keys(r[0]!), r.map((x) => Object.values(x))), 'text/csv');

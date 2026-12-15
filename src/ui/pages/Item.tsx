@@ -10,10 +10,12 @@ import { useStore } from '../../state/store';
 import { DepthChart, HistoryChart } from '../charts';
 import { cx, Empty, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat, RoiTerm } from '../components';
 import { ActionButtons } from '../ResultsTable';
+import { usePageExport } from '../AiExport';
 
 const LEVEL_NOTES = { high: 'висока', medium: 'середня', low: 'низька', none: 'невідома' };
 
-/** Three different questions that one word "liquidity" would mix up. */
+/** Three different questions that one word "liquidity" would mix up. */import { legacySpec, marketSource } from '../ExportDialog';
+
 function LiquidityPanel({ a }: { a: Analysis }) {
   const { entry, exit, rec } = a;
   const b = a.book.book;
@@ -133,6 +135,7 @@ export function Item({ arg }: { arg: string }) {
   const now = useStore(clock);
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const [tries, setTries] = useState(0);
+  usePageExport(a && type ? legacySpec(marketSource([a]), { id: 'item', title: `Аналіз предмета: ${type.name}` }, "Проаналізуй цей предмет за звітом NEXORA: ціни, глибину ринку, історію, ліквідність входу й виходу, ризики маніпуляцій і комісії. Скажи, чи варто торгувати ним зараз, з якою кількістю й цінами, і чого бракує для впевненого висновку.") : null);
 
   useEffect(() => {
     if (!type) return;

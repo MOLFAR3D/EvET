@@ -6,6 +6,8 @@ import { batch, cancelBatch, clock, currentHub, loadPrices, lootText, marketStor
 import { useStore } from '../../state/store';
 import { Empty, FlagList, Isk, ItemLink, ItemSearch, LiquidityBadge, Panel, Progress, Stat } from '../components';
 import { ParseReport } from './Scanner';
+import { usePageExport } from '../AiExport';
+import { fact, isk, num } from '../../core/report';
 
 const MAX_ITEMS = 300;
 /** A copied blueprint shares its name with the original, whose price would be wrong for the copy. */
@@ -40,6 +42,35 @@ export function Loot() {
   const key = ids.join();
   useEffect(() => void showCached(ids), [key]);
   const oldest = Math.min(...ids.map((id) => data.get(id)?.book.lastModified ?? Infinity));
+  usePageExport(rows.length ? {
+    file: 'loot',
+    build: () => {
+      const hub = currentHub();
+      return {
+        module: { id: 'loot', title: 'Оцінка здобичі' },
+        location: [fact('Ринок', `${hub.name} (${hub.region})`, 'user', undefined, 'історія стосується всього регіону')],
+        parameters: [fact('Податок з продажу', settings.fees.salesTax, 'user', '%'), fact('Брокер продажу', settings.fees.sellBroker, 'user', '%'), fact('Рядків розпізнано', parsed.items.length, 'calculated'), fact('Не розпізнано', parsed.unknown.length, 'calculated', undefined, parsed.unknown.slice(0, 20).join(', ') || undefined)],
+        sections: [
+          { title: 'Підсумок', facts: [
+            fact('Продати зараз в ордери купівлі, після податку', isk(total.netNow), 'calculated', 'ISK', 'лише кількість, яку беруть наявні покупці'),
+            fact('Виставити ордери продажу за найкращою ціною, після комісій', isk(total.netOrder), 'estimate', 'ISK', 'немає гарантії, що продасться'),
+            fact("Об'єм", num(total.volume, 1), 'calculated', 'м³'),
+            fact('Без покупців', total.noBuyers, 'calculated'), fact('Без продавців', total.noSellers, 'calculated'), fact('Без ринкових даних', total.noData, 'calculated'),
+          ] },
+          { title: 'Предмети', tables: [{ title: 'Здобич за вартістю', origin: 'calculated' as const,
+            columns: ['Предмет', 'type_id', 'Кількість', "Об'єм, м³", 'Зараз брутто, ISK', 'Зараз після податку, ISK', 'Продано зараз, од.', 'Ордером брутто, ISK', 'Ордером після комісій, ISK', 'Покупці біля ціни, од.', 'Продажі за день', 'Ліквідність', 'Попередження'],
+            rows: rows.map((r) => [r.name, r.typeId, r.qty, num(r.volume, 2), isk(r.grossNow), isk(r.netNow), r.soldNow, isk(r.grossOrder), isk(r.netOrder), r.relevantUnits, num(r.avgDailyVolume, 1), r.liquidity, r.warnings.join(' ')]) }] },
+        ],
+        sources: [{ name: 'ESI: ринкові ордери й історія регіону', url: 'https://esi.evetech.net', at: Number.isFinite(oldest) ? oldest : null, freshness: Number.isFinite(oldest) ? 'fresh' as const : 'unknown' as const }],
+        warnings: blueprints.length ? [`Креслення не оцінено: ${blueprints.join(', ')}. Копії продаються контрактами.`] : [],
+        missing: rows.filter((r) => r.warnings[0] === 'Ринкові дані не завантажено.').map((r) => `${r.name}: ринок не завантажено.`),
+        methodology: ['«Зараз»: продаж у наявні ордери купівлі, проходячи стакан донизу, лише в межах кількості покупців. «Ордером»: виставлення за найкращою ціною продажу після податку й брокера.'],
+        limitations: ['Ціна ордера продажу не обіцяє, що предмет продасться. Обсяг ринку стосується всього регіону.'],
+        request: 'Проаналізуй цю здобич за звітом NEXORA. Скажи, що продати одразу, що виставити ордером, що краще везти в інший хаб або залишити, з урахуванням ліквідності та об\'єму.',
+        payload: { rows, total },
+      };
+    },
+  } : null);
   const load = () => {
     if (!ids.length) return toast('У списку немає відомих предметів', 'error');
     if (ids.length > MAX_ITEMS) return toast(`За раз можна оцінити до ${MAX_ITEMS} різних предметів, у списку ${ids.length}.`, 'error');
