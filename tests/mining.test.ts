@@ -115,3 +115,57 @@ describe('barges, exhumers and ice', async () => {
     expect(m.ALPHA_LIMITS['Ice Harvesting']).toBe(0);
   });
 });
+
+describe('implants and rigs', async () => {
+  const m = await import('../src/core/mining');
+  const ship = (n: string) => m.MINING_SHIPS.find((s) => s.name === n)!;
+  const byName = (n: string) => m.MINING_IMPLANTS.find((x) => x.name === n)!;
+  const mx5 = byName("Inherent Implants 'Highwall' Mining MX-1005");
+  const michi = byName("Michi's Excavation Augmentor");
+  const ih5 = byName("Inherent Implants 'Yeti' Ice Harvesting IH-1005");
+  const gh5 = byName("Eifyr and Co. 'Alchemist' Gas Harvesting GH-805");
+  const rig = m.MINING_RIGS.find((x) => x.name === 'Medium Ice Harvester Accelerator I')!;
+
+  it('reads implant slots and bonuses from the SDE', () => {
+    expect([mx5.slot, mx5.bonus, michi.slot, michi.bonus, ih5.slot, ih5.bonus, gh5.slot, gh5.bonus]).toEqual([10, 5, 7, 5, 10, 5, 8, 5]);
+    expect([rig.size, rig.bonus, rig.calibration]).toEqual([2, 12, 250]);
+  });
+
+  it('multiplies ore implants in different slots', () => {
+    const miner = m.LASERS.find((x) => x.name === 'Miner I')!;
+    const base = m.oreYield({ ship: ship('Venture'), module: miner, count: 2, upgrades: [], skills: {} });
+    const y = m.oreYield({ ship: ship('Venture'), module: miner, count: 2, upgrades: [], skills: {}, implants: [mx5.id, michi.id] });
+    expect(y.perCycle / base.perCycle).toBeCloseTo(1.05 * 1.05, 10);
+    expect(y.extras.implants).toHaveLength(2);
+  });
+
+  it('keeps one implant per slot and drops implants of other work', () => {
+    const mx3 = byName("Inherent Implants 'Highwall' Mining MX-1003");
+    const e = m.fitExtras(ship('Venture'), 'ore', [mx5.id, mx3.id, gh5.id]);
+    expect(e.implants.map((x) => x.id)).toEqual([mx5.id]);
+    expect(e.dropped).toEqual([mx3.name, gh5.name]);
+  });
+
+  it('shortens the ice cycle with implant and a medium rig, one rig within 400 calibration', () => {
+    const covetor = ship('Covetor');
+    const harvester = m.ICE_HARVESTERS.find((x) => x.name === 'Ice Harvester I')!;
+    const base = m.iceYield({ ship: covetor, module: harvester, count: 2, upgrades: [], skills: {} });
+    const y = m.iceYield({ ship: covetor, module: harvester, count: 2, upgrades: [], skills: {}, implants: [ih5.id], rigs: [rig.id, rig.id] });
+    expect(y.extras.rigs).toHaveLength(1);
+    expect(y.extras.dropped).toEqual([rig.name]);
+    expect(y.cycle / base.cycle).toBeCloseTo(0.95 * 0.88, 10);
+  });
+
+  it('does not fit a medium rig on a frigate', () => {
+    expect(m.fitExtras(ship('Venture'), 'ice', [], [rig.id]).rigs).toHaveLength(0);
+  });
+
+  it('shortens the gas cycle with a gas implant', () => {
+    const scoop = m.GAS_SCOOPS.find((x) => x.name === 'Gas Cloud Scoop I')!;
+    const skills = { 'Gas Cloud Harvesting': 2 };
+    const base = m.gasYield({ ship: ship('Venture'), module: scoop, count: 2, skills });
+    const y = m.gasYield({ ship: ship('Venture'), module: scoop, count: 2, skills, implants: [gh5.id] });
+    expect(y.cycle / base.cycle).toBeCloseTo(0.95, 10);
+    expect(y.perHour / base.perHour).toBeCloseTo(1 / 0.95, 10);
+  });
+});

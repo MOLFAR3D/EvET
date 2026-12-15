@@ -18,7 +18,7 @@ import { destinationText, originText, sizeOf, WORMHOLES } from '../src/core/inte
 import { matches } from '../src/core/intel/common';
 import { totalLoot, valueLoot } from '../src/core/loot';
 import {
-  ALPHA_LIMITS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, iceModulesFor, iceYield, moduleSlots, oreModulesFor, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, planSite,
+  ALPHA_LIMITS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, iceModulesFor, iceYield, moduleSlots, oreModulesFor, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, planSite,
   type GasKind, type MiningShip, type OreKind, type Resource,
 } from '../src/core/mining';
 import { omegaProgress, PLEX_REGION_ID, PLEX_TYPE_ID } from '../src/core/omega';
@@ -520,12 +520,32 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     return { skills: { ...ALPHA_LIMITS }, source: 'Alpha limits, not a real character' };
   };
 
-  tool('get_mining_ship_presets', 'Mining ships, laser and strip miner modules, mining upgrades and gas modules NEXORA can calculate, from CCP static data.', {}, () => ({
-    meta: { source: 'CCP static data export' }, ships: MINING_SHIPS, oreModules: ORE_MODULES, upgrades: MINING_UPGRADES, iceModules: ICE_MODULES, iceUpgrades: ICE_UPGRADES, gasModules: GAS_MODULES, alphaLimits: ALPHA_LIMITS,
+  const implantsArg = z.array(z.string().max(80)).max(10).optional().describe('Implant names. Default: the implants of the character in the snapshot if shared, else none.');
+  const rigsArg = z.array(z.string().max(80)).max(3).optional().describe('Rig names, e.g. Medium Ice Harvester Accelerator I.');
+  type Fit = { implants: number[]; rigs: number[]; source: string };
+  const fitOf = (implants?: string[], rigs?: string[], c?: string): Fit => {
+    const byName = <T extends { id: number; name: string }>(list: T[], names: string[], what: string) => names.map((n) => {
+      const x = list.find((i) => i.name.toLowerCase() === n.toLowerCase());
+      if (!x) throw new Problem(`${what} «${n}» невідомий. Є: ${list.map((i) => i.name).join(', ')}.`);
+      return x.id;
+    });
+    const r = byName(MINING_RIGS, rigs ?? [], 'Риг');
+    if (implants) return { implants: byName(MINING_IMPLANTS, implants, 'Імплант'), rigs: r, source: 'given in the request' };
+    try {
+      const im = character(c).data.implants;
+      if (im) return { implants: im.value, rigs: r, source: `character ${character(c).name}, synced ${iso(im.fetchedAt)}` };
+    } catch {
+      // no snapshot
+    }
+    return { implants: [], rigs: r, source: 'none' };
+  };
+
+  tool('get_mining_ship_presets', 'Mining ships, laser and strip miner modules, mining upgrades, gas modules, mining implants and rigs NEXORA can calculate, from CCP static data.', {}, () => ({
+    meta: { source: 'CCP static data export' }, ships: MINING_SHIPS, oreModules: ORE_MODULES, upgrades: MINING_UPGRADES, iceModules: ICE_MODULES, iceUpgrades: ICE_UPGRADES, gasModules: GAS_MODULES, implants: MINING_IMPLANTS, rigs: MINING_RIGS, alphaLimits: ALPHA_LIMITS,
   }));
 
   /** Ore or ice on one ship: only modules the hull can fit, as many as it has places for unless asked. */
-  const mine = (ship: MiningShip, moduleName: string | undefined, count: number | undefined, upgrades: string[] | undefined, skills: Record<string, number>, ice = false) => {
+  const mine = (ship: MiningShip, moduleName: string | undefined, count: number | undefined, upgrades: string[] | undefined, skills: Record<string, number>, fit: Fit, ice = false) => {
     const fits = ice ? iceModulesFor(ship) : oreModulesFor(ship);
     if (!fits.length) throw new Problem(`${ship.name} не має місць для ${ice ? 'інструментів льоду' : 'цих модулів'}.`);
     const module = moduleName ? fits.find((m) => m.name.toLowerCase() === moduleName.toLowerCase()) : fits.find((m) => m.required.every(([s, l]) => (skills[s] ?? 0) >= l)) ?? fits[0]!;
@@ -533,26 +553,28 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     const list = ice ? ICE_UPGRADES : MINING_UPGRADES;
     const ups = (upgrades ?? []).map((u) => list.find((x) => x.name.toLowerCase() === u.toLowerCase())?.id).filter((x): x is number => !!x);
     const n = Math.min(count ?? moduleSlots(ship), moduleSlots(ship));
-    return { module, y: ice ? iceYield({ ship, module, count: n, upgrades: ups, skills }) : oreYield({ ship, module, count: n, upgrades: ups, skills }) };
+    const x = { ship, module, count: n, upgrades: ups, skills, implants: fit.implants, rigs: fit.rigs };
+    return { module, y: ice ? iceYield(x) : oreYield(x) };
   };
 
-  tool('calculate_mining_profitability', 'm³ per hour, hold filling time and potential ISK per hour mining one ore or ice, with ship bonuses to yield and cycle time from CCP static data. Without boosts, implants, rigs and travel.', {
-    ore: z.string().min(2).max(60), ship: shipArg, module: z.string().max(60).optional(), count: z.number().int().min(1).max(8).optional(), upgrades: z.array(z.string().max(60)).max(3).optional(), skills: skillsArg, character: who, hub: hubArg,
+  tool('calculate_mining_profitability', 'm³ per hour, hold filling time and potential ISK per hour mining one ore or ice, with ship, implant and rig bonuses to yield and cycle time from CCP static data. Without boosts and travel.', {
+    ore: z.string().min(2).max(60), ship: shipArg, module: z.string().max(60).optional(), count: z.number().int().min(1).max(8).optional(), upgrades: z.array(z.string().max(60)).max(3).optional(), skills: skillsArg, implants: implantsArg, rigs: rigsArg, character: who, hub: hubArg,
   }, async (a) => {
     const ore = ORES.find((o) => o.name.toLowerCase() === a.ore.toLowerCase());
     if (!ore) throw new Problem(`Руда «${a.ore}» невідома.`);
     const hub = hubOf(a.hub);
     const { skills, source } = skillsOf(a.skills, a.character);
-    const { module, y } = mine(shipOf(a.ship), a.module, a.count, a.upgrades, skills, ore.kind === 'ice');
+    const fit = fitOf(a.implants, a.rigs, a.character);
+    const { module, y } = mine(shipOf(a.ship), a.module, a.count, a.upgrades, skills, fit, ore.kind === 'ice');
     const v = await valueOf(ore, hub);
     const best = Math.max(v.rawNetPerM3 ?? -Infinity, v.compressedNetPerRawM3 ?? -Infinity);
-    return { meta: marketMeta(hub, { skills: source, assumptions: ['No fleet boosts, implants, travel or hauling time.', 'Critical cycles counted at their average gain.'] }), module: module.name, yield: y, price: v, potentialIskPerHour: Number.isFinite(best) ? Math.round(y.perHour * best) : null };
+    return { meta: marketMeta(hub, { skills: source, implants: fit.source, assumptions: ['No fleet boosts, boosters, travel or hauling time.', 'Critical cycles counted at their average gain.'] }), module: module.name, yield: y, price: v, potentialIskPerHour: Number.isFinite(best) ? Math.round(y.perHour * best) : null };
   }, true);
 
-  tool('compare_ore_profitability', 'Potential ISK per hour of every ore of one kind with the same ship, module and skills.', { kind: oreKindArg, ship: shipArg, module: z.string().max(60).optional(), skills: skillsArg, character: who, hub: hubArg }, async (a) => {
+  tool('compare_ore_profitability', 'Potential ISK per hour of every ore of one kind with the same ship, module, skills, implants and rigs.', { kind: oreKindArg, ship: shipArg, module: z.string().max(60).optional(), skills: skillsArg, implants: implantsArg, rigs: rigsArg, character: who, hub: hubArg }, async (a) => {
     const hub = hubOf(a.hub);
     const { skills, source } = skillsOf(a.skills, a.character);
-    const { module, y } = mine(shipOf(a.ship), a.module, undefined, undefined, skills, a.kind === 'ice');
+    const { module, y } = mine(shipOf(a.ship), a.module, undefined, undefined, skills, fitOf(a.implants, a.rigs, a.character), a.kind === 'ice');
     const prices = await priceList(ORES.filter((o) => o.kind === a.kind), hub);
     const rows = prices.map((p) => {
       if ('error' in p) return p;
@@ -572,23 +594,24 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     meta: { source: 'EVE University wiki tables, conflicts marked; Sleepers arrive in wormhole gas sites after the given minutes', sleeperDelayMinutes: SLEEPER_DELAY_MINUTES }, sites: findGasSites(query).slice(0, 15),
   }));
 
-  const gasCalc = (shipName: string | undefined, moduleName: string | undefined, count: number | undefined, skills: Record<string, number>) => {
+  const gasCalc = (shipName: string | undefined, moduleName: string | undefined, count: number | undefined, skills: Record<string, number>, fit: Fit) => {
     const ship = shipOf(shipName);
     const mods = gasModulesFor(ship);
     const module = moduleName ? mods.find((m) => m.name.toLowerCase() === moduleName.toLowerCase()) : mods[0];
     if (!module) throw new Problem(`${ship.name} не може встановити ${moduleName ?? 'газовий модуль'}. Можна: ${mods.map((m) => m.name).join(', ') || 'нічого'}.`);
-    return { ship, module, y: gasYield({ ship, module, count: count ?? 8, skills }) };
+    return { ship, module, y: gasYield({ ship, module, count: count ?? 8, skills, implants: fit.implants, rigs: fit.rigs }) };
   };
 
   tool('calculate_gas_profitability', 'Gas harvesting rate, hold time and the potential value of one gas site, best clouds first; for wormhole sites also what fits before Sleepers arrive.', {
-    site: z.string().min(2).max(80), ship: shipArg, module: z.string().max(60).optional(), count: z.number().int().min(1).max(8).optional(), skills: skillsArg, character: who, hub: hubArg,
+    site: z.string().min(2).max(80), ship: shipArg, module: z.string().max(60).optional(), count: z.number().int().min(1).max(8).optional(), skills: skillsArg, implants: implantsArg, character: who, hub: hubArg,
   }, async (a) => {
     const site = GAS_SITES.find((s) => s.name.toLowerCase() === a.site.toLowerCase()) ?? findGasSites(a.site)[0];
     if (!site) throw new Problem(`Газовий сайт «${a.site}» не знайдено.`);
     const hub = hubOf(a.hub);
     const { skills, source } = skillsOf(a.skills, a.character);
     if ((skills[GAS_SKILL] ?? 0) < 1) throw new Problem(`Без навички ${GAS_SKILL} газ не зібрати.`);
-    const { module, y } = gasCalc(a.ship, a.module, a.count, skills);
+    const fit = fitOf(a.implants, [], a.character);
+    const { module, y } = gasCalc(a.ship, a.module, a.count, skills, fit);
     const prices = new Map<number, number | null>();
     for (const c of site.clouds) {
       const g = GASES.find((x) => x.id === c.typeId);
@@ -605,13 +628,13 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
       return { typeId: c.typeId, m3: (c.units ?? 0) * k * (GASES.find((g) => g.id === c.typeId)?.volume ?? 0), iskPerM3: p !== undefined && p !== null && Number.isFinite(p) ? p : null };
     });
     const wh = site.sleepers !== null;
-    return { meta: marketMeta(hub, { skills: source, assumptions: ['Alone, no travel, no boosts or implants.', 'Residue counted as a share of each cycle.'] }), site: site.name, conflict: site.conflict, unknownClouds: site.clouds.filter((c) => c.units === null).length, module: module.name, yield: y, all: planSite(clouds, y, null), beforeSleepers: wh ? planSite(clouds, y, SLEEPER_DELAY_MINUTES[0]) : null };
+    return { meta: marketMeta(hub, { skills: source, implants: fit.source, assumptions: ['Alone, no travel, no boosts.', 'Residue counted as a share of each cycle.'] }), site: site.name, conflict: site.conflict, unknownClouds: site.clouds.filter((c) => c.units === null).length, module: module.name, yield: y, all: planSite(clouds, y, null), beforeSleepers: wh ? planSite(clouds, y, SLEEPER_DELAY_MINUTES[0]) : null };
   }, true);
 
-  tool('compare_gas_profitability', 'Potential ISK per hour of every harvestable gas with the same ship, module and skills.', { kind: gasKindArg, ship: shipArg, module: z.string().max(60).optional(), skills: skillsArg, character: who, hub: hubArg }, async (a) => {
+  tool('compare_gas_profitability', 'Potential ISK per hour of every harvestable gas with the same ship, module, skills and implants.', { kind: gasKindArg, ship: shipArg, module: z.string().max(60).optional(), skills: skillsArg, implants: implantsArg, character: who, hub: hubArg }, async (a) => {
     const hub = hubOf(a.hub);
     const { skills, source } = skillsOf(a.skills, a.character);
-    const { module, y } = gasCalc(a.ship, a.module, undefined, skills);
+    const { module, y } = gasCalc(a.ship, a.module, undefined, skills, fitOf(a.implants, [], a.character));
     const prices = await priceList(GASES.filter((g) => !a.kind || g.kind === a.kind), hub);
     return {
       meta: marketMeta(hub, { skills: source, module: module.name, m3PerHourToHold: Math.round(y.perHour) }),

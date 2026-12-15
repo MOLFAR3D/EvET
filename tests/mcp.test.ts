@@ -168,6 +168,21 @@ describe('Neural Link server', () => {
   });
 });
 
+describe('mining fit', () => {
+  it('counts implants and rigs and rejects unknown names', async () => {
+    const { call } = await connect(null);
+    const base = (await call('calculate_mining_profitability', { ore: 'Clear Icicle', ship: 'Covetor', skills: { 'Ice Harvesting': 1, 'Mining Barge': 1 } })).json();
+    const fit = (await call('calculate_mining_profitability', {
+      ore: 'Clear Icicle', ship: 'Covetor', skills: { 'Ice Harvesting': 1, 'Mining Barge': 1 }, implants: ["Inherent Implants 'Yeti' Ice Harvesting IH-1005"], rigs: ['Medium Ice Harvester Accelerator I'],
+    })).json();
+    expect(fit.yield.cycle / base.yield.cycle).toBeCloseTo(0.95 * 0.88, 6);
+    expect(fit.meta.implants).toBe('given in the request');
+    const bad = await call('calculate_mining_profitability', { ore: 'Veldspar', implants: ['Made Up Implant'] });
+    expect(bad.error).toBe(true);
+    expect(bad.text).toMatch(/невідомий/);
+  });
+});
+
 describe('industrial tools', () => {
   it('reads blueprints from static data', async () => {
     const { call } = await connect(null);

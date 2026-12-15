@@ -66,6 +66,11 @@ export interface MiningShip {
   /** Percent, cycle reduction of ice harvesters and ice mining lasers. */
   iceTimeRole: number;
   iceTimeSkills: [skill: string, percent: number][];
+  rigSlots: number;
+  /** 1 small, 2 medium, 3 large. */
+  rigSize: number;
+  /** Calibration points for rigs. */
+  calibration: number;
 }
 
 export interface MiningModule {
@@ -89,6 +94,67 @@ export interface MiningUpgrade {
   /** Percent: mining laser yield, or for ice upgrades the cycle reduction. */
   bonus: number;
 }
+
+export type FitKind = 'ore' | 'ice' | 'gas';
+
+/** Implant from the SDE. Ore: percent yield of modules that need Mining. Ice and gas: percent shorter cycle. */
+export interface MiningImplant {
+  id: number;
+  name: string;
+  kind: FitKind;
+  bonus: number;
+  /** Implant slot; one implant per slot. */
+  slot: number;
+}
+
+export interface MiningRig {
+  id: number;
+  name: string;
+  kind: FitKind;
+  bonus: number;
+  size: number;
+  calibration: number;
+}
+
+export const MINING_IMPLANTS = gen.implants as MiningImplant[];
+export const MINING_RIGS = gen.rigs as MiningRig[];
+
+export interface Extras {
+  implants: MiningImplant[];
+  rigs: MiningRig[];
+  /** Names that were asked for but cannot be used: another kind, a taken slot, wrong rig size or no calibration left. */
+  dropped: string[];
+}
+
+/**
+ * Keeps the implants and rigs that apply to this kind of work on this ship: one implant per slot, rigs of the
+ * ship's size within its rig slots and calibration.
+ */
+export function fitExtras(ship: MiningShip, kind: FitKind, implantIds: readonly number[] = [], rigIds: readonly number[] = []): Extras {
+  const implants: MiningImplant[] = [];
+  const rigs: MiningRig[] = [];
+  const dropped: string[] = [];
+  for (const id of implantIds) {
+    const x = MINING_IMPLANTS.find((i) => i.id === id);
+    if (!x) continue;
+    if (x.kind !== kind || implants.some((i) => i.slot === x.slot)) dropped.push(x.name);
+    else implants.push(x);
+  }
+  let calibration = 0;
+  for (const id of rigIds) {
+    const x = MINING_RIGS.find((r) => r.id === id);
+    if (!x) continue;
+    if (x.kind !== kind || x.size !== ship.rigSize || rigs.length >= ship.rigSlots || calibration + x.calibration > ship.calibration) dropped.push(x.name);
+    else {
+      rigs.push(x);
+      calibration += x.calibration;
+    }
+  }
+  return { implants, rigs, dropped };
+}
+
+/** Product of (1 + bonus) or (1 - bonus) over implants and rigs. */
+const extrasFactor = (e: Extras, sign: 1 | -1) => [...e.implants, ...e.rigs].reduce((f, x) => f * (1 + (sign * x.bonus) / 100), 1);
 
 export const MINING_SHIPS = gen.ships as unknown as MiningShip[];
 export const LASERS = gen.modules.laser as unknown as MiningModule[];
@@ -125,6 +191,8 @@ export interface YieldInput {
   upgrades: number[];
   /** Trained level of each skill, 0 when untrained. */
   skills: Record<string, number>;
+  implants?: number[];
+  rigs?: number[];
 }
 
 export interface YieldResult {
@@ -139,13 +207,15 @@ export interface YieldResult {
   hold: number;
   /** Skills the ship and module need that are below the required level. */
   missing: [skill: string, level: number][];
+  extras: Extras;
 }
 
 const level = (skills: Record<string, number>, name: string) => Math.max(0, Math.min(5, Math.trunc(skills[name] ?? 0)));
 
 /**
- * Bonuses multiply, as in the game's attribute system. Mining laser upgrades are counted without a stacking
- * penalty. Strip miner cycle bonuses of barges and exhumers are counted. Not included: implants, boosters, fleet boosts.
+ * Bonuses multiply, as in the game's attribute system. miningAmount and duration are stackable attributes in the
+ * SDE, so upgrades, implants and rigs have no stacking penalty. Strip miner cycle bonuses of barges and exhumers
+ * are counted. Not included: boosters, fleet boosts.
  */
 export function oreYield(x: YieldInput): YieldResult {
   const lv = (n: string) => level(x.skills, n);
@@ -153,6 +223,8 @@ export function oreYield(x: YieldInput): YieldResult {
   for (const s of YIELD_SKILLS) factor *= 1 + (SKILL_PERCENT * lv(s)) / 100;
   for (const [s, p] of x.ship.oreSkills) factor *= 1 + (p * lv(s)) / 100;
   for (const id of x.upgrades) factor *= 1 + (MINING_UPGRADES.find((u) => u.id === id)?.bonus ?? 0) / 100;
+  const extras = fitExtras(x.ship, 'ore', x.implants, x.rigs);
+  factor *= extrasFactor(extras, 1);
   const perCycle = x.module.amount * factor;
   const count = Math.max(0, Math.trunc(x.count));
   const crit = 1 + (x.module.critChance / 100) * (x.module.critBonus / 100);
@@ -163,7 +235,7 @@ export function oreYield(x: YieldInput): YieldResult {
   let hold = x.ship.hold;
   for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
   const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
-  return { perCycle, cycle, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()] };
+  return { perCycle, cycle, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()], extras };
 }
 
 // ---------- ice
@@ -175,6 +247,8 @@ export interface IceYieldInput {
   /** Ids of fitted ice harvester upgrades. */
   upgrades: number[];
   skills: Record<string, number>;
+  implants?: number[];
+  rigs?: number[];
 }
 
 export interface IceYieldResult {
@@ -188,11 +262,12 @@ export interface IceYieldResult {
   hold: number;
   fits: boolean;
   missing: [skill: string, level: number][];
+  extras: Extras;
 }
 
 /**
- * Every cycle gives one block of ice (EVE University wiki), so only the cycle counts. Reductions multiply;
- * upgrades are counted without a stacking penalty, like mining laser upgrades. Not included: rigs, implants, boosts.
+ * Every cycle gives one block of ice (EVE University wiki), so only the cycle counts. Reductions multiply without
+ * a stacking penalty (duration is stackable in the SDE). Not included: boosters, fleet boosts.
  */
 export function iceYield(x: IceYieldInput): IceYieldResult {
   const lv = (n: string) => level(x.skills, n);
@@ -201,12 +276,14 @@ export function iceYield(x: IceYieldInput): IceYieldResult {
   let cycle = x.module.cycle * (1 - x.ship.iceTimeRole / 100) * (1 - (ICE_SKILL_PERCENT * lv(ICE_SKILL)) / 100);
   for (const [s, p] of x.ship.iceTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
   for (const id of x.upgrades) cycle *= 1 - (ICE_UPGRADES.find((u) => u.id === id)?.bonus ?? 0) / 100;
+  const extras = fitExtras(x.ship, 'ice', x.implants, x.rigs);
+  cycle *= extrasFactor(extras, -1);
   const blocksPerHour = cycle > 0 ? (count * 3600) / cycle : 0;
   const perHour = blocksPerHour * x.module.amount;
   let hold = x.ship.hold;
   for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
   const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
-  return { cycle, count, blocksPerHour, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, fits, missing: [...new Map(missing.map((m) => [m[0], m])).values()] };
+  return { cycle, count, blocksPerHour, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, fits, missing: [...new Map(missing.map((m) => [m[0], m])).values()], extras };
 }
 
 // ---------- gas
@@ -225,6 +302,8 @@ export interface GasYieldInput {
   module: MiningModule;
   count: number;
   skills: Record<string, number>;
+  implants?: number[];
+  rigs?: number[];
 }
 
 export interface GasYieldResult {
@@ -245,11 +324,12 @@ export interface GasYieldResult {
   hold: number;
   fits: boolean;
   missing: [skill: string, level: number][];
+  extras: Extras;
 }
 
 /**
  * Gas has no critical cycles and no yield upgrades. Residue is counted as a share of the cycle's own yield;
- * it lowers what the site gives, not what one cycle brings. Not included: boosts, implants.
+ * it lowers what the site gives, not what one cycle brings. Gas implants shorten the cycle. Not included: boosts.
  */
 export function gasYield(x: GasYieldInput): GasYieldResult {
   const lv = (n: string) => level(x.skills, n);
@@ -259,6 +339,8 @@ export function gasYield(x: GasYieldInput): GasYieldResult {
   const perCycle = x.module.amount * (1 + x.ship.gasYieldRole / 100);
   let cycle = x.module.cycle * (1 - x.ship.gasTimeRole / 100);
   for (const [s, p] of x.ship.gasTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
+  const extras = fitExtras(x.ship, 'gas', x.implants, x.rigs);
+  cycle *= extrasFactor(extras, -1);
   const perHour = cycle > 0 ? (count * perCycle * 3600) / cycle : 0;
   const residue = (x.module.residueChance / 100) * x.module.residueMultiplier;
   let hold = x.ship.hold;
@@ -266,7 +348,7 @@ export function gasYield(x: GasYieldInput): GasYieldResult {
   const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
   return {
     count, limit, perCycle, cycle, perHour, drainPerHour: perHour * (1 + residue), share: 1 / (1 + residue),
-    fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, fits, missing: [...new Map(missing.map((m) => [m[0], m])).values()],
+    fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, fits, missing: [...new Map(missing.map((m) => [m[0], m])).values()], extras,
   };
 }
 

@@ -571,3 +571,11 @@ ul.plain { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px;
 .global-search .hit-dot { flex: none; width: 24px; height: 24px; display: inline-block; border: 1px solid var(--line-strong); border-radius: 3px; }
 .dash-config { margin-bottom: var(--gap); }
 .dash-config .chips { margin-top: 8px; }
+
+/* pilot fit: where skills and implants come from */
+.pilot-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 12px 0 6px; }
+.field-static { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 13px; }
+.field-static > span:first-child { color: var(--dim); font-size: 14.5px; line-height: 1.25; }
+.field-static b { font-weight: 500; min-height: 40px; display: flex; align-items: center; }
+.fields + .fields, .chips + .pilot-source { margin-top: 10px; }
+.chips + .fields, .fields + .chips { margin-top: 10px; }

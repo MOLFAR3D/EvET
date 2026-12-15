@@ -13,7 +13,7 @@ import { regionOrders } from '../../data/character';
 import type { EsiOrder } from '../../core/types';
 import { clock, esi, loadPrices, marketStore, operationStore, sde, settingsStore, toast } from '../../state/app';
 import {
-  accountsStore, activeStore, authProblem, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
+  accountsStore, activeStore, authProblem, autoSyncStore, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
 } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { Badge, Confirm, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat, cx } from '../components';
@@ -45,11 +45,17 @@ function NeedCharacter({ group }: { group?: string }) {
 
 function SyncBar({ acc }: { acc: Account }) {
   const st = useStore(syncState)[acc.characterId];
+  const auto = useStore(autoSyncStore);
+  const now = useStore(clock);
   return (
     <div className="quick">
       <button type="button" className="btn primary" disabled={st?.running} onClick={() => void syncCharacter(acc.characterId)}>
         {st?.running ? `Синхронізуємо: ${st.section}` : 'Синхронізувати з ESI'}
       </button>
+      <label className="check" title="Раз на хвилину перевіряє, які дані застаріли, і просить у ESI лише їх: місце й корабель щохвилини, навички й баланс раз на 2 хв, ордери раз на 20 хв, журнал і майно раз на годину. Лише поки сторінка відкрита й є мережа.">
+        <input type="checkbox" checked={auto} onChange={(e) => autoSyncStore.set(e.target.checked)} /> Автоматично
+      </label>
+      {st?.at && <span className="dim">востаннє {fmtAge(now - st.at)}</span>}
       {!!st?.errors.length && <p className="notice warn" role="status">{st.errors.join('; ')}</p>}
     </div>
   );

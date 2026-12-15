@@ -2,12 +2,13 @@ import { useEffect, useMemo } from 'react';
 import { valueOfVolume } from '../../core/finance';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import {
-  ALPHA_LIMITS, ICE_SKILL, ICE_UPGRADES, iceModulesFor, iceYield, isBarge, MINING_SHIPS, MINING_UPGRADES, moduleSlots, ORE_KIND_LABELS, ORE_KINDS, oreModulesFor, ORES, oreYield, priceIds, YIELD_SKILLS,
+  ALPHA_LIMITS, ICE_SKILL, ICE_UPGRADES, MINING_IMPLANTS, iceModulesFor, iceYield, isBarge, MINING_SHIPS, MINING_UPGRADES, moduleSlots, ORE_KIND_LABELS, ORE_KINDS, oreModulesFor, ORES, oreYield, priceIds, YIELD_SKILLS,
   type OreKind, type Resource,
 } from '../../core/mining';
 import { compressedPerRawM3, valueResource, type ResourceValue } from '../../core/resource';
 import { batch, cancelBatch, clock, currentHub, loadPrices, marketStore, miningStore, settingsStore, showCached, type MarketInput, type MiningPrefs } from '../../state/app';
-import { SkillSource } from '../SkillSource';
+import { PilotFields, usePilot } from '../SkillSource';
+import { activeShip, characterStore } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { Badge, Empty, ItemLink, LiquidityBadge, NumberInput, Panel, Progress, Select, Stat } from '../components';
 import { Sources } from '../intel';
@@ -62,9 +63,11 @@ interface Props<K extends string> {
   labels: Record<K, string>;
   kind: K;
   setKind: (k: K) => void;
+  /** m³ an hour of the chosen fit: adds the potential ISK an hour of each row. */
+  m3PerHour?: number | null;
 }
 
-export function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labels, kind, setKind }: Props<K>) {
+export function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labels, kind, setKind, m3PerHour = null }: Props<K>) {
   const data = useStore(marketStore);
   const settings = useStore(settingsStore);
   const b = useStore(batch);
@@ -91,6 +94,7 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
         </div>
         {running && <Progress done={b.done} total={b.total} label={`Завантажено ${b.done} з ${b.total}`} />}
         {stale > 0 && <p className="notice warn">Застарілі або збережені дані в {stale} з {rows.length} рядків. Наведіть на позначку віку, щоб побачити причину. Оцінки за ними можуть не збігатися з ринком.</p>}
+        {m3PerHour !== null && <p className="dim">«Потенційно ISK/год»: {fmtQty(Math.round(m3PerHour))} м³ за годину з налаштування вище, продані кращою формою в ордери купівлі зараз. Без перельоту й розвантаження.</p>}
         <p className="dim">
           «Зараз» це продаж у найкращий ордер купівлі після податку {settings.fees.salesTax}%. Стиснена руда перерахована на м³ сирої: одиниця зберігає кількість, змінюється лише об'єм.
           «Через ордер» враховує ще брокера {settings.fees.sellBroker}% і не гарантує продажу. Усе це потенційна вартість, а не прибуток.
@@ -99,7 +103,7 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
           <div className="table-scroll">
             <table className="grid">
               <thead>
-                <tr><th>Ресурс</th><th>м³ за од.</th><th>Сира зараз, ISK/м³</th><th>Стиснена зараз, ISK/м³ сирої</th><th>Краща форма</th><th>Через ордер, ISK/м³</th><th>Тренд 30 днів</th><th>Ліквідність</th><th>Дані</th></tr>
+                <tr><th>Ресурс</th>{m3PerHour !== null && <th>Потенційно ISK/год</th>}<th>м³ за од.</th><th>Сира зараз, ISK/м³</th><th>Стиснена зараз, ISK/м³ сирої</th><th>Краща форма</th><th>Через ордер, ISK/м³</th><th>Тренд 30 днів</th><th>Ліквідність</th><th>Дані</th></tr>
               </thead>
               <tbody>
                 {rows.map((x) => {
@@ -107,6 +111,7 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
                   return (
                     <tr key={x.r.id}>
                       <th scope="row"><ItemLink id={x.r.id} name={x.r.name} /></th>
+                      {m3PerHour !== null && <td className="accent">{fmtPrice(valueOfVolume(m3PerHour, x.best))}</td>}
                       <td>{M3.format(x.r.volume)}</td>
                       <td>{fmtPrice(x.raw?.netM3 ?? null)}</td>
                       <td>{x.r.compressedId ? fmtPrice(compressedPerRawM3(x.compressed, x.r.volume)) : <span className="dim">немає</span>}</td>
@@ -140,69 +145,77 @@ const skillsOf = (p: MiningPrefs, ice: boolean) => {
   return { ship, module, fits, names };
 };
 
-function Calculator({ rows, ice }: { rows: ResourceRow[]; ice: boolean }) {
+/** Ship, modules, skills, implants and rigs of the ore page, and what they mine in an hour. */
+function useFit(ice: boolean) {
   const p = useStore(miningStore);
-  const set = (patch: Partial<MiningPrefs>) => miningStore.set((x) => ({ ...x, ...patch }));
   const { ship, module, fits, names } = skillsOf(p, ice);
-  const level = (n: string) => p.skills[n] ?? ALPHA_LIMITS[n] ?? 0;
-  const skills = Object.fromEntries(names.map((n) => [n, level(n)]));
+  const pilot = usePilot(names);
   const count = Math.min(p.count ?? moduleSlots(ship), moduleSlots(ship));
-  const ore = module && !ice ? oreYield({ ship, module, count, upgrades: p.upgrades, skills }) : null;
-  const icy = module && ice ? iceYield({ ship, module, count, upgrades: p.iceUpgrades, skills }) : null;
-  const y = ore ?? icy;
-  const priced = rows.filter((r) => r.best !== null);
-  const target = priced.find((r) => r.r.id === p.oreId) ?? priced[0] ?? null;
-  const perHour = target && y ? valueOfVolume(y.perHour, target.best) : null;
+  const common = { ship, count, skills: pilot.skills, implants: pilot.implants, rigs: p.rigs };
+  const ore = module && !ice ? oreYield({ ...common, module, upgrades: p.upgrades }) : null;
+  const icy = module && ice ? iceYield({ ...common, module, upgrades: p.iceUpgrades }) : null;
+  return { p, ship, module, fits, names, pilot, count, ore, icy, y: ore ?? icy };
+}
+
+function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }) {
+  const { p, ship, module, fits, names, pilot, count, ore, icy, y } = fit;
+  const set = (patch: Partial<MiningPrefs>) => miningStore.set((x) => ({ ...x, ...patch }));
+  useStore(characterStore);
+  const current = activeShip();
+  const currentFit = current ? MINING_SHIPS.find((s) => s.id === current.typeId) : undefined;
   const upgrades = ice ? ICE_UPGRADES : MINING_UPGRADES;
   const chosen = ice ? p.iceUpgrades : p.upgrades;
   const toggle = (id: number) => {
     const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id].slice(-3);
     set(ice ? { iceUpgrades: next } : { upgrades: next });
   };
+  const extras = y?.extras;
+  // Implants of the clone meant for other work (gas on the ore page) are simply not used, not a problem.
+  const kind = ice ? 'ice' : 'ore';
+  const dropped = (extras?.dropped ?? []).filter((n) => (MINING_IMPLANTS.find((x) => x.name === n)?.kind ?? kind) === kind);
   return (
-    <Panel title={ice ? 'Калькулятор льоду' : 'Калькулятор видобутку'}>
+    <Panel title="Корабель і пілот" side={<span className="dim">{ice ? 'лід' : 'руда'}</span>}>
       <div className="fields">
         <Select label="Корабель" value={ship.id} options={MINING_SHIPS.map((s) => [s.id, s.name] as const)} onChange={(shipId) => set({ shipId, count: null })} />
         {module && <Select label="Модуль" value={module.id} options={fits.map((m) => [m.id, m.name] as const)} onChange={(id) => set(ice ? { iceModuleId: id } : { moduleId: id })} />}
         <NumberInput label="Скільки модулів" whole min={0} max={moduleSlots(ship)} value={count} onChange={(n) => set({ count: n })} />
-        <Select label={ice ? 'Лід для оцінки' : 'Руда для оцінки'} value={target?.r.id ?? 0} options={priced.length ? priced.map((r) => [r.r.id, r.r.name] as const) : [[0, 'спершу оновіть ціни'] as const]} onChange={(oreId) => set({ oreId })} />
       </div>
+      {currentFit && currentFit.id !== ship.id && <p className="dim">Зараз пілот у {currentFit.name} ({current!.name}). <button type="button" className="btn small" onClick={() => set({ shipId: currentFit.id, count: null })}>Рахувати для нього</button></p>}
       {!module && <p className="notice warn">{ship.name} не має місць для {ice ? 'інструментів льоду' : 'цих модулів'}.</p>}
-      <p className="dim">{isBarge(ship) ? `Баржі й ексгумери ставлять ${ice ? 'Ice Harvester' : 'strip miner'} у верхні слоти: їх ${ship.highSlots}.` : `Модулі стоять на турелях: їх ${ship.turrets}.`} Бонуси корабля до виходу й тривалості циклу взято з SDE.</p>
-      <div className="fields">
-        <SkillSource names={names} />
-        {names.map((n) => <NumberInput key={n} label={`${n}${ALPHA_LIMITS[n] !== undefined ? `, Alpha до ${ALPHA_LIMITS[n]}` : ''}`} whole min={0} max={5} value={level(n)} onChange={(v) => set({ skills: { ...p.skills, [n]: v } })} />)}
-      </div>
+      <p className="dim">{isBarge(ship) ? `Баржі й ексгумери ставлять ${ice ? 'Ice Harvester' : 'strip miner'} у верхні слоти: їх ${ship.highSlots}.` : `Модулі стоять на турелях: їх ${ship.turrets}.`} Бонуси корабля, імплантів і ригів взято з SDE.</p>
       <div className="chips" role="group" aria-label={ice ? 'Ice Harvester Upgrade' : 'Mining Laser Upgrade'}>
         {upgrades.map((u) => <button key={u.id} type="button" aria-pressed={chosen.includes(u.id)} onClick={() => toggle(u.id)}>{u.name} {ice ? '−' : '+'}{u.bonus}%</button>)}
       </div>
+      <PilotFields names={names} kind={ice ? 'ice' : 'ore'} ship={ship} pilot={pilot} />
       {y && (
         <dl className="stats">
           {ore && <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(ore.cycle * 10) / 10)} с`}>{fmtQty(Math.round(ore.perCycle * 10) / 10)} м³</Stat>}
           {icy && <Stat label="Цикл" note="один блок 1 000 м³ за цикл">{fmtQty(Math.round(icy.cycle * 10) / 10)} с</Stat>}
           {icy && <Stat label="Блоків за годину">{fmtQty(Math.round(icy.blocksPerHour * 10) / 10)}</Stat>}
-          <Stat label="За годину" note={ore ? 'разом із середнім внеском критичних циклів' : undefined}>{fmtQty(Math.round(y.perHour))} м³</Stat>
+          <Stat label="За годину" tone="accent" note={ore ? 'разом із середнім внеском критичних циклів' : undefined}>{fmtQty(Math.round(y.perHour))} м³</Stat>
           <Stat label="Трюм заповниться" note={`${fmtQty(Math.round(y.hold))} м³`}>{y.fillMinutes === null ? '—' : `${fmtQty(Math.round(y.fillMinutes))} хв`}</Stat>
-          <Stat label="Потенційно за годину" tone="accent" note={target ? `${target.r.name}, ${target.bestForm === 'compressed' ? 'стиснена' : 'сира'}, продаж у ордери купівлі` : 'немає цін'}>{perHour === null ? '—' : `${fmtPrice(perHour)} ISK`}</Stat>
         </dl>
       )}
+      {extras && (extras.implants.length > 0 || extras.rigs.length > 0) && <p className="dim">Враховано: {[...extras.implants, ...extras.rigs].map((x) => x.name).join(', ')}.</p>}
+      {dropped.length > 0 && <p className="notice info">Не діє тут: {dropped.join(', ')}. Зайнятий слот, інший розмір ригу або бракує калібрування.</p>}
       {y && y.missing.length > 0 && <p className="notice warn">Не вистачає навичок: {y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}.{ice && ALPHA_LIMITS[ICE_SKILL] === 0 ? ' Ice Harvesting недоступний клонам Alpha.' : ''}</p>}
       {module && !ice && module.residueChance > 0 && <p className="notice info">{module.name} з імовірністю {module.residueChance}% за цикл знищує додатково {module.residueMultiplier}× видобутого в астероїді. Ваш видобуток від цього не менший, але поле вичерпується швидше.</p>}
-      <p className="dim">Не враховано: імпланти, бустери, ріги, флотові бонуси, переліт і розвантаження. Покращення пораховано без штрафу за стекування. Це оцінка за поточними цінами, а не обіцянка доходу.</p>
+      <p className="dim">Не враховано: бустери, флотові бонуси, переліт і розвантаження. Покращення, імпланти й ріги без штрафу за стекування: у SDE атрибути виходу й тривалості циклу позначені як такі, що складаються без штрафу.</p>
     </Panel>
   );
 }
 
 export function Ore() {
   const p = useStore(miningStore);
-  const data = useStore(marketStore);
-  const now = useStore(clock);
-  const shown = useMemo(() => ORES.filter((r) => r.kind === p.oreKind), [p.oreKind]);
-  const rows = useMemo(() => resourceRows(shown, data, now), [shown, data, now]);
+  const ice = p.oreKind === 'ice';
+  const fit = useFit(ice);
   return (
     <>
-      <ResourceTable<OreKind> owner="ore" title="Руда" lead="Скільки дає кубометр руди в сирому й стисненому вигляді за поточними ордерами, і скільки накопає ваш корабель." list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} />
-      <Calculator rows={rows} ice={p.oreKind === 'ice'} />
+      <div className="page-head">
+        <div><h1>Руда</h1><p>Спершу корабель і навички пілота, далі скільки дає кожна руда за годину саме з цим налаштуванням.</p></div>
+      </div>
+      <FitPanel fit={fit} ice={ice} />
+      <ResourceTable<OreKind> owner="ore" list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} m3PerHour={fit.y && fit.y.perHour > 0 ? fit.y.perHour : null} />
     </>
   );
 }

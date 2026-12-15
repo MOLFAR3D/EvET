@@ -9,8 +9,8 @@ async function table(name) {
   if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
   return (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
-const [types, groups, typeDogma, attributes, compressible, clones, bonuses, dungeons] = await Promise.all(
-  ['types', 'groups', 'typeDogma', 'dogmaAttributes', 'compressibleTypes', 'cloneGrades', 'typeBonus', 'dungeons'].map(table),
+const [types, groups, typeDogma, attributes, compressible, clones, bonuses, dungeons, effects] = await Promise.all(
+  ['types', 'groups', 'typeDogma', 'dogmaAttributes', 'compressibleTypes', 'cloneGrades', 'typeBonus', 'dungeons', 'dogmaEffects'].map(table),
 );
 
 const byId = new Map(types.map((t) => [t.typeID, t]));
@@ -70,6 +70,7 @@ const ships = ['Venture', 'Pioneer', 'Pioneer Consortium Issue', 'Prospect', 'En
     oreTimeRole: role(/Strip Miner duration(?: and activation cost)?$/), oreTimeSkills: skill(/Strip Miner duration$/),
     iceTimeRole: role(/Ice Harvest(?:er|ing) duration$/), iceTimeSkills: skill(/Ice Harvest(?:er|ing) duration$/),
     holdSkills: skill(/ore hold capacity$/), required,
+    rigSlots: d.rigSlots ?? 0, rigSize: d.rigSize ?? 0, calibration: d.upgradeCapacity ?? 0,
   };
 });
 
@@ -101,6 +102,34 @@ const upgrades = ['Mining Laser Upgrade I', 'Mining Laser Upgrade II', 'Elara Re
   return { id: t.typeID, name, bonus: need(dogma.get(t.typeID).miningAmountBonus, name) };
 });
 
+// ---------- implants and rigs
+// Found by their dogma effect, not by name: the three effects that change mining yield, ice cycle and gas cycle
+// of the modules that need the Mining, Ice Harvesting or Gas Cloud Harvesting skill. The Deep Core rig is left
+// out: it changes only deep core modules, which the calculator does not have.
+const effectName = new Map(effects.map((e) => [e.effectID ?? e._key, e.name]));
+const EFFECTS = {
+  astrogeologyMiningAmountBonusPostPercentMiningAmountLocationShipModulesRequiringMining: ['ore', 'miningAmountBonus'],
+  iceHarvestCycleTimeModulesRequiringIceHarvesting: ['ice', 'iceHarvestCycleBonus'],
+  gasHarvestingCycleTimeModulesRequiringGasCloudHarvesting: ['gas', 'durationBonus'],
+};
+const categoryOf = new Map(groups.map((g) => [g.groupID ?? g._key, g.categoryID]));
+const fitted = typeDogma.flatMap((d) => {
+  const t = byId.get(d.typeID);
+  if (!t?.published) return [];
+  const found = (d.dogmaEffects ?? []).map((e) => EFFECTS[effectName.get(e.effectID)]).filter(Boolean);
+  if (found.length !== 1) return [];
+  const [kind, attr] = found[0];
+  const a = dogma.get(d.typeID);
+  const bonus = Math.abs(need(a[attr], `${attr} of ${t.name.en}`));
+  const category = categoryOf.get(t.groupID);
+  if (category === 20 && a.implantness) return [{ type: 'implant', id: t.typeID, name: t.name.en, kind, bonus, slot: a.implantness }];
+  if (category === 7 && a.rigSize) return [{ type: 'rig', id: t.typeID, name: t.name.en, kind, bonus, size: a.rigSize, calibration: need(a.upgradeCost, `calibration of ${t.name.en}`) }];
+  return [];
+}).sort((a, b) => a.kind.localeCompare(b.kind) || a.bonus - b.bonus || a.name.localeCompare(b.name));
+const implants = fitted.filter((x) => x.type === 'implant').map(({ type, ...x }) => x);
+const rigs = fitted.filter((x) => x.type === 'rig').map(({ type, ...x }) => x);
+if (!implants.some((x) => x.kind === 'ore') || !implants.some((x) => x.kind === 'gas')) throw new Error('Mining implants not found');
+
 // ---------- Alpha limits, the lowest of the four races
 const SKILLS = ['Mining', 'Astrogeology', 'Mining Precision', 'Mining Upgrades', 'Mining Frigate', 'Mining Destroyer', 'Mining Barge', 'Exhumers', 'Expedition Frigates', 'Gas Cloud Harvesting', 'Deep Core Mining', 'Ice Harvesting', 'Hacking', 'Archaeology', 'Astrometrics', 'Astrometric Rangefinding', 'Astrometric Acquisition', 'Astrometric Pinpointing', 'Cloaking', 'Drones', 'Reprocessing'];
 const alpha = Object.fromEntries(SKILLS.map((name) => {
@@ -114,7 +143,7 @@ const oreSites = dungeons.filter((d) => [27, 28].includes(d.archetypeID) && d.na
 const uniqueSites = [...new Map(oreSites.map((s) => [s[0], s])).values()].sort((a, b) => a[0].localeCompare(b[0]));
 
 const source = (await fetch(`${BASE}types.jsonl`, { method: 'HEAD', redirect: 'manual' })).headers.get('location');
-const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, ice, alpha, oreSites: uniqueSites };
+const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, ice, implants, rigs, alpha, oreSites: uniqueSites };
 await mkdir('src/core/intel', { recursive: true });
 const rows = Object.entries(out).map(([k, v]) => `"${k}": ${Array.isArray(v) ? `[\n${v.map((x) => JSON.stringify(x)).join(',\n')}\n]` : JSON.stringify(v)}`);
 await writeFile('src/core/intel/sde.gen.json', `{\n${rows.join(',\n')}\n}\n`);

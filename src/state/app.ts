@@ -6,7 +6,7 @@ import { itemFromAnalysis, type BasketItem } from '../core/basket';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
 import { GAS_SITES } from '../core/intel/gas';
-import { GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
+import { GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
 import type { Operation } from '../core/operations';
 import type { PlannedOrder } from '../core/orderGen';
 import type { ParseResult } from '../core/parseList';
@@ -55,11 +55,16 @@ export interface MiningPrefs {
   gasFilter: GasKind | 'all';
   iceModuleId: number;
   iceUpgrades: number[];
+  /** Implants chosen by hand, for every kind of work: they share slots as in one clone. */
+  implants: number[];
+  rigs: number[];
+  /** Skills and implants of the active character, kept up to date by the automatic sync. */
+  fromCharacter: boolean;
 }
 const DEFAULT_MINING: MiningPrefs = {
   oreKind: 'classic', gasKind: 'mykoserocin', shipId: MINING_SHIPS[0]!.id, moduleId: ORE_MODULES[0]!.id, count: null, upgrades: [], skills: {}, oreId: 0,
   gasShipId: MINING_SHIPS[0]!.id, gasModuleId: GAS_MODULES[0]!.id, gasCount: null, gasSiteId: GAS_SITES[0]!.id, gasFilter: 'all',
-  iceModuleId: ICE_MODULES[0]!.id, iceUpgrades: [],
+  iceModuleId: ICE_MODULES[0]!.id, iceUpgrades: [], implants: [], rigs: [], fromCharacter: true,
 };
 const level = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 5;
 /** Choices of the ore and gas pages. Only known values survive a read. */
@@ -81,6 +86,9 @@ export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
     gasModuleId: GAS_MODULES.some((x) => x.id === r.gasModuleId) ? (r.gasModuleId as number) : DEFAULT_MINING.gasModuleId,
     gasCount: Number.isInteger(r.gasCount) && (r.gasCount as number) >= 0 && (r.gasCount as number) <= 8 ? (r.gasCount as number) : null,
     gasSiteId: GAS_SITES.some((x) => x.id === r.gasSiteId) ? (r.gasSiteId as string) : DEFAULT_MINING.gasSiteId,
+    implants: readIds(r.implants).filter((id) => MINING_IMPLANTS.some((x) => x.id === id)).slice(0, 10),
+    rigs: readIds(r.rigs).filter((id) => MINING_RIGS.some((x) => x.id === id)).slice(0, 3),
+    fromCharacter: r.fromCharacter !== false,
     gasFilter: r.gasFilter === 'all' || GAS_KINDS.includes(r.gasFilter as GasKind) ? (r.gasFilter as GasKind | 'all') : 'all',
   };
 });

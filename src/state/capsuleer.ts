@@ -1,6 +1,7 @@
 // Logged-in characters and their synchronized data. Tokens live here and in data/sso.ts only.
 
 import { readAccounts, readCharacterData, type Account, type CharacterData, type CloneState } from '../core/capsuleer';
+import { dueSections, type SyncRule } from '../core/autosync';
 import { readGoal, DEFAULT_GOAL, type OmegaGoal } from '../core/omega';
 import type { CostMethod } from '../core/reconcile';
 import { isClientId, needsRefresh, scopesFor } from '../core/sso';
@@ -47,6 +48,7 @@ export async function startCapsuleer(): Promise<void> {
   const active = activeStore.get();
   const accounts = accountsStore.get();
   if (accounts.length && !accounts.some((a) => a.characterId === active)) activeStore.set(accounts[0]!.characterId);
+  startAutoSync();
 }
 
 export async function login(groups: string[]): Promise<void> {
@@ -133,20 +135,23 @@ export async function logout(characterId: number): Promise<boolean> {
   return revoked;
 }
 
-export interface SyncState { running: boolean; section: string; errors: string[] }
+export interface SyncState { running: boolean; section: string; errors: string[]; at?: number }
 export const syncState = createStore<Record<string, SyncState>>({});
 
 const ALL_SECTIONS: Section[] = ['profile', 'skills', 'location', 'wallet', 'orders', 'assets', 'standings', 'clones', 'industry', 'planets'];
-const SECTION_LABELS: Record<Section, string> = { profile: 'профіль', skills: 'навички', location: 'місце', wallet: 'гаманець', orders: 'ордери', assets: 'майно', standings: 'репутація', clones: 'клони', industry: 'промисловість', planets: 'колонії' };
+const SECTION_LABELS: Record<Section, string> = { profile: 'профіль', skills: 'навички', location: 'місце', balance: 'баланс', wallet: 'гаманець', orders: 'ордери', assets: 'майно', standings: 'репутація', clones: 'клони', industry: 'промисловість', planets: 'колонії' };
 
-export async function syncCharacter(characterId: number, sections: Section[] = ALL_SECTIONS): Promise<void> {
+const allowed = (acc: Account, sections: readonly Section[]) => sections.filter((s) => SECTION_SCOPES[s].every((x) => acc.scopes.includes(x)));
+
+/** Manual sync tells the result in a toast; the automatic one stays quiet and keeps errors on the Pilot page. */
+export async function syncCharacter(characterId: number, sections: Section[] = ALL_SECTIONS, quiet = false): Promise<void> {
   const acc = accountsStore.get().find((a) => a.characterId === characterId);
   if (!acc || syncState.get()[characterId]?.running) return;
   const set = (s: Partial<SyncState>) => syncState.set((all) => ({ ...all, [characterId]: { running: false, section: '', errors: [], ...all[characterId], ...s } }));
   set({ running: true, errors: [] });
   const ctx = { esi, characterId, scopes: acc.scopes, token: () => accessToken(characterId), now: Date.now };
   const errors: string[] = [];
-  for (const section of sections.filter((s) => SECTION_SCOPES[s].every((x) => acc.scopes.includes(x)))) {
+  for (const section of allowed(acc, sections)) {
     set({ section: SECTION_LABELS[section] });
     try {
       const patch = await syncSection(ctx, section);
@@ -171,8 +176,55 @@ export async function syncCharacter(characterId: number, sections: Section[] = A
       errors.push(`назви місць: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  set({ running: false, section: '', errors });
-  toast(errors.length ? `Синхронізація ${acc.name}: помилок ${errors.length}` : `Дані ${acc.name} оновлено`, errors.length ? 'error' : 'ok');
+  set({ running: false, section: '', errors, at: Date.now() });
+  if (!quiet || errors.length) toast(errors.length ? `Синхронізація ${acc.name}: помилок ${errors.length}` : `Дані ${acc.name} оновлено`, errors.length ? 'error' : 'ok');
+}
+
+// ---------- automatic sync
+
+/**
+ * Seconds between automatic requests of each section: the client cache time ESI publishes for its main route
+ * (openapi x-client-cache-ttl), so a request never comes before ESI could have anything new. The journal and
+ * transactions are cached for an hour, the balance alone for two minutes, so they are separate.
+ */
+export const AUTO_SYNC: Record<Section, SyncRule> = {
+  location: { field: 'location', seconds: 60 },
+  skills: { field: 'skills', seconds: 120 },
+  balance: { field: 'balance', seconds: 120 },
+  industry: { field: 'jobs', seconds: 300 },
+  planets: { field: 'colonies', seconds: 600 },
+  clones: { field: 'clones', seconds: 600 },
+  orders: { field: 'orders', seconds: 1200 },
+  wallet: { field: 'journal', seconds: 3600 },
+  assets: { field: 'assets', seconds: 3600 },
+  standings: { field: 'standings', seconds: 3600 },
+  profile: { field: 'info', seconds: 86_400 },
+};
+export const AUTO_SYNC_TICK = 60_000;
+export const autoSyncStore = localStore<boolean>('nexora.autoSync', (v) => v !== false);
+const attempts = new Map<number, Partial<Record<Section, number>>>();
+
+/** One tick: the active character, only sections that are due, only while the page is seen and online. */
+export function autoSyncTick(now = Date.now()): Section[] {
+  if (!autoSyncStore.get() || document.visibilityState !== 'visible' || !navigator.onLine) return [];
+  const acc = accountsStore.get().find((a) => a.characterId === activeStore.get());
+  if (!acc || syncState.get()[acc.characterId]?.running) return [];
+  const tried = attempts.get(acc.characterId) ?? {};
+  const due = dueSections(AUTO_SYNC, allowed(acc, Object.keys(AUTO_SYNC) as Section[]), characterStore.get()[acc.characterId] as unknown as Record<string, unknown>, tried, now);
+  if (!due.length) return [];
+  attempts.set(acc.characterId, { ...tried, ...Object.fromEntries(due.map((s) => [s, now])) });
+  void syncCharacter(acc.characterId, due, true);
+  return due;
+}
+
+let timer: ReturnType<typeof setInterval> | null = null;
+/** Starts the minute timer once. A tab that comes back into view or online checks at once. */
+export function startAutoSync(): void {
+  if (timer !== null) return;
+  timer = setInterval(() => autoSyncTick(), AUTO_SYNC_TICK);
+  document.addEventListener('visibilitychange', () => autoSyncTick());
+  addEventListener('online', () => autoSyncTick());
+  autoSyncTick();
 }
 
 /**
@@ -188,4 +240,18 @@ export function activeSkillLevels(names: readonly string[], nameOf: (id: number)
   for (const n of names) levels[n] = byName.get(n) ?? 0;
   // Not trained at all is a real level 0, not missing data.
   return { levels, missing: names.filter((n) => !byName.has(n)), who: acc.name, at: sk.fetchedAt };
+}
+
+/** Implants plugged into the active character's current clone, from ESI. Null when they were not shared. */
+export function activeImplants(): { ids: number[]; who: string; at: number } | null {
+  const acc = accountsStore.get().find((a) => a.characterId === activeStore.get());
+  const im = acc ? characterStore.get()[acc.characterId]?.implants : undefined;
+  return acc && im ? { ids: im.value, who: acc.name, at: im.fetchedAt } : null;
+}
+
+/** The ship the active character sits in now, if location was shared. */
+export function activeShip(): { typeId: number; name: string; at: number } | null {
+  const acc = accountsStore.get().find((a) => a.characterId === activeStore.get());
+  const sh = acc ? characterStore.get()[acc.characterId]?.ship : undefined;
+  return sh ? { ...sh.value, at: sh.fetchedAt } : null;
 }

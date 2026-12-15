@@ -5,12 +5,13 @@ import { readAssets, readBlueprints, readColonies, readJobs, readJournal, readOr
 import { hasScope } from '../core/sso';
 import { EsiError, type EsiClient } from './esi';
 
-export type Section = 'profile' | 'skills' | 'location' | 'wallet' | 'orders' | 'assets' | 'standings' | 'clones' | 'industry' | 'planets';
+export type Section = 'profile' | 'skills' | 'location' | 'balance' | 'wallet' | 'orders' | 'assets' | 'standings' | 'clones' | 'industry' | 'planets';
 
 export const SECTION_SCOPES: Record<Section, string[]> = {
   profile: [],
   skills: ['esi-skills.read_skills.v1'],
   location: ['esi-location.read_location.v1'],
+  balance: ['esi-wallet.read_character_wallet.v1'],
   wallet: ['esi-wallet.read_character_wallet.v1'],
   orders: ['esi-markets.read_character_orders.v1'],
   assets: ['esi-assets.read_assets.v1'],
@@ -106,6 +107,9 @@ export async function syncSection(c: SyncContext, section: Section): Promise<Pat
       if (hasScope(c.scopes, 'esi-location.read_online.v1')) out.online = s((await authed<{ online: boolean }>(c, `/characters/${id}/online`)).online === true);
       return out;
     }
+    case 'balance':
+      // Only the balance: its cache is 2 minutes, the journal and transactions are cached for an hour.
+      return { balance: s(Number(await authed<number>(c, `/characters/${id}/wallet`))) };
     case 'wallet': {
       const balance = await authed<number>(c, `/characters/${id}/wallet`);
       const [journal, transactions] = await Promise.all([paged<unknown>(c, `/characters/${id}/wallet/journal`), allTransactions(c)]);

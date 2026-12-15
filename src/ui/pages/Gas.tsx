@@ -3,9 +3,9 @@ import { sumIsk, valueOfVolume } from '../../core/finance';
 import { fmtPrice, fmtQty } from '../../core/format';
 import type { SourceId } from '../../core/intel/common';
 import { findGasSites, GAS_SITES, GAS_TIER_LABELS, SLEEPER_DELAY_MINUTES, type GasSite } from '../../core/intel/gas';
-import { ALPHA_LIMITS, GAS_KIND_LABELS, GAS_KINDS, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, planSite, priceIds, type GasKind } from '../../core/mining';
+import { GAS_KIND_LABELS, GAS_KINDS, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, planSite, priceIds, type GasKind } from '../../core/mining';
 import { batch, cancelBatch, clock, gasQuery, go, loadPrices, marketStore, miningStore, type MiningPrefs } from '../../state/app';
-import { SkillSource } from '../SkillSource';
+import { PilotFields, usePilot } from '../SkillSource';
 import { useStore } from '../../state/store';
 import { Badge, Empty, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
@@ -120,27 +120,23 @@ function Calculator() {
   const modules = gasModulesFor(ship);
   const module = modules.find((m) => m.id === p.gasModuleId) ?? modules[0] ?? null;
   const skillNames = [...new Set([GAS_SKILL, ...ship.gasTimeSkills.map((s) => s[0]), ...ship.required.map((s) => s[0]), ...(module?.required.map((s) => s[0]) ?? [])])];
-  const level = (n: string) => p.skills[n] ?? ALPHA_LIMITS[n] ?? 0;
-  const skills = Object.fromEntries(skillNames.map((n) => [n, level(n)]));
+  const pilot = usePilot(skillNames);
   const site = GAS_SITES.find((s) => s.id === p.gasSiteId) ?? GAS_SITES[0]!;
-  const y = module ? gasYield({ ship, module, count: p.gasCount ?? 8, skills }) : null;
+  const y = module ? gasYield({ ship, module, count: p.gasCount ?? 8, skills: pilot.skills, implants: pilot.implants, rigs: p.rigs }) : null;
   const clouds = cloudsOf(site, prices);
   const wh = site.kind === 'fullerite';
   const plan = y ? planSite(clouds, y, wh ? SLEEPER_DELAY_MINUTES[0] : null) : null;
   const perHourIsk = y && plan && plan.minutes ? valueOfVolume(1, plan.value / (plan.minutes / 60)) : null;
   return (
     <>
-      <Panel title="Корабель і модулі">
+      <Panel title="Корабель і пілот">
         <div className="fields">
           <Select label="Корабель" value={ship.id} options={MINING_SHIPS.map((s) => [s.id, s.name] as const)} onChange={(gasShipId) => set({ gasShipId, gasCount: null })} />
           <Select label="Модуль" value={module?.id ?? 0} options={modules.length ? modules.map((m) => [m.id, m.name] as const) : [[0, 'немає придатних'] as const]} onChange={(gasModuleId) => set({ gasModuleId })} />
           <NumberInput label={`Скільки модулів${y ? `, можна до ${y.limit}` : ''}`} whole min={0} max={8} value={p.gasCount ?? y?.limit ?? 0} onChange={(n) => set({ gasCount: n })} />
           <Select label="Сайт" value={site.id} options={GAS_SITES.map((s) => [s.id, `${s.name} (${GAS_KIND_LABELS[s.kind]})`] as const)} onChange={(gasSiteId) => set({ gasSiteId })} />
         </div>
-        <div className="fields">
-          <SkillSource names={skillNames} />
-          {skillNames.map((n) => <NumberInput key={n} label={`${n}${ALPHA_LIMITS[n] !== undefined ? `, Alpha до ${ALPHA_LIMITS[n]}` : ''}`} whole min={0} max={5} value={level(n)} onChange={(v) => set({ skills: { ...p.skills, [n]: v } })} />)}
-        </div>
+        <PilotFields names={skillNames} kind="gas" ship={ship} pilot={pilot} />
         <p className="dim">Один газовий модуль на кожен рівень {GAS_SKILL}. Scoop ставиться в турель, Harvester лише на баржі.</p>
       </Panel>
       {!module || !y ? <Panel><Empty>{ship.name} не має місця для газових модулів.</Empty></Panel> : (
@@ -164,8 +160,8 @@ function Calculator() {
           {site.conflict && <p className="notice warn">{site.conflict}</p>}
           {wh && <p className="notice warn">Sleepers приходять зазвичай через {SLEEPER_DELAY_MINUTES[0]}–{SLEEPER_DELAY_MINUTES[1]} хвилин. Рахуйте на нижню межу й ідіть раніше.</p>}
           <p className="dim">
-            Вартість за найкращою з двох форм, сирою чи стисненою, у ордери купівлі після податку. Хмари з недорогим газом рахуються останніми. Не враховано: бусти,
-            імпланти, переліт, розвантаження, інших гравців на сайті. У сайтах із вибухами хмар потрібен танк. Це оцінка за поточними цінами, а не обіцянка доходу.
+            Вартість за найкращою з двох форм, сирою чи стисненою, у ордери купівлі після податку. Хмари з недорогим газом рахуються останніми. Імпланти газу скорочують цикл. Не враховано: бусти,
+            переліт, розвантаження, інших гравців на сайті. У сайтах із вибухами хмар потрібен танк. Це оцінка за поточними цінами, а не обіцянка доходу.
           </p>
         </Panel>
       )}
