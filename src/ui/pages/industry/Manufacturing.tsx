@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty } from '../../../core/format';
 import {
-  chainSeconds, chainShopping, demandDays, manufacture, productionChain, skillGaps, type ChainNode, type Industry, type JobResult,
+  blueprintShare, chainSeconds, chainShopping, demandDays, manufacture, productionChain, skillGaps, type ChainNode, type Industry, type JobResult,
 } from '../../../core/industry';
 import { periodStats } from '../../../core/stats';
 import { batch, cancelBatch, clock, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
@@ -10,6 +10,9 @@ import {
 } from '../../../state/industry';
 import { useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm } from '../../components';
+import { RegisterExport } from '../../AiExport';
+import { chainTable, facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, jobFacts, marketFeeFacts, materialsTable, skillFacts } from '../../reports/industry';
+import { fact, isk, num } from '../../../core/report';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields } from './common';
 
 const allIds = (n: ChainNode, into = new Set<number>()): Set<number> => {
@@ -60,11 +63,12 @@ function OwnCost({ id }: { id: number }) {
   );
 }
 
-function Result({ r, mode }: { r: JobResult; mode: string }) {
+function Result({ r, mode, bpShare }: { r: JobResult; mode: string; bpShare: number }) {
   return (
     <dl className="stats">
       <Stat label="Матеріали">{r.materialCost === null ? <span className="dim">ціни немає для {r.missingPrices.length}</span> : <Isk v={r.materialCost} />}</Stat>
       <Stat label="Вартість роботи" note={r.eivMissing.length ? 'немає цін CCP' : `від оцінки ${fmtPrice(r.eiv)} ISK`}><Isk v={r.jobCost} /></Stat>
+      <Stat label="Частка ціни креслення" note={bpShare > 0 ? 'входить у собівартість' : 'не враховано: ціну не введено'}><Isk v={bpShare} /></Stat>
       <Stat label="Собівартість одиниці"><Isk v={r.unitCost} /></Stat>
       <Stat label="Виручка після комісій" note={mode}><Isk v={r.netRevenue} /></Stat>
       <Stat label="Потенційний прибуток" tone={r.profit === null ? undefined : r.profit >= 0 ? 'pos' : 'neg'}><Isk v={r.profit} signed /></Stat>
@@ -104,9 +108,10 @@ function Calculator({ ind }: { ind: Industry }) {
       </Panel>
     );
   }
+  const bpShare = blueprintShare(prefs.bpCost, prefs.runs, prefs.bpCostRuns);
   const r = manufacture(bp, {
     runs: prefs.runs, me: prefs.me, te: prefs.te, facility, skills: level, priceOf, adjusted: adjustedOf,
-    productPrice: productPrice(prefs.sellMode)(bp.product), sellMode: prefs.sellMode, fees: settings.fees,
+    productPrice: productPrice(prefs.sellMode)(bp.product), sellMode: prefs.sellMode, fees: settings.fees, extra: bpShare,
   }, ind.skills);
   const gaps = skillGaps(bp.skills, level, ind.alpha);
   const running = b.running && b.owner === 'industry';
@@ -117,8 +122,76 @@ function Calculator({ ind }: { ind: Industry }) {
   const oldest = ids.map((id) => data.get(id)).filter(Boolean).reduce((m, x) => Math.min(m, x!.book.fetchedAt), Infinity);
   const problems = ids.map((id) => data.get(id)?.problem).filter(Boolean);
   const mode = prefs.sellMode === 'immediate' ? `продаж у ордери купівлі, податок ${settings.fees.salesTax}%` : `через ордер продажу, податок ${settings.fees.salesTax}% і брокер ${settings.fees.sellBroker}%`;
+  const skillIds = [...new Set([ind.skills.Industry, ind.skills['Advanced Industry'], ind.skills.Reactions, ...bp.skills.map(([id]) => id)])];
+  const report = () => ({
+    module: { id: 'manufacturing', title: `Виробництво: ${typeName(bp.product)}` },
+    location: [...marketFeeFacts()],
+    parameters: [
+      fact('Креслення', typeName(bp.id), 'user', undefined, t1 !== undefined ? `T2, винаходиться з ${typeName(t1)}` : bp.maxRuns > 0 ? `найбільше ${bp.maxRuns} прогонів за роботу` : undefined),
+      fact('Продукт', typeName(bp.product), 'static'), fact('Одиниць за прогін', bp.perRun, 'static'),
+      fact('Прогонів', prefs.runs, 'user'), fact('Одиниць усього', r.units, 'calculated'),
+      fact('ME креслення', prefs.me, 'user', '%'), fact('TE креслення', prefs.te, 'user', '%'),
+      fact('ME компонентів у ланцюгу', prefs.componentMe, 'user', '%'), fact('TE компонентів у ланцюгу', prefs.componentTe, 'user', '%'), fact('Глибина ланцюга', prefs.depth, 'user'),
+      fact('Ціна креслення', prefs.bpCost || null, 'user', 'ISK', prefs.bpCost > 0 ? undefined : 'не введено: креслення в собівартість не входить'),
+      fact('Розкладено на прогонів', prefs.bpCost > 0 ? prefs.bpCostRuns : null, 'user'),
+      fact('Як рахувати матеріали', MATERIAL_PRICING_LABELS[prefs.pricing], 'user', undefined, 'упущений продаж: власна сировина не безкоштовна, рахується за ціною покупців'),
+      fact('Продаж продукції', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
+      fact('Ціни, введені гравцем', Object.keys(prefs.own).filter((id) => ids.includes(Number(id))).map((id) => `${typeName(Number(id))}: ${prefs.own[id]} ISK`).join('; ') || 'немає', 'user'),
+      ...facilityFacts(ind, prefs.facility, facility, 'Виробнича споруда'),
+      ...facilityFacts(ind, prefs.reaction, reaction, 'Реакторна споруда'),
+      ...skillFacts(ind, prefs, skillIds),
+    ],
+    sections: [
+      { title: 'Результат однієї роботи', facts: [fact('Частка ціни креслення в цій роботі', isk(bpShare), 'calculated', 'ISK', prefs.bpCost > 0 ? `${prefs.bpCost} × ${Math.min(prefs.runs, prefs.bpCostRuns)} / ${prefs.bpCostRuns}` : 'не враховано'), ...jobFacts(r)] },
+      { title: 'Матеріали', tables: [materialsTable(r)] },
+      {
+        title: 'Ланцюг виробництва', tables: [chainTable(tree), { title: 'Список покупок для обраного шляху', origin: 'calculated' as const, columns: ['Матеріал', 'type_id', 'Кількість'], rows: shopping.map(([id, q]) => [typeName(id), id, q]) }],
+        facts: [fact('Купити все готовим', isk(tree.buyCost), 'calculated', 'ISK'), fact('Обраний шлях: робити, дешевше купити', isk(tree.cost), 'calculated', 'ISK'), fact('Роботи на обраному шляху одна за одною', Math.round(chainSeconds(tree)), 'calculated', 'с')],
+      },
+      {
+        title: 'Попит і ліквідність', facts: [
+          fact('Середні продажі продукту в регіоні за день, 30 днів', num(month?.avgDailyVolume ?? null, 1), 'market', 'од.'),
+          fact('Продукція дорівнює дням усіх продажів регіону', days === null ? null : Number.isFinite(days) ? num(days, 2) : 'нескінченно (продажів немає)', 'calculated', 'днів'),
+          fact('Поріг гравця для попиту', prefs.maxDemandDays, 'user', 'днів'),
+        ],
+      },
+    ],
+    sources: industrySources(ind, Number.isFinite(oldest) ? oldest : null, problems.length > 0, ['Manufacturing', 'Industry']),
+    warnings: [
+      ...(gaps.missing.length ? [`Бракує навичок: ${gaps.missing.map(([id, l]) => `${typeName(id)} ${l}`).join(', ')}.`] : []),
+      ...(gaps.omegaOnly.length ? [`Лише для Omega: ${gaps.omegaOnly.map(([id, l]) => `${typeName(id)} ${l}`).join(', ')}.`] : []),
+      ...(bp.maxRuns > 0 && prefs.runs > bp.maxRuns ? [`Гра не дозволить більше ${bp.maxRuns} прогонів однією роботою.`] : []),
+      ...(days !== null && days > prefs.maxDemandDays ? ['Продукції більше, ніж регіон купує за поріг гравця: продавати доведеться довго.'] : []),
+      ...(problems.length ? [`Частина цін збережена раніше: ${problems[0]}`] : []),
+    ],
+    missing: [
+      ...r.missingPrices.map((id) => `Ринкова ціна ${typeName(id)}: без неї вартість матеріалів і прибуток не пораховано.`),
+      ...r.eivMissing.map((id) => `Ціна CCP для ${typeName(id)}: без неї невідома вартість роботи.`),
+      ...(r.productPrice === null ? ['Ціна продукту: виручку й прибуток не пораховано.'] : []),
+      ...(facility.costIndex === null ? ['Індекс вартості системи: вартість роботи не пораховано.'] : []),
+    ],
+    assumptions: [
+      'Матеріали, які гравець уже має, оцінено за ринком (купівля або упущений продаж), якщо гравець не ввів своєї ціни. Вони не безкоштовні.',
+      'Ціна продукту: найкраща ціна стакана на момент оновлення, без урахування того, як продаж великої партії зсуне ціну.',
+    ],
+    methodology: [
+      'Матеріали роботи = max(прогони, ⌈прогони × кількість × (1 − ME/100) × (1 − споруда/100) × (1 − риги/100)⌉).',
+      'Вартість роботи = оцінка предмета за цінами CCP × (індекс системи × (1 − бонус споруди) + податок споруди + SCC + податок Alpha).',
+      'Тривалість = час креслення × прогони × (1 − TE/100) × (1 − споруда/100) × (1 − риги/100) × (1 − 4% × Industry) × (1 − 3% × Advanced Industry).',
+      'Виручка = ціна × одиниці − податок з продажу (− брокер, якщо через ордер). Прибуток = виручка − матеріали − робота − частка ціни креслення. ROI = прибуток / вкладене.',
+      'Беззбиткова ціна: найменша ціна на сітці цін гри, за якої виручка покриває вкладене.',
+    ],
+    limitations: [
+      'Не враховано: перевезення матеріалів і продукції, перевиставлення ордера продажу, навички окремих видів виробництва (наприклад, кораблів), імпланти для виробництва, втрату часу між роботами.',
+      ...(prefs.bpCost > 0 ? [] : ['Вартість креслення не врахована: гравець її не ввів.']),
+      'Винахід T2 рахується окремо на сторінці «Винахід».',
+    ],
+    request: `Проаналізуй цей виробничий розрахунок NEXORA для ${typeName(bp.product)}. Перевір матеріали, вартість роботи й виручку, знайди неправильні припущення, пропущені витрати, ризики прибутковості й ліквідності та можливості оптимізації (ME/TE, споруда, система, робити чи купити компоненти). ${INDUSTRY_REQUEST_TAIL}`,
+    payload: { blueprintId: bp.id, productId: bp.product, prefs: { runs: prefs.runs, me: prefs.me, te: prefs.te, pricing: prefs.pricing, sellMode: prefs.sellMode, bpCost: prefs.bpCost, bpCostRuns: prefs.bpCostRuns }, result: r, blueprintShare: bpShare, tree, shopping },
+  });
   return (
     <>
+      <RegisterExport spec={{ file: 'manufacturing', build: report }} />
       <Panel title={<><Name id={bp.product} /> <span className="dim">з {typeName(bp.id)}</span></>} side={<button type="button" className="btn small" onClick={() => setIndustry({ blueprintId: 0 })}>Інше креслення</button>}>
         <div className="fields">
           <NumberInput label="Прогонів" whole min={1} max={1_000_000} value={prefs.runs} onChange={(runs) => setIndustry({ runs })} />
@@ -126,6 +199,8 @@ function Calculator({ ind }: { ind: Industry }) {
           <NumberInput label="TE креслення, %" whole min={0} max={20} value={prefs.te} onChange={(te) => setIndustry({ te })} />
           <NumberInput label="ME компонентів, %" whole min={0} max={10} value={prefs.componentMe} onChange={(componentMe) => setIndustry({ componentMe })} />
           <NumberInput label="Глибина ланцюга" whole min={1} max={10} value={prefs.depth} onChange={(depth) => setIndustry({ depth })} />
+          <NumberInput label="Ціна креслення, ISK" min={0} value={prefs.bpCost} onChange={(bpCost) => setIndustry({ bpCost })} hint="Скільки ви заплатили за креслення чи копію. 0: не враховувати. Частка ціни додається до витрат цієї роботи." />
+          <NumberInput label="Розкласти ціну креслення на прогонів" whole min={1} max={1_000_000_000} value={prefs.bpCostRuns} onChange={(bpCostRuns) => setIndustry({ bpCostRuns })} hint="Скільки прогонів ви плануєте зробити з цього креслення. Для копії: усі її прогони." />
         </div>
         <div className="toolbar">
           <Segmented label="Продаж" value={prefs.sellMode} options={[['immediate', 'Продати зараз'], ['passive', 'Через ордер']]} onChange={(sellMode) => setIndustry({ sellMode })} />
@@ -146,7 +221,7 @@ function Calculator({ ind }: { ind: Industry }) {
             {gaps.omegaOnly.length > 0 && <>Лише для Omega: {gaps.omegaOnly.map(([id, l]) => `${typeName(id)} ${l}`).join(', ')}.</>}
           </p>
         )}
-        <Result r={r} mode={mode} />
+        <Result r={r} mode={mode} bpShare={bpShare} />
         {days !== null && (
           <p className={days > prefs.maxDemandDays ? 'notice warn' : 'dim'}>
             Попит: регіон продає в середньому {fmtQty(month?.avgDailyVolume ?? 0)} од. на день (30 днів), тож {fmtQty(r.units)} од. дорівнюють {!Number.isFinite(days) ? '∞' : days < 1 ? days.toLocaleString('uk-UA', { maximumFractionDigits: 2 }) : fmtQty(Math.round(days * 10) / 10)} дням усіх продажів.

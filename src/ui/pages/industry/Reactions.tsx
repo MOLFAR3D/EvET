@@ -2,9 +2,12 @@ import { useEffect, useMemo } from 'react';
 import { fmtPct, fmtQty } from '../../../core/format';
 import { react, skillGaps, type Industry } from '../../../core/industry';
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
-import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
+import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, skillLevel, typeName, MATERIAL_PRICING_LABELS } from '../../../state/industry';
 import { useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, RoiTerm } from '../../components';
+import { RegisterExport } from '../../AiExport';
+import { facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, JOB_COLUMNS, jobRow, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
+import { fact } from '../../../core/report';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name, SkillFields } from './common';
 
 function Body({ ind }: { ind: Industry }) {
@@ -28,8 +31,38 @@ function Body({ ind }: { ind: Industry }) {
   const priced = rows.filter((x) => x.res.profit !== null).length;
   const running = b.running && b.owner === 'industry';
   void data;
+  const skillIds = [...new Set([ind.skills.Reactions, ...list.flatMap((r) => r.skills.map(([id]) => id))])];
+  const report = () => {
+    const age = marketAge(ids);
+    return {
+      module: { id: 'reactions', title: 'Реакції: прибутковість' },
+      location: marketFeeFacts(),
+      parameters: [
+        fact('Прогонів кожної реакції', prefs.runs, 'user'), fact('Продаж продукції', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
+        fact('Як рахувати сировину', MATERIAL_PRICING_LABELS[prefs.pricing], 'user'),
+        ...facilityFacts(ind, prefs.reaction, facility, 'Реакторна споруда'), ...skillFacts(ind, prefs, skillIds),
+      ],
+      sections: [{
+        title: `Реакції: ${list.length}, з цінами ${priced}`,
+        tables: [{ title: 'Усі реакції за прибутком за годину', origin: 'calculated' as const, columns: [...JOB_COLUMNS, 'Сировина (на прогін)'],
+          rows: rows.map(({ r, res, gaps }) => [...jobRow(typeName(r.product), res, [gaps.missing.length ? 'бракує навичок' : '', gaps.omegaOnly.length ? 'лише Omega' : '', res.missingPrices.length ? `немає цін: ${res.missingPrices.map(typeName).join(', ')}` : ''].filter(Boolean).join('; ')),
+            r.materials.map(([id, q]) => `${typeName(id)} × ${q}`).join(', ')]) }],
+      }],
+      sources: industrySources(ind, age.at, age.stale, ['Reactions']),
+      warnings: [
+        'Реакції запускаються лише в рафінеріях Upwell з реактором у системах з безпекою 0.4 і нижче (Lowsec, Nullsec, W-space). У Highsec їх не запустити.',
+        ...(age.problem ? [`Частина цін збережена раніше: ${age.problem}`] : []),
+      ],
+      missing: priced < rows.length ? [`Для ${rows.length - priced} реакцій бракує цін ринку: прибуток не пораховано.`] : [],
+      methodology: ['Тривалість = час × прогони × (1 − 4% × Reactions) × (1 − бонус споруди) × (1 − риги). Матеріальних бонусів від креслень немає, лише риги споруди.', 'Вартість роботи = оцінка за цінами CCP × (індекс системи × (1 − бонус споруди) + податок + SCC + податок Alpha).'],
+      limitations: ['Не враховано паливні блоки й утримання споруди, перевезення, ризик у Lowsec і Nullsec.'],
+      request: `Проаналізуй прибутковість реакцій з цього звіту NEXORA. Перевір розрахунки, оціни, які реакції реально вигідні з урахуванням ліквідності продуктів і сировини, ризиків місця запуску та капіталу. ${INDUSTRY_REQUEST_TAIL}`,
+      payload: { prefs: { runs: prefs.runs, sellMode: prefs.sellMode, pricing: prefs.pricing }, rows: rows.map(({ r, res }) => ({ reactionId: r.id, productId: r.product, result: res })) },
+    };
+  };
   return (
     <>
+      <RegisterExport spec={{ file: 'reactions', build: report }} />
       <Panel title="Умови">
         <p className="notice info">
           Реакції потребують навички Reactions, рафінерії Upwell з реактором і системи з безпекою 0.4 або нижче (Lowsec, Nullsec, W-space). У Highsec їх не запустити.

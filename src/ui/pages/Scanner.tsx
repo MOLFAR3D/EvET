@@ -4,7 +4,8 @@ import { parseItemList, type ParseResult } from '../../core/parseList';
 import { batch, cancelBatch, runBatch, scannerText, sde, settingsStore, toast, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
 import { Empty, ItemSearch, Panel, Progress, Segmented } from '../components';
-import { ExportButton, marketSource } from '../ExportDialog';
+import { legacySpec, marketSource } from '../ExportDialog';
+import { usePageExport } from '../AiExport';
 import { ResultsTable } from '../ResultsTable';
 import { PERIODS } from '../../core/stats';
 
@@ -42,6 +43,7 @@ export function Scanner() {
     const q = filter.trim().toLowerCase();
     return [...analyses.values()].filter((a) => (!q || sde().name(a.typeId).toLowerCase().includes(q)) && (!onlyGood || a.rec.worthwhile));
   }, [analyses, filter, onlyGood]);
+  usePageExport(list.length ? legacySpec(marketSource(list), { id: 'market-scanner', title: 'Сканер списку предметів' }, "Проаналізуй ці ринкові можливості NEXORA. Перевір розрахунки прибутку й комісій, оціни ліквідність входу й виходу, ризики маніпуляцій і тонкого ринку, і скажи, які позиції варто брати з урахуванням капіталу, а які ні.") : null);
 
   const scan = () => {
     const parsed = parseItemList(text, (n) => sde().find(n));
@@ -98,7 +100,6 @@ export function Scanner() {
       </div>
       <Panel
         title={`Результати${list.length ? ` (${list.length})` : ''}`}
-        side={<ExportButton label="Експорт для ШІ" className="btn small" disabled={!list.length} source={() => marketSource(list)} />}
       >
         <div className="toolbar">
           <input type="search" aria-label="Фільтр за назвою" placeholder="Фільтр за назвою" value={filter} onChange={(e) => setFilter(e.target.value)} />

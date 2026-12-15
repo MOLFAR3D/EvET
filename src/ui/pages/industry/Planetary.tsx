@@ -7,6 +7,9 @@ import { activeStore, characterStore } from '../../../state/capsuleer';
 import { industryPrefs, productPrice, setIndustry, skillLevel, industryStore, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select } from '../../components';
+import { RegisterExport } from '../../AiExport';
+import { INDUSTRY_REQUEST_TAIL, industrySources, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
+import { fact, isk } from '../../../core/report';
 import { DataNote, IndustryPage, Name, SkillFields } from './common';
 
 const PLANETS = Object.keys(PLANET_LABELS) as PlanetType[];
@@ -64,8 +67,44 @@ function Body({ ind }: { ind: Industry }) {
   const running = b.running && b.owner === 'industry';
   const ccu = skillLevel(ind, prefs, ind.skills['Command Center Upgrades']);
   const ipc = skillLevel(ind, prefs, ind.skills['Interplanetary Consolidation']);
+  const report = () => {
+    const age = marketAge(ids);
+    const flat: (string | number | null)[][] = [];
+    const walk = (n: PiChainNode, d: number) => { flat.push([`${'  '.repeat(d)}${typeName(n.typeId)}`, TIER_LABELS[n.tier] ?? `P${n.tier}`, Math.round(n.perUnit * 100) / 100, n.planets.join(', ')]); n.children.forEach((c) => walk(c, d + 1)); };
+    if (chain) walk(chain, 0);
+    const colonies = characterStore.get()[activeStore.get() ?? 0]?.colonies;
+    return {
+      module: { id: 'planetary', title: 'Планетарна індустрія' },
+      location: marketFeeFacts(),
+      parameters: [
+        fact('Податок митниці на вивіз', pi.exportRate, 'user', '%'), fact('Податок митниці на ввезення', pi.importRate, 'user', '%'),
+        fact('Фабрик на товарі', pi.factories, 'user'), fact('Сировину ввозять з інших планет', pi.importInputs, 'user'),
+        fact('Продаж', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
+        fact('Рівень у таблиці', `P${tier}`, 'user'),
+        ...skillFacts(ind, prefs, [ind.skills['Command Center Upgrades'], ind.skills['Interplanetary Consolidation'], ind.skills.Planetology, ind.skills['Advanced Planetology'], ind.skills['Customs Code Expertise']]),
+        fact('Планет одночасно', 1 + ipc, 'calculated'),
+      ],
+      sections: [
+        { title: `Фабрика: доба на одному товарі (P${tier})`, tables: [{ title: 'Товари за різницею', origin: 'calculated' as const,
+          columns: ['Товар', 'Цикл, хв', 'Вихід за добу', 'Сировина, ISK', 'Мито, ISK', 'Виручка після комісій, ISK', 'Потенційна різниця, ISK'],
+          rows: rows.map((d) => [typeName(d.schematic.output), d.schematic.cycle / 60, d.outputQty, isk(d.inputCost), isk(d.customs), isk(d.revenue), isk(d.margin)]) }] },
+        ...(chain ? [{ title: `Ланцюг товару ${typeName(chain.typeId)}`, tables: [{ title: 'Ланцюг до сировини', origin: 'static' as const, columns: ['Товар', 'Рівень', 'На одиницю', 'Планети'], rows: flat }],
+          text: planetsNeeded(ind, chain).map((x) => `- ${typeName(x.resource)}: ${x.planets.join(', ') || 'невідомо'}`) }] : []),
+        ...(colonies ? [{ title: 'Колонії персонажа', text: [`Колоній: ${colonies.value.length}, отримано з ESI ${new Date(colonies.fetchedAt).toISOString()}. Розташування не включено.`] }] : []),
+      ],
+      sources: industrySources(ind, age.at, age.stale, ['Planetary Industry', 'Planetary Commodities']),
+      warnings: age.problem ? [`Частина цін збережена раніше: ${age.problem}`] : [],
+      missing: rows.filter((d) => d.margin === null).map((d) => `Ціна для ${typeName(d.schematic.output)} або його сировини: різницю не пораховано.`),
+      assumptions: ['Сировина оцінюється за ринком, навіть видобута самим: її можна було продати.', 'Фабрика працює без перерв.'],
+      methodology: [`Мито = базова вартість одиниці (${CUSTOMS_BASE.map((v, i) => `${TIER_LABELS[i]} ${v}`).join(', ')} ISK) × ставка; ввезення половина ставки.`, 'Різниця = виручка після комісій − сировина за ринком − мито.'],
+      limitations: ['Не враховано час на логістику, перевезення, вартість побудови колоній і ризик у Lowsec і Nullsec.', 'Склад ресурсів конкретної планети різний: відповідність типів планет узято з вікі.'],
+      request: `Проаналізуй цей розрахунок планетарної індустрії NEXORA. Перевір мито й різницю, оціни, які товари варто робити з урахуванням кількості планет, часу на обслуговування й ліквідності. ${INDUSTRY_REQUEST_TAIL}`,
+      payload: { pi, tier, sellMode: prefs.sellMode, rows: rows.map((d) => ({ output: d.schematic.output, outputQty: d.outputQty, inputCost: d.inputCost, customs: d.customs, revenue: d.revenue, margin: d.margin })), chain },
+    };
+  };
   return (
     <>
+      <RegisterExport spec={{ file: 'planetary', build: report }} />
       <Panel title="Ціни й податки">
         <div className="fields">
           <NumberInput label="Податок митниці на вивіз, %" min={0} max={100} value={pi.exportRate} onChange={(exportRate) => setPi({ exportRate })} />

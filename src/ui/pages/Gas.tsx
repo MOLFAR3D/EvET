@@ -5,7 +5,10 @@ import type { SourceId } from '../../core/intel/common';
 import { findGasSites, GAS_SITES, GAS_TIER_LABELS, SLEEPER_DELAY_MINUTES, type GasSite } from '../../core/intel/gas';
 import { GAS_KIND_LABELS, GAS_KINDS, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, planSite, priceIds, type GasKind } from '../../core/mining';
 import { batch, cancelBatch, clock, gasQuery, go, loadPrices, marketStore, miningStore, type MiningPrefs } from '../../state/app';
-import { PilotFields, usePilot } from '../SkillSource';
+import { PilotFields, pilotValues, usePilot, type PilotValues } from '../SkillSource';
+import { usePageExport } from '../AiExport';
+import { fact, isk, num } from '../../core/report';
+import { fitFacts, marketFacts, marketSources, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { useStore } from '../../state/store';
 import { Badge, Empty, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
@@ -50,6 +53,7 @@ function PriceButton() {
 export function Gas({ arg }: { arg: string }) {
   const tab: Tab = TABS.some(([t]) => t === arg) ? (arg as Tab) : 'sites';
   const p = useStore(miningStore);
+  usePageExport(tab === 'sites' ? null : { file: tab === 'calc' ? 'gas-calc' : 'gas-prices', build: () => (tab === 'calc' ? gasCalcReport(p) : gasPricesReport(p)) });
   return (
     <>
       <div className="page-head">
@@ -113,20 +117,93 @@ function SiteRow({ s, prices, open }: { s: GasSite; prices: ReadonlyMap<number, 
 
 // ---------- calculator
 
-function Calculator() {
-  const p = useStore(miningStore);
-  const prices = useGasPrices();
+const gasSetup = (p: MiningPrefs) => {
   const ship = MINING_SHIPS.find((s) => s.id === p.gasShipId) ?? MINING_SHIPS[0]!;
   const modules = gasModulesFor(ship);
   const module = modules.find((m) => m.id === p.gasModuleId) ?? modules[0] ?? null;
   const skillNames = [...new Set([GAS_SKILL, ...ship.gasTimeSkills.map((s) => s[0]), ...ship.required.map((s) => s[0]), ...(module?.required.map((s) => s[0]) ?? [])])];
-  const pilot = usePilot(skillNames);
+  return { ship, modules, module, skillNames };
+};
+
+/** Everything the calculator shows, from one place: the page and its export use the same numbers. */
+function gasState(p: MiningPrefs, prices: ReadonlyMap<number, number | null>, pilot: PilotValues) {
+  const { ship, modules, module, skillNames } = gasSetup(p);
   const site = GAS_SITES.find((s) => s.id === p.gasSiteId) ?? GAS_SITES[0]!;
   const y = module ? gasYield({ ship, module, count: p.gasCount ?? 8, skills: pilot.skills, implants: pilot.implants, rigs: p.rigs }) : null;
   const clouds = cloudsOf(site, prices);
   const wh = site.kind === 'fullerite';
   const plan = y ? planSite(clouds, y, wh ? SLEEPER_DELAY_MINUTES[0] : null) : null;
   const perHourIsk = y && plan && plan.minutes ? valueOfVolume(1, plan.value / (plan.minutes / 60)) : null;
+  return { ship, modules, module, skillNames, pilot, site, y, clouds, wh, plan, perHourIsk };
+}
+
+function gasCalcReport(p: MiningPrefs): Built {
+  const rows = resourceRows(GASES, marketStore.get(), clock.get());
+  const prices = new Map(rows.map((r) => [r.r.id, r.best]));
+  const st = gasState(p, prices, pilotValues(gasSetup(p).skillNames));
+  const { ship, module, skillNames, pilot, site, y, clouds, wh, plan, perHourIsk } = st;
+  const name = (id: number) => GASES.find((g) => g.id === id)?.name ?? `#${id}`;
+  return {
+    module: { id: 'gas-calc', title: `збір газу: ${site.name}` },
+    parameters: [
+      ...fitFacts(ship, module, y?.count ?? 0, [], false).filter((f) => !f.label.startsWith('Покращення')),
+      fact('Скільки модулів попросив гравець', p.gasCount, p.gasCount === null ? 'default' : 'user', undefined, p.gasCount === null ? 'не вказано: беремо максимум' : undefined),
+      ...pilotFacts(skillNames, pilot, p.skills, 'gas', y?.extras ?? null), ...marketFacts(),
+      fact('Сайт', `${site.name} (${GAS_KIND_LABELS[site.kind]})`, 'user'),
+    ],
+    sections: [
+      {
+        title: 'Збір', facts: y ? [
+          fact('За цикл одного модуля', num(y.perCycle, 2), 'calculated', 'м³'), fact('Цикл', num(y.cycle, 2), 'calculated', 'с'),
+          fact('Модулів враховано', y.count, 'calculated', undefined, `не більше рівня ${GAS_SKILL} і місць корабля (${y.limit})`),
+          fact('До трюму за годину', num(y.perHour, 0), 'calculated', 'м³'), fact('З хмари за годину', num(y.drainPerHour, 0), 'calculated', 'м³', 'разом із залишком, що згорає'),
+          fact('Частка, що доходить до трюму', num(y.share * 100, 1), 'calculated', '%'), fact('Трюм заповниться', y.fillMinutes === null ? null : num(y.fillMinutes, 1), 'calculated', 'хв'),
+        ] : [fact('Збір', null, 'missing', undefined, `${ship.name} не має місць для газових модулів`)],
+      },
+      {
+        title: 'Сайт', facts: plan ? [
+          fact('Сайт буде порожній за', plan.minutes === null ? null : num(plan.minutes, 1), 'calculated', 'хв'),
+          fact('Газу до трюму з сайту', num(plan.m3, 0), 'calculated', 'м³'),
+          fact('Потенційна вартість сайту', plan.unpriced ? null : isk(plan.value), plan.unpriced ? 'missing' : 'calculated', 'ISK', plan.unpriced ? `немає ціни для ${plan.unpriced} хмар` : undefined),
+          ...(wh ? [fact(`За ${SLEEPER_DELAY_MINUTES[0]} хв до Sleepers`, plan.unpriced ? null : isk(plan.valueInTime), 'calculated', 'ISK', `${num(plan.m3InTime, 0)} м³, дорожчі хмари першими`)] : []),
+          fact('Потенційно за годину на сайті', plan.unpriced || perHourIsk === null ? null : isk(perHourIsk), 'calculated', 'ISK'),
+        ] : [],
+        tables: [{ title: 'Хмари сайту', origin: 'static', note: 'Обсяги з таблиць вікі EVE University; ціни з ринку ESI.', columns: ['Газ', 'м³ у хмарі', 'ISK/м³ (краща форма, продаж у ордери купівлі)'], rows: clouds.map((c) => [name(c.typeId), num(c.m3, 0), num(c.iskPerM3)]) }],
+        text: [`Де: ${site.where}. Небезпека: ${site.hazard}.${site.damage ? ` Вибух хмари: ${site.damage}.` : ''}${site.sleepers ? ` Sleepers: ${site.sleepers.count ?? '?'} шт., DPS ${site.sleepers.dps ?? '?'}.` : ''}`],
+      },
+    ],
+    sources: [...marketSources(rows), { name: 'EVE University Wiki: газові сайти', url: 'https://wiki.eveuniversity.org/Gas_cloud_harvesting' }],
+    warnings: [...(site.conflict ? [site.conflict] : []), ...(wh ? [`Sleepers приходять зазвичай через ${SLEEPER_DELAY_MINUTES[0]}–${SLEEPER_DELAY_MINUTES[1]} хвилин.`] : []), ...(y?.missing.length ? [`Бракує навичок: ${y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}.`] : [])],
+    missing: [...missingFromRows(rows.filter((r) => clouds.some((c) => c.typeId === r.r.id))), ...(pilot.skillsFrom ? [] : ['Навички не з гри: введені вручну або межі Alpha.'])],
+    methodology: [
+      'Цикл = базовий × (1 − роль корабля) × Π(1 − бонус навички × рівень) × Π(1 − імпланти газу). До трюму за годину = модулі × м³ за цикл × 3600 / цикл.',
+      'Залишок: частка циклу, що згорає (шанс × множник), зменшує, скільки газу сайт дасть, а не скільки приходить за цикл. Це припущення, вікі не описує точної механіки.',
+      'Хмари збираються від дорожчої ISK/м³ до дешевшої. Якщо загальна кількість сайту менша за суму хмар, хмари зменшено пропорційно.',
+    ],
+    limitations: ['Без перельоту, розвантаження, бустів і інших гравців на сайті.', 'У сайтах із вибухами хмар потрібен танк, це не враховано.'],
+    request: 'Проаналізуйте цей звіт NEXORA про збір газу. Перевірте розрахунок циклу, кількості модулів і вартості сайту, оцініть ризик (Sleepers, вибухи хмар, інші гравці) і чи варто брати інший корабель, модуль або сайт.',
+    payload: { site: site.id, yield: y, plan },
+  };
+}
+
+function gasPricesReport(p: MiningPrefs): Built {
+  const rows = resourceRows(GASES.filter((g) => g.kind === p.gasKind), marketStore.get(), clock.get());
+  return {
+    module: { id: 'gas-prices', title: `вартість газу: ${GAS_KIND_LABELS[p.gasKind]}` },
+    parameters: marketFacts(),
+    sections: [{ title: 'Газ за ISK/м³', tables: [resourceTable(rows, null, GAS_KIND_LABELS[p.gasKind])] }],
+    sources: marketSources(rows),
+    missing: missingFromRows(rows),
+    methodology: ['ISK/м³ = найкраща ціна ордера купівлі після податку / об\'єм одиниці. Стиснена форма перерахована на м³ сирого газу, бо стиснення зберігає кількість одиниць.'],
+    request: 'Проаналізуйте ціни газу з цього звіту NEXORA. Який газ вигідніше збирати й продавати, сирим чи стисненим, з урахуванням ліквідності й свіжості цін? Які ризики?',
+  };
+}
+
+function Calculator() {
+  const p = useStore(miningStore);
+  const prices = useGasPrices();
+  const pilot = usePilot(gasSetup(p).skillNames);
+  const { ship, modules, module, skillNames, site, y, clouds, wh, plan, perHourIsk } = gasState(p, prices, pilot);
   return (
     <>
       <Panel title="Корабель і пілот">

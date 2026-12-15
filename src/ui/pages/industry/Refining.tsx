@@ -4,9 +4,12 @@ import type { Industry } from '../../../core/industry';
 import { ORES } from '../../../core/mining';
 import { compareRefining, REFINERY_LABELS, refine, yieldFor, type RefineryKind, type RefineSkills, type RigTier, type Security } from '../../../core/refining';
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
-import { adjustedOf, adjustedStore, industryPrefs, productPrice, setIndustry, skillLevel } from '../../../state/industry';
+import { adjustedOf, adjustedStore, industryPrefs, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat } from '../../components';
+import { RegisterExport } from '../../AiExport';
+import { industrySources, INDUSTRY_REQUEST_TAIL, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
+import { fact, isk, num } from '../../../core/report';
 import { DataNote, IndustryPage, Name, ProductSearch, SkillFields } from './common';
 
 const RAW_OF = new Map(ORES.filter((o) => o.compressedId).map((o) => [o.compressedId!, o.id]));
@@ -46,8 +49,49 @@ function Body({ ind }: { ind: Industry }) {
   const running = b.running && b.owner === 'industry';
   const setRef = (patch: Partial<typeof prefs.refinery>) => setIndustry({ refinery: { ...prefs.refinery, ...patch } });
   const skillIds = [ind.skills.Reprocessing, ind.skills['Reprocessing Efficiency'], item.skill || ind.skills['Scrapmetal Processing']];
+  const report = () => {
+    const age = marketAge(ids);
+    const r = prefs.refinery;
+    return {
+      module: { id: 'refining', title: `Переробка: ${typeName(item.typeId)}` },
+      location: marketFeeFacts(),
+      parameters: [
+        fact('Предмет', typeName(item.typeId), 'user'), fact('Кількість', prefs.refineQty, 'user'), fact('Порція переробки', item.portion, 'static'),
+        fact('Де переробляти', REFINERY_LABELS[r.kind], 'user'),
+        ...(r.kind === 'npc' ? [fact('Обладнання станції', r.stationBase, 'user', '%')] : [fact('Риг переробки', r.rig ? `T${r.rig}` : 'немає', 'user'), fact('Безпека системи', r.security, 'user')]),
+        fact('Податок переробки', r.tax, 'user', '%', 'від оцінки мінералів за цінами CCP'),
+        fact('Імплант RX-80x', prefs.implant ? `${prefs.implant}%` : 'немає', 'user'),
+        fact('Продаж', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
+        ...skillFacts(ind, prefs, skillIds),
+      ],
+      sections: [
+        { title: 'Порівняння', facts: [
+          fact('Вихід переробки', num(y, 3), 'calculated', '%'), fact('Перероблено', result.processed, 'calculated', 'од.'), fact('Лишається неперероблених', result.leftover, 'calculated', 'од.', 'неповна порція, рахується як продаж сирим'),
+          fact('Продати сирим, після комісій', isk(c.raw), 'calculated', 'ISK'),
+          fact('Стиснути й продати, після комісій', compressedId ? isk(c.compressed) : null, 'calculated', 'ISK', compressedId ? 'стиснення без втрат' : 'стисненої форми немає'),
+          fact('Податок переробки', isk(c.tax), 'calculated', 'ISK'),
+          fact('Переробити й продати мінерали, після комісій і податку', isk(c.refined), 'calculated', 'ISK'),
+          fact('Вигідніше за цих припущень', c.best ? BEST[c.best] : null, 'calculated'),
+        ] },
+        { title: 'Вихід матеріалів', tables: [{ title: 'Матеріали після переробки', origin: 'calculated' as const, columns: ['Матеріал', 'type_id', 'Кількість', 'Ціна од., ISK', 'Після комісій, ISK'],
+          rows: c.refinedLines.map((l) => [typeName(l.typeId), l.typeId, l.qty, num(l.unit), isk(l.net)]) }] },
+      ],
+      sources: industrySources(ind, age.at, age.stale, ['Reprocessing']),
+      warnings: age.problem ? [`Частина цін збережена раніше: ${age.problem}`] : [],
+      missing: c.missing.map((id) => `Ціна ${typeName(id)}: варіант переробки не порахований.`),
+      methodology: [
+        'Вихід = база × (1 + 3% × Reprocessing) × (1 + 2% × Reprocessing Efficiency) × (1 + 2% × навичка руди) × (1 + імплант). Для структур база = (50 + риг) × (1 + безпека) × (1 + бонус споруди).',
+        'Модулі й кораблі: лише Scrapmetal Processing, без бонусів споруди. Кожен матеріал округлюється вниз.',
+        'Податок береться з оцінки мінералів за цінами CCP. Варіанти порівнюються після податку з продажу (і брокера, якщо через ордер).',
+      ],
+      limitations: ['Не враховано перевезення до місця переробки й продажу, ризик зсуву ціни при продажі великої кількості мінералів.'],
+      request: `Перевір цей розрахунок переробки NEXORA для ${typeName(item.typeId)}: вихід, податок і порівняння продажу сирим, стиснутим і переробленим. Скажи, чи висновок стійкий до зміни цін і що варто покращити (навички, споруда, імплант). ${INDUSTRY_REQUEST_TAIL}`,
+      payload: { typeId: item.typeId, qty: prefs.refineQty, refinery: r, implant: prefs.implant, yieldPercent: y, result, comparison: c },
+    };
+  };
   return (
     <>
+      <RegisterExport spec={{ file: 'refining', build: report }} />
       <Panel title={<Name id={item.typeId} />} side={<button type="button" className="btn small" onClick={() => setIndustry({ refineTypeId: 0 })}>Інший предмет</button>}>
         <div className="fields">
           <NumberInput label="Кількість" whole min={1} max={1e12} value={prefs.refineQty} onChange={(refineQty) => setIndustry({ refineQty })} />

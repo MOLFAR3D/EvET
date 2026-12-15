@@ -7,7 +7,8 @@ import { CATEGORIES } from '../../core/sde';
 import { cancelDiscovery, clock, continueDiscovery, discovery, discoveryRunning, filterStore, settingsStore, snapshotInfo, startDiscovery, useOpportunities } from '../../state/app';
 import { useStore } from '../../state/store';
 import { Empty, Isk, NumberInput, Panel, Progress, Segmented, Select } from '../components';
-import { ExportButton, marketSource } from '../ExportDialog';
+import { legacySpec, marketSource } from '../ExportDialog';
+import { usePageExport } from '../AiExport';
 import { ResultsTable, type Column } from '../ResultsTable';
 
 const LIQUIDITY: [Liquidity, string][] = [['none', 'Будь-яка'], ['low', 'Від низької'], ['medium', 'Від середньої'], ['high', 'Лише висока']];
@@ -52,6 +53,7 @@ export function Discover() {
   const f = useStore(filterStore);
   const d = useStore(discovery);
   const list = useOpportunities();
+  usePageExport(list.length ? legacySpec(marketSource(list.slice(0, 100)), { id: 'market-discover', title: 'Пошук ринкових можливостей' }, "Проаналізуй ці ринкові можливості NEXORA. Перевір розрахунки прибутку й комісій, оціни ліквідність входу й виходу, ризики маніпуляцій і тонкого ринку, і скажи, які позиції варто брати з урахуванням капіталу, а які ні.", list.length > 100 ? [`Показано перші 100 з ${list.length} позицій у поточному порядку сортування.`] : []) : null);
   const set = <K extends keyof DiscoverFilters>(k: K) => (v: DiscoverFilters[K]) => filterStore.set((x) => ({ ...x, [k]: v }));
   const running = discoveryRunning(d);
   const left = d.queue.length - d.taken;
@@ -95,7 +97,7 @@ export function Discover() {
         </div>
         <Status />
       </Panel>
-      <Panel title={`Можливості${list.length ? ` (${list.length})` : ''}`} side={<ExportButton label="Експорт для ШІ" className="btn small" disabled={!list.length} source={() => marketSource(list.slice(0, 100))} />}>
+      <Panel title={`Можливості${list.length ? ` (${list.length})` : ''}`}>
         {list.length > 0 && <p className="dim">Широкий спред сам по собі не робить угоду доброю: оцінка враховує обсяг, стабільність, конкуренцію та історію цін. Прибуток потенційний.</p>}
         {list.length ? <ResultsTable list={list} {...(extra ? { extra } : {})} /> : (
           <Empty>{running ? 'Шукаємо, перші результати з\'являться за кілька секунд.' : d.ids.length ? 'Жоден перевірений предмет не відповідає умовам. Послабте фільтри або проаналізуйте більше кандидатів.' : 'Запустіть пошук: програма сама перегляне весь ринок станції.'}</Empty>

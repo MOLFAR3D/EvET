@@ -6,6 +6,9 @@ import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached 
 import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
 import { Empty, Isk, NumberInput, Panel, Progress, Select, Stat } from '../../components';
+import { RegisterExport } from '../../AiExport';
+import { facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, marketAge, skillFacts } from '../../reports/industry';
+import { fact, isk, num, type Fact, type Section } from '../../../core/report';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields } from './common';
 
 function InventionPanel({ ind }: { ind: Industry }) {
@@ -24,6 +27,7 @@ function InventionPanel({ ind }: { ind: Industry }) {
   const ids = useMemo(() => (row && t2 ? [...new Set([...row.materials.map(([id]) => id), ...ind.decryptors.map((d) => d.id), t2.product])] : []), [row, t2, ind]);
   useEffect(() => void showCached(ids), [ids.join()]);
   if (!t2 || !row || !product) {
+    parts.invention = null;
     return (
       <Panel title="Винахід T2">
         <ProductSearch ids={t2Products} placeholder="T2 предмет: назва" onPick={(id) => setIndustry({ invention: { ...prefs.invention, blueprintId: ind.byProduct.get(id)!.id } })} />
@@ -37,6 +41,25 @@ function InventionPanel({ ind }: { ind: Industry }) {
   const priceOf = materialPrice(prefs);
   const r = analyzeInvention(ind, row, product, skills, decryptor, (id) => priceOf(id).unit, adjustedOf, facilityOf(prefs.facility, 'invention'));
   const running = b.running && b.owner === 'industry';
+  parts.invention = () => ({
+    ids,
+    parameters: [
+      fact('Предмет T2', typeName(t2.product), 'user'), fact('Креслення T1', typeName(row.from), 'static'),
+      fact('Декриптор', decryptor ? `${typeName(decryptor.id)}: шанс ×${decryptor.chance}, ME ${decryptor.me}, TE ${decryptor.te}, прогони ${decryptor.runs}` : 'без декриптора', 'user'),
+      ...skillFacts(ind, prefs, row.skills.map(([id]) => id)),
+    ],
+    section: [
+      { title: 'Винахід', facts: [
+        fact('Базовий шанс', num(product.chance * 100, 1), 'static', '%'), fact('Шанс однієї спроби', num(r.chance * 100, 2), 'calculated', '%'),
+        fact('Копія після успіху', `${r.runs} прогонів, ME ${r.me}, TE ${r.te}`, 'calculated'),
+        fact('Вартість роботи винаходу', isk(r.jobCost), 'calculated', 'ISK'), fact('Вартість однієї спроби', isk(r.attemptCost), 'calculated', 'ISK'),
+        fact('Очікувано за один успіх', isk(r.perSuccess), 'estimate', 'ISK', 'середнє на багатьох спробах'),
+        fact('Винахід на одиницю T2', isk(r.perUnit), 'estimate', 'ISK'), fact('Спроб для 90% хоча б одного успіху', r.attemptsFor90, 'calculated'),
+        fact('Тривалість спроби', Math.round(row.time), 'static', 'с'),
+      ], tables: [{ title: 'На одну спробу', origin: 'calculated' as const, columns: ['Предмет', 'type_id', 'Кількість', 'Ціна од., ISK', 'Разом, ISK'], rows: r.inputs.map((i) => [typeName(i.typeId), i.typeId, i.qty, num(i.unit), isk(i.total)]) }] },
+    ],
+    missing: r.missing.map((id) => `Ціна ${typeName(id)}: вартість спроби не порахована.`),
+  });
   return (
     <Panel title={<><Name id={t2.product} /> <span className="dim">з {typeName(row.from)}</span></>} side={<button type="button" className="btn small" onClick={() => setIndustry({ invention: { ...prefs.invention, blueprintId: 0 } })}>Інший предмет</button>}>
       <div className="fields">
@@ -69,6 +92,36 @@ function InventionPanel({ ind }: { ind: Industry }) {
   );
 }
 
+/** The two panels hand their current state here; the page builds one report from both. */
+const parts: { invention: (() => { section: Section[]; parameters: Fact[]; ids: number[]; missing: string[] }) | null; research: Section | null } = { invention: null, research: null };
+
+function pageReport(ind: Industry) {
+  const prefs = industryPrefs.get();
+  const inv = parts.invention?.() ?? null;
+  const age = marketAge(inv?.ids ?? []);
+  if (!inv && !parts.research) return null;
+  return {
+    module: { id: 'invention', title: 'Винахід T2 і дослідження креслень' },
+    parameters: [...(inv?.parameters ?? []), ...facilityFacts(ind, prefs.facility, facilityOf(prefs.facility, 'invention'), 'Споруда винаходу й досліджень')],
+    sections: [...(inv?.section ?? []), ...(parts.research ? [parts.research] : [])],
+    sources: industrySources(ind, age.at, age.stale, ['Invention', 'Research']),
+    warnings: age.problem ? [`Частина цін збережена раніше: ${age.problem}`] : [],
+    missing: inv?.missing ?? [],
+    assumptions: [
+      'Вартість роботи винаходу: 2% від оцінки предмета T2 разом з індексом і податками, як описує вікі EVE University. Звірте з вікном гри.',
+      'Шанс і «очікувано за успіх» є середніми на багатьох спробах, а не гарантією для кількох спроб.',
+    ],
+    methodology: [
+      'Шанс = база × (1 + (наука 1 + наука 2) / 30 + шифрування / 40) × множник декриптора, не більше 100%.',
+      'Очікувано за успіх = вартість спроби / шанс. Датакори й декриптор витрачаються за будь-якого результату.',
+      'Спроб для 90% хоча б одного успіху = ⌈ln(0,1) / ln(1 − шанс)⌉.',
+      'Дослідження рівня n = базовий час × таблиця рівнів (105, 250, 595 … 256 000 с) / 105 × (1 − 3% × Advanced Industry) × (1 − 5% × навичка) × (1 − бонус споруди).',
+    ],
+    limitations: ['Вартість робіт досліджень і копіювання не рахується: вона залежить від індексу системи.', 'Повна собівартість T2 = виробництво (сторінка «Виробництво») + рядок «Винахід на одиницю».'],
+    request: `Проаналізуй цей розрахунок винаходу й досліджень NEXORA. Перевір шанс, очікувану вартість копії T2 і вплив декриптора, порівняй варіанти декрипторів і скажи, чи окупається винахід з урахуванням ринку T2 продукту. Відділи ймовірнісні оцінки від гарантованих витрат. ${INDUSTRY_REQUEST_TAIL}`,
+  };
+}
+
 const LEVELS = Array.from({ length: 11 }, (_, i) => [i, String(i)] as const);
 
 function ResearchPanel({ ind }: { ind: Industry }) {
@@ -83,6 +136,18 @@ function ResearchPanel({ ind }: { ind: Industry }) {
   const lvl = (name: keyof Industry['skills']) => skillLevel(ind, prefs, ind.skills[name]);
   const adv = lvl('Advanced Industry');
   const structureTe = prefs.facility.structureTe;
+  parts.research = bp ? {
+    title: `Дослідження й копіювання: ${typeName(bp.id)}`,
+    facts: [
+      fact(`ME ${me[0]} → ${me[1]}, тривалість`, Math.round(researchSeconds(bp.meTime, me[0], me[1], { advancedIndustry: adv, specific: lvl('Metallurgy') }, structureTe)), 'calculated', 'с'),
+      fact(`TE ${te[0] * 2}% → ${te[1] * 2}%, тривалість`, Math.round(researchSeconds(bp.teTime, te[0], te[1], { advancedIndustry: adv, specific: lvl('Research') }, structureTe)), 'calculated', 'с'),
+      fact(`${copies} копій × ${runs} прогонів, тривалість`, Math.round(copySeconds(bp, copies, runs, { advancedIndustry: adv, specific: lvl('Science') }, structureTe)), 'calculated', 'с'),
+      fact('Advanced Industry', adv, prefs.skills[String(ind.skills['Advanced Industry'])] !== undefined ? 'user' : 'default'),
+      fact('Metallurgy', lvl('Metallurgy'), prefs.skills[String(ind.skills.Metallurgy)] !== undefined ? 'user' : 'default'),
+      fact('Research', lvl('Research'), prefs.skills[String(ind.skills.Research)] !== undefined ? 'user' : 'default'),
+      fact('Science', lvl('Science'), prefs.skills[String(ind.skills.Science)] !== undefined ? 'user' : 'default'),
+    ],
+  } : null;
   return (
     <Panel title="Дослідження ME і TE, копіювання">
       <ProductSearch ids={t1} placeholder="Креслення T1: назва предмета" onPick={(id) => setBp(ind.byProduct.get(id)!.id)} />
@@ -115,6 +180,7 @@ export function Invention() {
     <IndustryPage page="invention" title="Винахід і дослідження" lead="Очікувана вартість копії T2, вплив декрипторів, час досліджень ME і TE та копіювання.">
       {(ind) => (
         <>
+          <RegisterExport spec={{ file: 'invention', build: () => pageReport(ind) }} />
           <InventionPanel ind={ind} />
           <ResearchPanel ind={ind} />
           <DataNote sources={['sde', 'esi', 'invention', 'research']} />

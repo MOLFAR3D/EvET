@@ -21,8 +21,14 @@ export interface PilotValues {
  * implants of the active character are used and follow each automatic sync; otherwise the values typed here.
  */
 export function usePilot(names: readonly string[]): PilotValues {
-  const p = useStore(miningStore);
+  useStore(miningStore);
   useStore(characterStore);
+  return pilotValues(names);
+}
+
+/** The same values outside React, for exports: read from the stores at the moment of the call. */
+export function pilotValues(names: readonly string[]): PilotValues {
+  const p = miningStore.get();
   const found = p.fromCharacter ? activeSkillLevels(names, (id) => sde().name(id)) : null;
   const im = p.fromCharacter ? activeImplants() : null;
   const level = (n: string) => (found ? (found.levels[n] ?? 0) : (p.skills[n] ?? ALPHA_LIMITS[n] ?? 0));

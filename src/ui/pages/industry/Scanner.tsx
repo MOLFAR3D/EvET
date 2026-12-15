@@ -10,6 +10,9 @@ import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, mat
 import { activeStore, characterStore } from '../../../state/capsuleer';
 import { useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Select, RoiTerm } from '../../components';
+import { RegisterExport } from '../../AiExport';
+import { facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, marketFeeFacts } from '../../reports/industry';
+import { fact, isk, num } from '../../../core/report';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name } from './common';
 
 const CATEGORIES = [6, 7, 8, 18, 87, 32, 4, 17, 20, 22, 23, 39, 65, 66];
@@ -82,8 +85,48 @@ function ScannerBody({ ind }: { ind: Industry }) {
     }
     setProgress(null);
   };
+  const report = () => (!snap || !result ? null : {
+    module: { id: 'industry-scan', title: 'Сканер можливостей виробництва' },
+    location: marketFeeFacts(),
+    parameters: [
+      fact('Категорії', prefs.scanCategories.map((c) => CATEGORY_LABELS[c] ?? String(c)).join(', '), 'user'),
+      fact('ME креслень', prefs.me, 'user', '%', 'однакове для всіх креслень'), fact('TE креслень', prefs.te, 'user', '%'), fact('Прогонів', prefs.runs, 'user'),
+      fact('Поріг попиту', prefs.maxDemandDays, 'user', 'днів продажів регіону'), fact('Сортування', SCAN_SORT_LABELS[sort], 'user'),
+      fact('Показано сховані', showWeak, 'user'), fact('Продаж продукції', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
+      fact('Навички', character ? `персонажа ${character.who}` : 'не перевіряються', character ? 'character' : 'missing', undefined, character ? `отримано ${new Date(character.at).toISOString()}` : 'персонаж не підключений'),
+      fact('Креслення персонажа', owned ? `${owned.value.length} шт., звірено` : null, owned ? 'character' : 'missing', undefined, owned ? undefined : 'немає дозволу «Промисловість» або персонажа'),
+      ...facilityFacts(ind, prefs.facility, facilityOf(prefs.facility, 'manufacturing'), 'Виробнича споруда'),
+    ],
+    sections: [{
+      title: `Потенційно прибуткові: ${positive.length}, у звіті ${shown.length}`,
+      facts: [
+        fact('Пропущено: інша категорія', result.skipped.category, 'calculated'), fact('Пропущено: мало ордерів', result.skipped.noTrade, 'calculated', undefined, 'менше двох ордерів з кожного боку'),
+        fact('Пропущено: немає цін', result.skipped.noPrice, 'calculated'), fact('Сховано: малий попит, аномальна маржа, креслення не продається', hiddenCount, 'calculated'),
+      ],
+      tables: [{
+        title: 'Можливості в поточному порядку', origin: 'calculated' as const, note: 'Ціни з одного знімка ринку: матеріали за найкращим ордером продажу, продукт за обраним способом. Обсяг поза першою ціною не враховано.',
+        columns: ['Продукт', 'type_id креслення', 'Капітал, ISK', 'Потенційний прибуток, ISK', 'ROI, %', 'Прибуток за годину, ISK', 'Тривалість, с', 'Матеріалів', 'Попит, од./день (30 дн.)', 'Днів продажів регіону', 'Позначки'],
+        rows: shown.map((r) => {
+          const d = demand(r);
+          const flags = [owned ? (ownedIds.has(r.blueprintId) ? 'є креслення' : 'немає креслення') : '', weak(r) ? 'малий попит' : '', r.abnormal ? 'аномальна маржа' : '', r.origin === 'other' ? 'креслення не продається' : '', r.t2 ? 'T2, потрібен винахід' : '', r.missingSkills > 0 ? 'бракує навичок' : '', r.omegaOnly ? 'лише Omega' : ''].filter(Boolean).join('; ');
+          return [sde().name(r.product), r.blueprintId, isk(r.totalCost), isk(r.profit), num(r.roi, 1), isk(r.profitPerHour), Math.round(r.seconds), r.complexity, d.avg === null ? 'не перевірено' : num(d.avg, 1), d.days === null ? null : Number.isFinite(d.days) ? num(d.days, 2) : 'нескінченно', flags];
+        }),
+      }],
+    }],
+    sources: industrySources(ind, snap.fetchedAt, false, ['Manufacturing']),
+    warnings: [
+      ...(unchecked.length ? [`Для ${unchecked.length} позицій попит не перевірено: історії регіону ще немає.`] : []),
+      ...(!adjustedStore.get() ? ['Немає цін CCP: вартість роботи невідома.'] : []),
+    ],
+    assumptions: ['ME і TE однакові для всіх креслень: реальні креслення гравця можуть мати інші.', 'Матеріали купуються за найкращою ціною продажу; великі партії вийдуть дорожчими.'],
+    methodology: ['Розрахунок кожного креслення той самий, що на сторінці «Виробництво», одна робота з обраною кількістю прогонів.', 'Ефективність капіталу = прибуток / вкладене. Попит = середні продажі регіону за 30 днів.', `ROI понад 300% позначається як аномальний і за замовчуванням сховано.`],
+    limitations: ['Наявність креслень невідома без підключеного персонажа. Вартість креслень і винаходу T2 не врахована.'],
+    request: `Проаналізуй ці можливості виробництва NEXORA. Відсій позиції з привабливою маржею, але недостатнім попитом, оціни капітал, складність і ризики конкуренції, і порадь 3–5 найкращих для старту з поясненням. ${INDUSTRY_REQUEST_TAIL}`,
+    payload: { prefs: { categories: prefs.scanCategories, me: prefs.me, te: prefs.te, runs: prefs.runs, maxDemandDays: prefs.maxDemandDays, sort }, rows: shown, skipped: result.skipped, snapshotAt: snap.fetchedAt },
+  });
   return (
     <>
+      <RegisterExport spec={{ file: 'industry-scan', build: report }} />
       <Panel title="Що шукати">
         <div className="chips" role="group" aria-label="Категорії">
           {CATEGORIES.map((c) => (

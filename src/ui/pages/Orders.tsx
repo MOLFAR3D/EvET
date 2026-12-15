@@ -7,7 +7,8 @@ import { buildQueue, mergeQueue, multibuyText, multisellPricesText, plainNumber,
 import { basketStore, currentHub, queueStore, settingsStore, toast } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
 import { Badge, Confirm, CopyButton, cx, Empty, Isk, ItemIcon, NumberInput, Panel, Select, Segmented } from '../components';
-import { ExportButton, planSource } from '../ExportDialog';
+import { legacySpec, planSource } from '../ExportDialog';
+import { usePageExport } from '../AiExport';
 
 type Tab = 'queue' | 'guided' | 'clipboard' | 'plan';
 const view = createStore<{ tab: Tab; index: number }>({ tab: 'queue', index: 0 });
@@ -148,6 +149,7 @@ export function Orders() {
   // The reader gives both lists the same field order, saved data may differ in it.
   const changed = JSON.stringify(readQueue(merged)) !== JSON.stringify(readQueue(queue));
   const plan = planText(basket, s, currentHub(), Date.now());
+  usePageExport(basket.length ? legacySpec(planSource(basket, merged), { id: 'orders', title: 'Черга ордерів для виставлення' }, 'Перевір цю чергу ордерів NEXORA: ціни, кількості, комісії й порядок виставлення. Скажи, які ордери ризиковані або зайві. Ордери виставляє гравець вручну.') : null);
   const generate = () => {
     queueStore.set(merged);
     view.set({ tab: tab === 'plan' ? 'queue' : tab, index: 0 });
@@ -178,7 +180,7 @@ export function Orders() {
               {tab === 'plan' && (
                 <div>
                   <pre className="plan">{plan}</pre>
-                  <div className="row wrap"><CopyButton className="primary" text={plan}>Копіювати план</CopyButton><ExportButton label="Експорт торгового плану для ШІ" source={() => planSource(basket)} disabled={!basket.length} /></div>
+                  <div className="row wrap"><CopyButton className="primary" text={plan}>Копіювати план</CopyButton></div>
                   <p className="dim">CSV і JSON плану є у вікні експорту.</p>
                 </div>
               )}

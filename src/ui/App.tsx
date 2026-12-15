@@ -6,6 +6,7 @@ import { applyUpdate, install, pwa } from '../pwa/register';
 import { storageProblem, useStore } from '../state/store';
 import { cx, Isk, SubNav } from './components';
 import { GlobalSearch } from './GlobalSearch';
+import { PageExport } from './AiExport';
 import { NavIcon, type IconName } from './icons';
 import { moduleOf, MODULES, PAGES, renderPage } from './modules';
 
@@ -53,6 +54,7 @@ function TopBar() {
       <a className="brand mobile-only" href="#/overview"><Mark />{BRAND.name}</a>
       <div className="top-search desktop-only"><GlobalSearch /></div>
       <span className="grow" />
+      <PageExport />
       <InstallButton />
       <span className="top-fact desktop-only">{currentHub().short}</span>
       <span className={cx('api', api.state)} title={api.text}><i />{api.state === 'online' ? 'ESI' : api.state === 'offline' ? 'ESI недоступний' : 'ESI…'}</span>

@@ -10,6 +10,9 @@ import { clock, esi, market, marketStore, sde, settingsStore } from '../../../st
 import { industryPrefs, setIndustry } from '../../../state/industry';
 import { createStore, persistentStore, useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat, RoiTerm } from '../../components';
+import { RegisterExport } from '../../AiExport';
+import { INDUSTRY_REQUEST_TAIL, marketFeeFacts } from '../../reports/industry';
+import { fact, isk, num, type Fact, type Section } from '../../../core/report';
 import { DataNote, IndustryPage, Name } from './common';
 
 const cargoText = persistentStore<string>('nexora.cargo', '', (v) => (typeof v === 'string' ? v.slice(0, 100_000) : ''));
@@ -17,6 +20,8 @@ const MAX_COMPARE = 30;
 /** Order books per hub, for the comparison only. */
 const hubBooks = createStore<Map<string, { entry: BookEntry; stale?: string }>>(new Map());
 const key = (hub: Hub, id: number) => `${hub.stationId}:${id}`;
+/** Both panels hand their current state here; the page exports one report. */
+const parts: { cargo: { facts: Fact[]; section: Section; oldest: number | null; stale: boolean } | null; route: Section | null } = { cargo: null, route: null };
 
 function RoutePanel({ ind }: { ind: Industry }) {
   const prefs = useStore(industryPrefs);
@@ -45,6 +50,17 @@ function RoutePanel({ ind }: { ind: Industry }) {
     }
     setBusy(false);
   };
+  parts.route = route ? {
+    title: `Маршрут ${from.short} → ${to.short}`,
+    facts: [
+      fact('Тип маршруту', prefs.freight.safer ? 'через вищу безпеку' : 'найкоротший', 'user'),
+      fact('Стрибків', route.jumps, 'market', undefined, 'маршрут ESI'),
+      ...(['high', 'low', 'null'] as const).map((b) => fact(`Систем: ${BAND_LABELS[b]}`, route.bands[b], 'calculated')),
+      fact('Найнижча безпека', route.lowest ? `${route.lowest.name} ${shownSecurity(route.lowest.security).toFixed(1)}` : null, 'static'),
+      ...(kills ? [fact('Знищено на маршруті за годину, кораблі / капсули', `${kills.ships} / ${kills.pods}`, 'market', undefined, `ESI, ${new Date(kills.at).toISOString()}; лише натяк на активність`)] : []),
+    ],
+    text: [`Системи: ${route.systems.map((x) => `${x.name} ${shownSecurity(x.security).toFixed(1)}`).join(' → ')}`, ROUTE_WARNING],
+  } : null;
   return (
     <Panel title="Маршрут між хабами">
       <div className="fields">
@@ -121,6 +137,31 @@ function CargoPanel() {
     return top;
   };
   const oldest = [...books.values()].reduce((m, x) => Math.min(m, x.entry.fetchedAt), Infinity);
+  parts.cargo = items.length ? {
+    oldest: Number.isFinite(oldest) ? oldest : null,
+    stale: [...books.values()].some((x) => x.stale),
+    facts: [
+      fact('Трюм', f.capacity, 'user', 'м³'), fact('Перевезення', f.perM3, 'user', 'ISK за м³'), fact('Застава / страховка', f.collateralPercent, 'user', '% вартості'),
+      fact('Продаж у хабі призначення', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
+    ],
+    section: {
+      title: 'Вантаж',
+      facts: [
+        fact("Об'єм", num(summary.m3, 1), 'calculated', 'м³'), fact('Вартість за найкращим ордером продажу', isk(summary.value), 'calculated', 'ISK', summary.unpriced ? `без ціни: ${summary.unpriced} предметів` : undefined),
+        fact('ISK за м³', isk(summary.iskPerM3), 'calculated'), fact('Рейсів', summary.trips, 'calculated', undefined, summary.lastTripFill === null ? undefined : `останній заповнено на ${Math.round(summary.lastTripFill)}%`),
+      ],
+      tables: [
+        { title: 'Вантаж', origin: 'user', columns: ['Предмет', 'type_id', 'Кількість', 'м³ за од.', 'Ціна од., ISK'], rows: items.map((i) => [i.type.name, i.type.id, i.qty, i.type.volume, num(unitOf(i.type.id))]) },
+        ...(books.size ? [{ title: 'Найкраща різниця між хабами', origin: 'calculated' as const, note: 'Купівля за середньою ціною всієї кількості з ордерів продажу; продаж за обраним способом, з податком і брокером.',
+          columns: ['Предмет', 'Кількість', 'Купити в', 'Продати в', 'Середня купівля, ISK', 'Продаж од., ISK', 'Капітал, ISK', 'Перевезення, ISK', 'Потенційно, ISK', 'ROI, %', 'Позначки'],
+          rows: items.slice(0, MAX_COMPARE).map((i) => {
+            const x = best(i.type.id, i.qty, i.type.volume);
+            return x ? [i.type.name, i.qty, x.from.short, x.to.short, num(x.t.buyAvg), num(x.t.sellUnit), isk(x.t.cost), isk(x.t.freight), isk(x.t.profit), num(x.t.roi, 1), x.t.short ? 'не вистачає ордерів' : '']
+              : [i.type.name, i.qty, null, null, null, null, null, null, null, null, 'немає цін в обох хабах'];
+          }) }] : []),
+      ],
+    },
+  } : null;
   return (
     <Panel title="Вантаж і різниця цін між хабами">
       <textarea className="paste" rows={6} placeholder="Вставте список із вікна предметів або «назва кількість» у рядку" value={text} onChange={(e) => cargoText.set(e.target.value)} aria-label="Вантаж" />
@@ -178,11 +219,34 @@ function CargoPanel() {
   );
 }
 
+function logisticsReport(ind: Industry) {
+  const { cargo, route } = parts;
+  if (!cargo && !route) return null;
+  return {
+    module: { id: 'logistics', title: 'Логістика: вантаж, маршрут, різниця між хабами' },
+    location: marketFeeFacts(),
+    parameters: cargo?.facts ?? [],
+    sections: [...(cargo ? [cargo.section] : []), ...(route ? [route] : [])],
+    sources: [
+      { name: 'ESI: ордери хабів', url: 'https://esi.evetech.net', at: cargo?.oldest ?? null, freshness: cargo?.oldest ? (cargo.stale ? 'stale' as const : 'fresh' as const) : 'unknown' as const },
+      { name: 'ESI: маршрут і знищення за годину', url: 'https://esi.evetech.net' },
+      { name: `CCP Static Data Export: безпека систем (зібрано ${ind.builtAt || 'невідомо'})`, url: 'https://developers.eveonline.com/docs/services/static-data/' },
+    ],
+    warnings: [ROUTE_WARNING, ...(cargo && cargo.section.tables!.length < 2 ? ['Хаби ще не порівняно: різниці цін у звіті немає.'] : [])],
+    assumptions: ['Вартість перевезення й застава введені гравцем.', 'Ліквідність малих хабів значно нижча: ордер продажу може стояти днями.'],
+    methodology: ['Рейсів = ⌈об\'єм / трюм⌉. Перевезення = об\'єм × ISK за м³ + вартість × застава.', 'Потенційно = виручка в хабі призначення після комісій − купівля − перевезення.'],
+    limitations: ['Жоден маршрут не безпечний повністю. NEXORA не прокладає курс у грі й не керує кораблем.', 'Ціни хабів з одного знімка ордерів; обсяг поза найкращими цінами не враховано.'],
+    request: `Проаналізуй цей логістичний план NEXORA: вантаж, маршрут і різницю цін між хабами. Оціни ризик маршруту, капітал у дорозі, ліквідність у хабі призначення й чи покриває різниця перевезення. ${INDUSTRY_REQUEST_TAIL}`,
+    payload: { cargo: cargo?.section, route },
+  };
+}
+
 export function Logistics() {
   return (
     <IndustryPage page="logistics" title="Логістика" lead="Об'єм і вартість вантажу, кількість рейсів, маршрут між хабами й різниця цін з урахуванням перевезення.">
       {(ind) => (
         <>
+          <RegisterExport spec={{ file: 'logistics', build: () => logisticsReport(ind) }} />
           <CargoPanel />
           <RoutePanel ind={ind} />
           <DataNote sources={['sde', 'esi']}>Безпека систем з SDE, маршрут і втрати з ESI. Вартість перевезення задаєте ви.</DataNote>

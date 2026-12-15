@@ -8,6 +8,9 @@ import {
 import { compressedPerRawM3, valueResource, type ResourceValue } from '../../core/resource';
 import { batch, cancelBatch, clock, currentHub, loadPrices, marketStore, miningStore, settingsStore, showCached, type MarketInput, type MiningPrefs } from '../../state/app';
 import { PilotFields, usePilot } from '../SkillSource';
+import { usePageExport } from '../AiExport';
+import { fact, num } from '../../core/report';
+import { fitFacts, marketFacts, marketSources, MINING_LIMITS, MINING_METHOD, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { activeShip, characterStore } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { Badge, Empty, ItemLink, LiquidityBadge, NumberInput, Panel, Progress, Select, Stat } from '../components';
@@ -205,10 +208,43 @@ function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }
   );
 }
 
+function oreReport(fit: ReturnType<typeof useFit>, ice: boolean, rows: ResourceRow[]): Built {
+  const { p, ship, module, names, pilot, count, ore, icy, y } = fit;
+  const perHour = y && y.perHour > 0 ? y.perHour : null;
+  return {
+    module: { id: ice ? 'ice' : 'ore', title: ice ? 'видобуток льоду' : `видобуток руди: ${ORE_KIND_LABELS[p.oreKind]}` },
+    parameters: [...fitFacts(ship, module, count, ice ? p.iceUpgrades : p.upgrades, ice), ...pilotFacts(names, pilot, p.skills, ice ? 'ice' : 'ore', y?.extras ?? null), ...marketFacts()],
+    sections: [
+      {
+        title: 'Вихід корабля',
+        facts: y ? [
+          ...(ore ? [fact('За цикл одного модуля', num(ore.perCycle, 2), 'calculated', 'м³'), fact('Цикл', num(ore.cycle, 2), 'calculated', 'с')] : []),
+          ...(icy ? [fact('Цикл', num(icy.cycle, 2), 'calculated', 'с'), fact('Блоків за годину', num(icy.blocksPerHour, 2), 'calculated')] : []),
+          fact('За годину', num(y.perHour, 0), 'calculated', 'м³', ore ? 'з середнім внеском критичних циклів' : undefined),
+          fact('Трюм', num(y.hold, 0), 'calculated', 'м³', 'з навичками корабля'),
+          fact('Трюм заповниться', y.fillMinutes === null ? null : num(y.fillMinutes, 1), 'calculated', 'хв'),
+        ] : [fact('Вихід', null, 'missing', undefined, `${ship.name} не має місць для цих модулів`)],
+      },
+      { title: 'Руди за потенційним ISK на годину', tables: [resourceTable(rows, perHour, ORE_KIND_LABELS[p.oreKind])] },
+    ],
+    sources: marketSources(rows),
+    warnings: [
+      ...(y?.missing.length ? [`Бракує навичок: ${y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}. Без них корабель або модуль не працюватиме.`] : []),
+      ...(rows.some((x) => x.problem) ? ['Частина цін застаріла або взята з кешу через помилку ESI: дивіться стовпець «Дані ринку».'] : []),
+    ],
+    missing: [...missingFromRows(rows), ...(pilot.skillsFrom ? [] : ['Навички не з гри: введені вручну або межі Alpha.'])],
+    methodology: MINING_METHOD,
+    limitations: MINING_LIMITS,
+    request: `Проаналізуйте цей звіт NEXORA про ${ice ? 'видобуток льоду' : 'видобуток руди'}. Перевірте розрахунок виходу за годину, чи правильно враховано навички, імпланти, ріги й покращення, і чи немає кращого корабля чи модуля для цього пілота. Порівняйте руди за ISK на годину з урахуванням ліквідності й свіжості цін, назвіть ризики й що варто змінити.`,
+    payload: { fit: { ship: ship.id, module: module?.id ?? null, count, upgrades: ice ? p.iceUpgrades : p.upgrades, implants: pilot.implants, rigs: p.rigs }, yield: y, m3PerHour: perHour },
+  };
+}
+
 export function Ore() {
   const p = useStore(miningStore);
   const ice = p.oreKind === 'ice';
   const fit = useFit(ice);
+  usePageExport({ file: ice ? 'ice' : 'ore', build: () => oreReport(fit, ice, resourceRows(ORES.filter((r) => r.kind === p.oreKind), marketStore.get(), clock.get())) });
   return (
     <>
       <div className="page-head">

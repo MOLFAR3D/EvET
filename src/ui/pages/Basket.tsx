@@ -6,7 +6,8 @@ import { experimentFromBasket } from '../../core/journal';
 import { basketStore, batch, cancelBatch, clock, go, journalStore, runBatch, settingsStore, toast, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
 import { Confirm, Dialog, Empty, FlagList, FreshBadge, Isk, ItemLink, NumberInput, Panel, Progress, Stat, RoiTerm } from '../components';
-import { ExportButton, planSource } from '../ExportDialog';
+import { legacySpec, planSource } from '../ExportDialog';
+import { usePageExport } from '../AiExport';
 import { FeeFields, MainFields, ModeFields } from '../TradeFields';
 
 function OptimizerDialog({ proposal, items, onClose }: { proposal: Allocation; items: BasketItem[]; onClose: () => void }) {
@@ -67,6 +68,7 @@ export function Basket() {
   const now = useStore(clock);
   const ids = useMemo(() => items.map((i) => i.typeId), [items]);
   const analyses = useAnalyses(ids);
+  usePageExport(items.length ? legacySpec(planSource(items), { id: 'basket', title: 'Торговий кошик і оптимізатор бюджету' }, "Проаналізуй цей торговий план NEXORA. Перевір розподіл капіталу, комісії, перевиставлення й потенційний прибуток кожної позиції, знайди надмірну концентрацію, неліквідні позиції й кращий розподіл бюджету.") : null);
   const [open, setOpen] = useState<number | null>(null);
   const [proposal, setProposal] = useState<Allocation | null>(null);
   const [clear, setClear] = useState(false);
@@ -84,7 +86,7 @@ export function Basket() {
   return (
     <>
       <h1>Торговий кошик</h1>
-      <Panel title="Підсумок плану" side={<ExportButton label="Експорт торгового плану для ШІ" className="btn small" source={() => planSource(items)} />}>
+      <Panel title="Підсумок плану">
         <dl className="stats">
           <Stat label="Потрібний капітал" note={`${fmtPct(s.budget ? (t.requiredCapital / s.budget) * 100 : 0, 0)} бюджету`}><Isk v={t.requiredCapital} /></Stat>
           <Stat label="Залишок бюджету" tone={t.remaining < 0 ? 'neg' : undefined}><Isk v={t.remaining} /></Stat>

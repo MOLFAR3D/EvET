@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildAssetTree, totalOf, typeTotals, type AssetNode } from '../../core/assets';
 import type { Account, CharacterData, CloneState } from '../../core/capsuleer';
 import { sumIsk } from '../../core/finance';
@@ -295,14 +295,50 @@ export function Wallet() {
 
 // ---------- live orders
 
+const MARKET_REFRESH_MS = 5 * 60_000;
+
 export function Portfolio() {
   const { acc, data } = useActive();
+  const autoSync = useStore(autoSyncStore);
   const now = useStore(clock);
   const s = useStore(settingsStore);
   const method = useStore(costMethodStore);
   const [market, setMarket] = useState<{ orders: Map<string, EsiOrder[]>; at: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const orders = useMemo(() => data?.orders?.value ?? [], [data?.orders]);
+  const marketKeys = [...new Set(orders.map((o) => `${o.regionId}:${o.typeId}`))].slice(0, 60);
+  const keyText = marketKeys.join();
+  const compare = async (quiet = false) => {
+    if (!marketKeys.length) return;
+    setLoading(true);
+    const out = new Map<string, EsiOrder[]>();
+    let failed = 0;
+    await Promise.all(marketKeys.map(async (k) => {
+      const [r, t] = k.split(':').map(Number);
+      try {
+        out.set(k, (await regionOrders(esi, r!, t!)).orders);
+      } catch {
+        failed++;
+      }
+    }));
+    // A failed refresh keeps the previous comparison for the types it could not load.
+    setMarket((prev) => ({ orders: new Map([...(prev?.orders ?? []), ...out]), at: Date.now() }));
+    setLoading(false);
+    if (!quiet || failed) toast(failed ? `Ринок завантажено, помилок: ${failed}` : 'Ринок завантажено', failed ? 'error' : 'ok');
+  };
+  const compareRef = useRef(compare);
+  compareRef.current = compare;
+  // Public orders are cached by ESI for 5 minutes: compare when the page opens, when the orders change and
+  // every 5 minutes while the page is seen and online.
+  useEffect(() => {
+    if (!keyText || !autoSync) return;
+    const run = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void compareRef.current(true);
+    };
+    run();
+    const t = setInterval(run, MARKET_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [keyText, autoSync]);
   const costs = useMemo(() => {
     const m = new Map<number, number>();
     if (data?.transactions && data.journal) for (const t of reconcile(data.transactions.value, data.journal.value, method).types) if (t.openQty > 0) m.set(t.typeId, t.openCost / t.openQty);
@@ -317,23 +353,6 @@ export function Portfolio() {
     return viewOrder(o, now, c, s.fees, costs.get(o.typeId) ?? null);
   });
   const sum = summarizePortfolio(views);
-  const compare = async () => {
-    setLoading(true);
-    const keys = [...new Set(orders.map((o) => `${o.regionId}:${o.typeId}`))].slice(0, 60);
-    const out = new Map<string, EsiOrder[]>();
-    let failed = 0;
-    await Promise.all(keys.map(async (k) => {
-      const [r, t] = k.split(':').map(Number);
-      try {
-        out.set(k, (await regionOrders(esi, r!, t!)).orders);
-      } catch {
-        failed++;
-      }
-    }));
-    setMarket({ orders: out, at: Date.now() });
-    setLoading(false);
-    toast(failed ? `Ринок завантажено, помилок: ${failed}` : 'Ринок завантажено', failed ? 'error' : 'ok');
-  };
   const history = data.orderHistory?.value ?? [];
   return (
     <>
@@ -348,7 +367,8 @@ export function Portfolio() {
           <Stat label="Потребують уваги" tone={sum.attention ? 'neg' : undefined}>{sum.attention}</Stat>
         </dl>
         <div className="row">
-          <button type="button" className="btn" disabled={loading || !orders.length} onClick={() => void compare()}>{loading ? 'Завантажуємо ринок' : 'Порівняти з ринком'}</button>
+          <button type="button" className="btn" disabled={loading || !orders.length} onClick={() => void compare()}>{loading ? 'Завантажуємо ринок' : 'Порівняти зараз'}</button>
+          <span className="dim">{autoSync ? 'Ринок порівнюється сам щоп\'ять хвилин, поки сторінка відкрита. Ваші ордери ESI оновлює раз на 20 хвилин.' : 'Автооновлення вимкнено на сторінці «Пілот».'}</span>
           {market && <Source at={market.at} what="Ринок ESI" />}
         </div>
         <p className="dim">Це лише підказки. NEXORA ніколи не змінює й не скасовує ордери: рішення і дії в грі за вами. «Може бути попереду» означає ордер на купівлю в іншій станції з дальністю, що може охоплювати вашу: точна перевірка потребує карти стрибків.</p>

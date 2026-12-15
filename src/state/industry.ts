@@ -148,6 +148,9 @@ export interface IndustryPrefs {
   invention: { blueprintId: number; decryptorId: number };
   freight: { perM3: number; collateralPercent: number; capacity: number; from: number; to: number; safer: boolean };
   reactionId: number;
+  /** What the player paid for the blueprint (original or copy) and over how many runs it is spread. 0: not counted. */
+  bpCost: number;
+  bpCostRuns: number;
 }
 
 const JITA = 30000142;
@@ -163,7 +166,7 @@ export const DEFAULT_INDUSTRY: IndustryPrefs = {
   pi: { importRate: 10, exportRate: 10, factories: 1, outputId: 0, importInputs: true },
   invention: { blueprintId: 0, decryptorId: 0 },
   freight: { perM3: 0, collateralPercent: 0, capacity: 60_000, from: 60003760, to: 60008494, safer: true },
-  reactionId: 0,
+  reactionId: 0, bpCost: 0, bpCostRuns: 1,
 };
 
 const num = (v: unknown, min: number, max: number, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : d);
@@ -198,6 +201,7 @@ export function readIndustryPrefs(v: unknown): IndustryPrefs {
     own: costs(r.own), skills: levels(r.skills),
     scanCategories: Array.isArray(r.scanCategories) ? r.scanCategories.filter((x): x is number => Number.isInteger(x) && x > 0).slice(0, 30) : d.scanCategories,
     maxDemandDays: num(r.maxDemandDays, 0.1, 365, d.maxDemandDays),
+    bpCost: num(r.bpCost, 0, 1e15, 0), bpCostRuns: int(r.bpCostRuns, 1, 1e9, 1),
     refinery: {
       kind: ['npc', 'citadel', 'athanor', 'tatara'].includes(ref.kind as string) ? (ref.kind as Refinery['kind']) : 'npc',
       stationBase: num(ref.stationBase, 0, 60, 50), rig: ref.rig === 1 || ref.rig === 2 ? ref.rig : 0,

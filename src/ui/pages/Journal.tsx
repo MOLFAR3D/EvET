@@ -7,7 +7,8 @@ import {
 import { basketStore, go, journalStore, settingsStore, toast } from '../../state/app';
 import { useStore } from '../../state/store';
 import { Badge, Confirm, Dialog, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat } from '../components';
-import { ExportButton, journalSource } from '../ExportDialog';
+import { journalSource, legacySpec } from '../ExportDialog';
+import { usePageExport } from '../AiExport';
 
 const TONE: Record<TradeStatus, 'dim' | 'info' | 'ok' | 'bad'> = { planned: 'dim', active: 'info', completed: 'ok', cancelled: 'bad' };
 const KIND: [FillKind, string][] = [['buy', 'Купівля'], ['sell', 'Продаж'], ['cost', 'Витрати']];
@@ -175,7 +176,7 @@ function ExperimentView({ e }: { e: Experiment }) {
   return (
     <>
       <p><a href="#/journal">← Усі експерименти</a></p>
-      <Panel title={e.name} side={<ExportButton label="Експорт торгового журналу для ШІ" className="btn small" source={() => journalSource([e])} />}>
+      <Panel title={e.name}>
         <Summary list={[e]} />
         <div className="fields">
           <div className="field"><label htmlFor="exp-name">Назва</label><span className="input"><input id="exp-name" maxLength={200} value={e.name} onChange={(ev) => editExperiment(e.id, (x) => ({ ...x, name: ev.target.value }))} /></span></div>
@@ -199,6 +200,8 @@ export function Journal({ arg }: { arg: string }) {
   const basket = useStore(basketStore);
   const s = useStore(settingsStore);
   const e = list.find((x) => x.id === arg);
+  const shown = e ? [e] : list;
+  usePageExport(shown.length ? legacySpec(journalSource(shown), { id: e ? 'journal-experiment' : 'journal', title: e ? `Торговий журнал: ${e.name}` : 'Торговий журнал' }, "Проаналізуй цей торговий журнал NEXORA. Порівняй план із фактичними угодами, знайди, де втрачено прибуток (комісії, перевиставлення, неліквідність), і запропонуй, що змінити в наступних експериментах. Відділи записане гравцем від розрахованого.") : null);
   if (e) return <><h1>Торговий журнал</h1><ExperimentView key={e.id} e={e} /></>;
   const create = () => {
     const x = experimentFromBasket(basket, s, '', Date.now());
@@ -208,7 +211,7 @@ export function Journal({ arg }: { arg: string }) {
   return (
     <>
       <h1>Торговий журнал</h1>
-      {list.length > 0 && <Panel title="Загальний результат" side={<ExportButton label="Експорт торгового журналу для ШІ" className="btn small" source={() => journalSource(list)} />}><Summary list={list} /></Panel>}
+      {list.length > 0 && <Panel title="Загальний результат"><Summary list={list} /></Panel>}
       <Panel title="Експерименти" side={<button type="button" className="btn small" disabled={!basket.length} onClick={create}>Зберегти кошик як експеримент</button>}>
         {list.length === 0 ? <Empty><p>Журнал порожній.</p><p>Збережіть <a href="#/basket">кошик</a> як експеримент і записуйте, що справді купили та продали.</p></Empty> : (
           <ul className="experiments">

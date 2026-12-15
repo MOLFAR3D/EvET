@@ -1,7 +1,7 @@
 // Industry data from public/industry.json and the manufacturing arithmetic that uses it.
 // Formulas: EVE University wiki (Manufacturing, Research), checked 2026-12-15. Everything here is pure:
 // prices, adjusted prices and cost indices come in as arguments.
-import { breakEvenUnitPrice, diffIsk, lineValue, perUnit, ratioIsk, saleProceeds, scaleIsk, sumIsk, type Fees, type Mode } from './finance';
+import { breakEvenUnitPrice, diffIsk, lineValue, perUnit, prorate, ratioIsk, saleProceeds, scaleIsk, sumIsk, type Fees, type Mode } from './finance';
 
 export type Pair = [typeId: number, qty: number];
 
@@ -367,6 +367,15 @@ function costJob(item: Producible, o: JobOptions, seconds: number, me: number): 
     profitPerHour: profit === null || !(hours > 0) ? null : perHour(profit, hours),
     breakEven: totalCost === null ? null : breakEvenUnitPrice(totalCost, units, o.fees, o.sellMode),
   };
+}
+
+/**
+ * Share of the blueprint's price that one job carries: the price spread evenly over the runs the player expects
+ * from it. A job never carries more than the whole price.
+ */
+export function blueprintShare(price: number, runs: number, over: number): number {
+  if (!(price > 0) || !(over >= 1)) return 0;
+  return prorate(price, Math.min(Math.max(0, Math.round(runs)), Math.round(over)), Math.round(over));
 }
 
 export function manufacture(bp: Blueprint, o: JobOptions, s: Industry['skills']): JobResult {

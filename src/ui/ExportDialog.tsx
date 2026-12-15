@@ -1,12 +1,12 @@
-import { useState } from 'react';
 import type { Analysis } from '../core/analyze';
 import type { BasketItem } from '../core/basket';
 import { FILE_PREFIX } from '../core/brand';
-import { analysisCsv, analysisMd, analysisRecord, basketCsv, basketMd, basketRecord, contextRecord, journalCsv, journalMd, journalRecord, type ExportContext } from '../core/exports';
+import { ASSUMPTIONS, LIMITATIONS, analysisCsv, analysisMd, analysisRecord, basketCsv, basketMd, basketRecord, contextRecord, journalCsv, journalMd, journalRecord, type ExportContext } from '../core/exports';
 import type { Experiment } from '../core/journal';
 import type { PlannedOrder } from '../core/orderGen';
 import { basketStore, currentHub, getAnalysis, journalStore, queueStore, sde, settingsStore } from '../state/app';
-import { CopyButton, Dialog, download, fileStamp } from './components';
+import { fact } from '../core/report';
+import type { ExportSpec } from './AiExport';
 
 export interface ExportSource {
   file: string;
@@ -53,24 +53,29 @@ export function journalSource(list: Experiment[]): ExportSource {
   return { file: `${FILE_PREFIX}-journal`, json: () => ({ ...contextRecord(context()), journal: journalRecord(list) }), csv: () => journalCsv(list), md: () => journalMd(list, context()) };
 }
 
-export function ExportButton({ label, source, disabled, className = 'btn' }: { label: string; source: () => ExportSource; disabled?: boolean; className?: string }) {
-  const [open, setOpen] = useState(false);
-  const s = open ? source() : null;
-  const save = (ext: string, text: string, type: string) => download(`${s!.file}-${fileStamp()}.${ext}`, text, type);
-  return (
-    <>
-      <button type="button" className={className} disabled={disabled} onClick={() => setOpen(true)}>{label}</button>
-      {s && (
-        <Dialog title={label} onClose={() => setOpen(false)}>
-          <p>Файл або звіт можна передати ChatGPT чи Claude. Він містить ціни, історію, оцінки, ризики, припущення й обмеження даних. Дані нікуди не надсилаються, поки ви самі їх не передасте.</p>
-          <div className="export-list">
-            <CopyButton text={() => s.md()} className="primary">Скопіювати звіт</CopyButton><span>Markdown, щоб вставити в розмову</span>
-            <button type="button" className="btn" onClick={() => save('md', s.md(), 'text/markdown')}>Звіт Markdown</button><span>той самий звіт файлом</span>
-            <button type="button" className="btn" onClick={() => save('json', JSON.stringify(s.json(), null, 2), 'application/json')}>Дані JSON</button><span>найповніша версія для перевірки розрахунків</span>
-            <button type="button" className="btn" onClick={() => save('csv', s.csv(), 'text/csv')}>Таблиця CSV</button><span>для електронних таблиць: кома між колонками, крапка в дробах</span>
-          </div>
-        </Dialog>
-      )}
-    </>
-  );
+/**
+ * Market, plan and journal reports keep their established format (it is also what Neural Link reads), wrapped into
+ * the shared report so every page exports the same way.
+ */
+export function legacySpec(source: ExportSource, module: { id: string; title: string }, request: string, warnings: string[] = []): ExportSpec {
+  return {
+    file: module.id,
+    csv: () => source.csv(),
+    build: () => {
+      const hub = currentHub();
+      const s = settingsStore.get();
+      return {
+        module,
+        location: [fact('Ринок', `${hub.name} (${hub.region})`, 'user', undefined, 'історія та обсяг стосуються всього регіону')],
+        parameters: [
+          fact('Податок з продажу', s.fees.salesTax, 'user', '%'), fact('Брокер купівлі', s.fees.buyBroker, 'user', '%'), fact('Брокер продажу', s.fees.sellBroker, 'user', '%'),
+          fact('Капітал (бюджет)', s.budget, 'user', 'ISK', 'введено вручну, не звірено з гаманцем'),
+        ],
+        sections: [{ title: 'Звіт сторінки', text: source.md().split('\n').map((l) => (l.startsWith('#') ? `##${l}` : l)) }],
+        sources: [{ name: 'EVE Swagger Interface (ESI): ринкові ордери (кеш 5 хв) та історія регіону (раз на добу)', url: 'https://esi.evetech.net' }],
+        assumptions: ASSUMPTIONS, limitations: LIMITATIONS, warnings, request,
+        payload: source.json(),
+      };
+    },
+  };
 }

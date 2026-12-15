@@ -2,6 +2,7 @@
 
 import { readAccounts, readCharacterData, type Account, type CharacterData, type CloneState } from '../core/capsuleer';
 import { dueSections, type SyncRule } from '../core/autosync';
+import type { CharacterContext } from '../core/report';
 import { readGoal, DEFAULT_GOAL, type OmegaGoal } from '../core/omega';
 import type { CostMethod } from '../core/reconcile';
 import { isClientId, needsRefresh, scopesFor } from '../core/sso';
@@ -254,4 +255,14 @@ export function activeShip(): { typeId: number; name: string; at: number } | nul
   const acc = accountsStore.get().find((a) => a.characterId === activeStore.get());
   const sh = acc ? characterStore.get()[acc.characterId]?.ship : undefined;
   return sh ? { ...sh.value, at: sh.fetchedAt } : null;
+}
+
+/** The active character for an export: identity and where its clone state came from. Never tokens. */
+export function reportCharacter(): CharacterContext | null {
+  const acc = accountsStore.get().find((a) => a.characterId === activeStore.get());
+  if (!acc) return null;
+  return {
+    name: acc.name, id: acc.characterId, cloneState: acc.cloneState, cloneSource: acc.cloneState === 'unknown' ? 'unknown' : 'player',
+    skillsAt: characterStore.get()[acc.characterId]?.skills?.fetchedAt ?? null,
+  };
 }
