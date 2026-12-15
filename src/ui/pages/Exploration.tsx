@@ -7,7 +7,7 @@ import { SITE_KIND_LABELS, SITES, UNARMED_LABELS, type Site, type SiteKind } fro
 import { SURVIVAL } from '../../core/intel/survival';
 import { CATEGORY_LABELS, categoryOf, destinationText, INDICATORS, originText, SIZES, sizeOf, WH_RULES, WORMHOLES, type Category, type Wormhole } from '../../core/intel/wormholes';
 import { fmtQty } from '../../core/format';
-import { refQuery } from '../../state/app';
+import { focusGasSite, refQuery } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
 import { Badge, Empty, NumberInput, Panel, Segmented, Select, SubNav } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
@@ -58,7 +58,7 @@ function Results({ q }: { q: string }) {
         {r.sites.map((s) => <SiteRow key={s.id} s={s} open={r.sites.length <= 3} />)}
         {r.other.map((o) => (
           <RefRow key={o.kind + o.title} name={o.title} marks={<><Badge>{o.kind}</Badge>{o.threat && <ThreatBadge v={o.threat} />}</>} open={total <= 3}>
-            <p>{o.text}</p><p><a href={`#/${o.path}`} onClick={() => refQuery.set('')}>Відкрити розділ</a></p>
+            <p>{o.text}</p><p><a href={`#/${o.path}`} onClick={() => { refQuery.set(''); if (o.focus) focusGasSite(o.focus); }}>Відкрити розділ</a></p>
           </RefRow>
         ))}
       </div>

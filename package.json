@@ -1,6 +1,6 @@
 {
   "name": "nexora",
-  "version": "0.3.0-beta.2",
+  "version": "0.3.0-beta.3",
   "private": true,
   "type": "module",
   "description": "New Eden Intelligence System: market, exploration, mining and operations companion for EVE Online",
@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "sde": "node scripts/build-sde.mjs",
     "intel": "node scripts/build-intel.mjs",
+    "gas": "node scripts/build-gas.mjs",
     "verify:esi": "vitest run --config vitest.live.config.ts"
   },
   "dependencies": {

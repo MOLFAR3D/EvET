@@ -1,3 +1,4 @@
+import { sumIsk, valueOfVolume } from './finance';
 import gen from './intel/sde.gen.json';
 
 // Everything here comes from CCP's static data export (scripts/build-intel.mjs). Where an ore can be
@@ -53,6 +54,12 @@ export interface MiningShip {
   oreSkills: [skill: string, percent: number][];
   holdSkills: [skill: string, percent: number][];
   required: [skill: string, level: number][];
+  /** Percent, role bonus to gas yield per cycle. */
+  gasYieldRole: number;
+  /** Percent, role reduction of the gas harvesting cycle. */
+  gasTimeRole: number;
+  /** Percent of cycle reduction per skill level. */
+  gasTimeSkills: [skill: string, percent: number][];
 }
 
 export interface MiningModule {
@@ -129,6 +136,113 @@ export function oreYield(x: YieldInput): YieldResult {
   for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
   const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
   return { perCycle, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()] };
+}
+
+// ---------- gas
+
+/** Scoops take turret hardpoints, harvesters are for mining barges only (EVE University wiki). */
+export const GAS_SCOOPS = gen.modules.scoop as unknown as MiningModule[];
+export const GAS_HARVESTERS = gen.modules.harvester as unknown as MiningModule[];
+export const GAS_MODULES = [...GAS_SCOOPS, ...GAS_HARVESTERS];
+export const GAS_SKILL = 'Gas Cloud Harvesting';
+
+const isBarge = (ship: MiningShip) => ship.required.some(([s]) => s === 'Mining Barge');
+/** Modules the ship can fit at all. */
+export const gasModulesFor = (ship: MiningShip): MiningModule[] => (isBarge(ship) ? GAS_HARVESTERS : ship.turrets > 0 ? GAS_SCOOPS : []);
+
+export interface GasYieldInput {
+  ship: MiningShip;
+  module: MiningModule;
+  count: number;
+  skills: Record<string, number>;
+}
+
+export interface GasYieldResult {
+  /** Modules counted: one per level of Gas Cloud Harvesting, no more than the ship has slots for. */
+  count: number;
+  limit: number;
+  /** m³ of one module in one cycle. */
+  perCycle: number;
+  /** Seconds. */
+  cycle: number;
+  /** m³ per hour that reach the hold. */
+  perHour: number;
+  /** m³ per hour that leave the cloud: the yield plus the average residue. */
+  drainPerHour: number;
+  /** Share of the cloud that reaches the hold, 1 without residue. */
+  share: number;
+  fillMinutes: number | null;
+  hold: number;
+  fits: boolean;
+  missing: [skill: string, level: number][];
+}
+
+/**
+ * Gas has no critical cycles and no yield upgrades. Residue is counted as a share of the cycle's own yield;
+ * it lowers what the site gives, not what one cycle brings. Not included: boosts, implants.
+ */
+export function gasYield(x: GasYieldInput): GasYieldResult {
+  const lv = (n: string) => level(x.skills, n);
+  const fits = gasModulesFor(x.ship).some((m) => m.id === x.module.id);
+  const limit = Math.min(lv(GAS_SKILL), isBarge(x.ship) ? x.ship.highSlots : x.ship.turrets);
+  const count = fits ? Math.max(0, Math.min(Math.trunc(x.count), limit)) : 0;
+  const perCycle = x.module.amount * (1 + x.ship.gasYieldRole / 100);
+  let cycle = x.module.cycle * (1 - x.ship.gasTimeRole / 100);
+  for (const [s, p] of x.ship.gasTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
+  const perHour = cycle > 0 ? (count * perCycle * 3600) / cycle : 0;
+  const residue = (x.module.residueChance / 100) * x.module.residueMultiplier;
+  let hold = x.ship.hold;
+  for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
+  const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
+  return {
+    count, limit, perCycle, cycle, perHour, drainPerHour: perHour * (1 + residue), share: 1 / (1 + residue),
+    fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, fits, missing: [...new Map(missing.map((m) => [m[0], m])).values()],
+  };
+}
+
+export interface SiteCloud {
+  typeId: number;
+  /** m³ of gas in the cloud. */
+  m3: number;
+  /** ISK per m³ of the raw gas, null without a price. */
+  iskPerM3: number | null;
+}
+
+export interface SitePlan {
+  /** Minutes to empty the site alone. Null when nothing is harvested. */
+  minutes: number | null;
+  /** m³ that reach the hold from the whole site. */
+  m3: number;
+  /** m³ within the time limit, the most valuable clouds first. */
+  m3InTime: number;
+  /** ISK of the priced part. Clouds without a price add nothing and are counted in `unpriced`. */
+  value: number;
+  valueInTime: number;
+  unpriced: number;
+}
+
+/** Harvests the clouds of one site, best price per m³ first, alone and without travel. */
+export function planSite(clouds: SiteCloud[], y: Pick<GasYieldResult, 'perHour' | 'drainPerHour' | 'share'>, minutesLimit: number | null): SitePlan {
+  const order = [...clouds].sort((a, b) => (b.iskPerM3 ?? -1) - (a.iskPerM3 ?? -1));
+  let time = 0;
+  let m3 = 0;
+  let m3InTime = 0;
+  const priced: number[] = [];
+  const pricedInTime: number[] = [];
+  for (const c of order) {
+    const got = c.m3 * y.share;
+    const minutes = y.drainPerHour > 0 ? (c.m3 / y.drainPerHour) * 60 : Infinity;
+    const left = minutesLimit === null ? Infinity : Math.max(0, minutesLimit - time);
+    const inTime = Number.isFinite(minutes) ? got * Math.min(1, left / minutes) : 0;
+    m3 += got;
+    m3InTime += inTime;
+    if (c.iskPerM3 !== null) {
+      priced.push(valueOfVolume(got, c.iskPerM3) ?? 0);
+      pricedInTime.push(valueOfVolume(inTime, c.iskPerM3) ?? 0);
+    }
+    time += minutes;
+  }
+  return { minutes: Number.isFinite(time) ? time : null, m3, m3InTime, value: sumIsk(priced), valueInTime: sumIsk(pricedInTime), unpriced: order.filter((c) => c.iskPerM3 === null).length };
 }
 
 /** Alpha limits as starting levels, so that a new player sees what they can reach without Omega. */

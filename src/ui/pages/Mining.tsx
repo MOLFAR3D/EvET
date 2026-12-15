@@ -2,8 +2,8 @@ import { useEffect, useMemo } from 'react';
 import { valueOfVolume } from '../../core/finance';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import {
-  ALPHA_LIMITS, GAS_KIND_LABELS, GAS_KINDS, GASES, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, priceIds, YIELD_SKILLS,
-  type GasKind, type OreKind, type Resource,
+  ALPHA_LIMITS, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, priceIds, YIELD_SKILLS,
+  type OreKind, type Resource,
 } from '../../core/mining';
 import { compressedPerRawM3, valueResource, type ResourceValue } from '../../core/resource';
 import { batch, cancelBatch, clock, currentHub, loadPrices, marketStore, miningStore, settingsStore, showCached, type MarketInput, type MiningPrefs } from '../../state/app';
@@ -53,8 +53,9 @@ function Age({ row, now }: { row: ResourceRow; now: number }) {
 
 interface Props<K extends string> {
   owner: 'ore' | 'gas';
-  title: string;
-  lead: string;
+  /** Without a title the page draws its own heading. */
+  title?: string;
+  lead?: string;
   list: readonly Resource<K>[];
   kinds: readonly K[];
   labels: Record<K, string>;
@@ -62,7 +63,7 @@ interface Props<K extends string> {
   setKind: (k: K) => void;
 }
 
-function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labels, kind, setKind }: Props<K>) {
+export function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labels, kind, setKind }: Props<K>) {
   const data = useStore(marketStore);
   const settings = useStore(settingsStore);
   const b = useStore(batch);
@@ -77,9 +78,11 @@ function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labe
   const stale = rows.filter((r) => r.problem || r.raw?.freshness === 'stale' || r.compressed?.freshness === 'stale').length;
   return (
     <>
-      <div className="page-head">
-        <div><h1>{title}</h1><p>{lead}</p></div>
-      </div>
+      {title && (
+        <div className="page-head">
+          <div><h1>{title}</h1><p>{lead}</p></div>
+        </div>
+      )}
       <Panel title="Вартість за м³" side={<span className="dim">ринок {currentHub().short}</span>}>
         <div className="toolbar">
           <Select label="Група" value={kind} options={kinds.map((k) => [k, labels[k]] as const)} onChange={setKind} />
@@ -185,12 +188,5 @@ export function Ore() {
       <ResourceTable<OreKind> owner="ore" title="Руда" lead="Скільки дає кубометр руди в сирому й стисненому вигляді за поточними ордерами, і скільки накопає ваш корабель." list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} />
       <Calculator rows={rows} />
     </>
-  );
-}
-
-export function Gas() {
-  const p = useStore(miningStore);
-  return (
-    <ResourceTable<GasKind> owner="gas" title="Газ" lead="Вартість кубометра газу в сирому й стисненому вигляді. Небезпеки газових сайтів описані в розвідці, на сторінці сигнатур." list={GASES} kinds={GAS_KINDS} labels={GAS_KIND_LABELS} kind={p.gasKind} setKind={(gasKind) => miningStore.set((x) => ({ ...x, gasKind }))} />
   );
 }

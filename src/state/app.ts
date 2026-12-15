@@ -5,7 +5,8 @@ import { STORAGE } from '../core/brand';
 import { itemFromAnalysis, type BasketItem } from '../core/basket';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
-import { GAS_KINDS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
+import { GAS_SITES } from '../core/intel/gas';
+import { GAS_KINDS, GAS_MODULES, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
 import type { Operation } from '../core/operations';
 import type { PlannedOrder } from '../core/orderGen';
 import type { ParseResult } from '../core/parseList';
@@ -45,8 +46,18 @@ export interface MiningPrefs {
   /** Missing skills start at the Alpha limit. */
   skills: Record<string, number>;
   oreId: number;
+  gasShipId: number;
+  gasModuleId: number;
+  /** Null: as many as the skill and the ship allow. */
+  gasCount: number | null;
+  gasSiteId: string;
+  /** Gas sites shown: one kind or all. */
+  gasFilter: GasKind | 'all';
 }
-const DEFAULT_MINING: MiningPrefs = { oreKind: 'classic', gasKind: 'mykoserocin', shipId: MINING_SHIPS[0]!.id, moduleId: ORE_MODULES[0]!.id, count: null, upgrades: [], skills: {}, oreId: 0 };
+const DEFAULT_MINING: MiningPrefs = {
+  oreKind: 'classic', gasKind: 'mykoserocin', shipId: MINING_SHIPS[0]!.id, moduleId: ORE_MODULES[0]!.id, count: null, upgrades: [], skills: {}, oreId: 0,
+  gasShipId: MINING_SHIPS[0]!.id, gasModuleId: GAS_MODULES[0]!.id, gasCount: null, gasSiteId: GAS_SITES[0]!.id, gasFilter: 'all',
+};
 const level = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 5;
 /** Choices of the ore and gas pages. Only known values survive a read. */
 export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
@@ -61,10 +72,22 @@ export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
     upgrades: readIds(r.upgrades).filter((id) => MINING_UPGRADES.some((u) => u.id === id)).slice(0, 3),
     skills,
     oreId: Number.isSafeInteger(r.oreId) ? (r.oreId as number) : 0,
+    gasShipId: MINING_SHIPS.some((x) => x.id === r.gasShipId) ? (r.gasShipId as number) : DEFAULT_MINING.gasShipId,
+    gasModuleId: GAS_MODULES.some((x) => x.id === r.gasModuleId) ? (r.gasModuleId as number) : DEFAULT_MINING.gasModuleId,
+    gasCount: Number.isInteger(r.gasCount) && (r.gasCount as number) >= 0 && (r.gasCount as number) <= 8 ? (r.gasCount as number) : null,
+    gasSiteId: GAS_SITES.some((x) => x.id === r.gasSiteId) ? (r.gasSiteId as string) : DEFAULT_MINING.gasSiteId,
+    gasFilter: r.gasFilter === 'all' || GAS_KINDS.includes(r.gasFilter as GasKind) ? (r.gasFilter as GasKind | 'all') : 'all',
   };
 });
 /** Query of the reference search, shared between the command center and the exploration page. */
 export const refQuery = createStore('');
+/** Search of the gas site list, also filled from the reference search. */
+export const gasQuery = createStore('');
+/** Opens the gas site list on one site, whatever filter was left there. */
+export function focusGasSite(name: string): void {
+  gasQuery.set(name);
+  miningStore.set((x) => ({ ...x, gasFilter: 'all' }));
+}
 export const scannerText = persistentStore<string>('scannerText', '', (v) => (typeof v === 'string' ? v : ''));
 
 interface SavedDiscovery {
