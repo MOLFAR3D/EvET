@@ -1,0 +1,115 @@
+import { useState } from 'react';
+import { fmtAge, fmtDateTime } from '../../core/format';
+import { clientConfig, NEURAL_PROMPTS, NEURAL_TOOLS } from '../../core/neural';
+import { assertNoSecrets, buildSnapshot, SHARE_LABELS, type ShareCategory } from '../../core/snapshot';
+import { clock, operationStore, settingsStore, toast } from '../../state/app';
+import { accountsStore, characterStore, costMethodStore, omegaStore } from '../../state/capsuleer';
+import { localStore, useStore } from '../../state/store';
+import { CopyButton, download, Panel, Stat } from '../components';
+
+interface NeuralPrefs { categories: ShareCategory[]; hidePlaces: boolean; lastExport: number | null; serverPath: string; snapshotPath: string }
+const ALL = Object.keys(SHARE_LABELS) as ShareCategory[];
+const prefsStore = localStore<NeuralPrefs>('nexora.neural', (v) => {
+  const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  const s = (x: unknown, d: string) => (typeof x === 'string' ? x.slice(0, 300) : d);
+  return {
+    categories: Array.isArray(r.categories) ? r.categories.filter((c): c is ShareCategory => ALL.includes(c as ShareCategory)) : ['profile', 'skills', 'wallet', 'orders', 'operations', 'omega'],
+    hidePlaces: r.hidePlaces !== false,
+    lastExport: typeof r.lastExport === 'number' ? r.lastExport : null,
+    serverPath: s(r.serverPath, 'C:\\Users\\Pilot\\nexora\\nexora-mcp.mjs'),
+    snapshotPath: s(r.snapshotPath, 'C:\\Users\\Pilot\\nexora\\nexora-snapshot.json'),
+  };
+});
+
+export function Neural() {
+  const p = useStore(prefsStore);
+  const now = useStore(clock);
+  const accounts = useStore(accountsStore);
+  const [token, setToken] = useState('');
+  const set = (x: Partial<NeuralPrefs>) => prefsStore.set((o) => ({ ...o, ...x }));
+  const toggle = (c: ShareCategory) => set({ categories: p.categories.includes(c) ? p.categories.filter((x) => x !== c) : [...p.categories, c] });
+  const exportSnapshot = () => {
+    const snap = buildSnapshot({
+      accounts: accountsStore.get(), characters: characterStore.get(), settings: settingsStore.get(), costMethod: costMethodStore.get(),
+      operations: operationStore.get(), omega: omegaStore.get(),
+    }, p.categories, p.hidePlaces, Date.now());
+    const text = JSON.stringify(snap);
+    try {
+      assertNoSecrets(text);
+    } catch (e) {
+      return toast(e instanceof Error ? e.message : String(e), 'error');
+    }
+    download('nexora-snapshot.json', text, 'application/json');
+    set({ lastExport: Date.now() });
+  };
+  const config = clientConfig(p.serverPath, p.snapshotPath);
+  const toolCount = NEURAL_TOOLS.reduce((n, g) => n + g.tools.length, 0);
+  return (
+    <>
+      <h1>Neural Link</h1>
+      <p className="dim">Neural Link дає Claude, ChatGPT та іншим ШІ-клієнтам із підтримкою MCP читати дані NEXORA напряму, без скріншотів і ручних файлів. Сервер працює на вашому комп'ютері й нічого не змінює в грі. Платний API моделей для цього не потрібен.</p>
+      <div className="split">
+        <Panel title="1. Що дозволено ШІ">
+          <ul className="checks">
+            {ALL.map((c) => <li key={c}><label><input type="checkbox" checked={p.categories.includes(c)} onChange={() => toggle(c)} /> {SHARE_LABELS[c]}</label></li>)}
+            <li><label><input type="checkbox" checked={p.hidePlaces} onChange={(e) => set({ hidePlaces: e.target.checked })} /> <b>Приховати місця</b>: станції, системи й структури не потраплять у знімок</label></li>
+          </ul>
+          <p className="dim">Токени входу EVE ніколи не потрапляють у знімок: NEXORA перевіряє файл перед збереженням. Ринкові дані й довідники сервер бере з ESI та SDE сам.</p>
+          <button type="button" className="btn primary" disabled={!p.categories.length} onClick={exportSnapshot}>Зберегти знімок для Neural Link</button>
+          <dl className="stats">
+            <Stat label="Останній знімок">{p.lastExport ? fmtAge(now - p.lastExport) : 'ще не зберігали'}</Stat>
+            <Stat label="Персонажів">{accounts.length}</Stat>
+          </dl>
+          {p.lastExport && <small className="dim">{fmtDateTime(p.lastExport)}. Дані в ШІ такі ж старі, як знімок: після синхронізації збережіть його знову, замінивши файл.</small>}
+        </Panel>
+        <Panel title="Можливості сервера">
+          <dl className="stats">
+            <Stat label="Інструментів" note="лише читання">{toolCount}</Stat>
+            <Stat label="Шаблонів аналізу">{NEURAL_PROMPTS.length}</Stat>
+            <Stat label="Ресурсів">11</Stat>
+          </dl>
+          {NEURAL_TOOLS.map((g) => <p key={g.group}><b>{g.group}</b>: <span className="dim">{g.tools.join(', ')}</span></p>)}
+          <p><b>Шаблони</b>: <span className="dim">{NEURAL_PROMPTS.join(', ')}</span></p>
+        </Panel>
+      </div>
+      <Panel title="2. Сервер на комп'ютері">
+        <ol>
+          <li>Встановіть Node.js 20 або новіший з nodejs.org.</li>
+          <li>Завантажте сервер: <a href="./mcp/nexora-mcp.mjs" download="nexora-mcp.mjs">nexora-mcp.mjs</a> (один файл, близько 3 МБ, джерельний код у теці <code>mcp/</code> репозиторію).</li>
+          <li>Покладіть сервер і знімок у теку на своєму комп'ютері та впишіть шляхи нижче. Вони лишаються в цьому браузері.</li>
+        </ol>
+        <div className="form-grid">
+          <div className="field"><label>Шлях до nexora-mcp.mjs<input value={p.serverPath} onChange={(e) => set({ serverPath: e.target.value.slice(0, 300) })} /></label></div>
+          <div className="field"><label>Шлях до nexora-snapshot.json<input value={p.snapshotPath} onChange={(e) => set({ snapshotPath: e.target.value.slice(0, 300) })} /></label></div>
+        </div>
+      </Panel>
+      <Panel title="3. Підключення клієнта">
+        <p className="dim">Інструкції нижче відповідають специфікації MCP 2025-11-25. Сервер перевірено справжнім клієнтом MCP через stdio і HTTP. Підключення до конкретних програм Claude чи ChatGPT з NEXORA не перевірено.</p>
+        <h3>Claude Desktop (Windows, macOS)</h3>
+        <p className="dim">Settings → Developer → Edit Config відкриває <code>claude_desktop_config.json</code>. Додайте блок і перезапустіть Claude Desktop.</p>
+        <pre className="code">{config}</pre>
+        <CopyButton text={config}>Скопіювати налаштування</CopyButton>
+        <h3>Claude Code</h3>
+        <pre className="code">{`claude mcp add nexora -- node "${p.serverPath}" --snapshot "${p.snapshotPath}"`}</pre>
+        <h3>Інші клієнти з локальним MCP (stdio)</h3>
+        <p className="dim">Команда та сама: <code>node nexora-mcp.mjs --snapshot &lt;файл&gt;</code>. Журнал звернень: додайте <code>--log &lt;файл&gt;</code>, там будуть лише назви інструментів і час, без запитів і відповідей.</p>
+        <h3>Клієнти через HTTP на цьому комп'ютері</h3>
+        <p className="dim">Для клієнтів, що підключаються до локальної адреси через Streamable HTTP. Сервер слухає лише 127.0.0.1 і вимагає токен.</p>
+        <div className="row">
+          <button type="button" className="btn" onClick={() => setToken(Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join(''))}>Створити токен</button>
+          {token && <CopyButton text={token}>Скопіювати токен</CopyButton>}
+        </div>
+        {token && <pre className="code">{`NEXORA_MCP_TOKEN=${token} node "${p.serverPath}" --http 8765 --snapshot "${p.snapshotPath}"\n# адреса: http://127.0.0.1:8765/mcp, заголовок Authorization: Bearer <токен>`}</pre>}
+        <h3>ChatGPT і вебверсії, телефони</h3>
+        <p className="notice warn">ChatGPT та вебверсії ШІ підключають лише віддалені MCP-сервери з публічною адресою HTTPS. Сервер на вашому комп'ютері їм недоступний, а телефони не запускають локальних серверів. Виставити приватні дані персонажа в інтернет можна лише з власним сервером і входом, а це платний хостинг, тому NEXORA цього не робить. Замість цього: Claude Desktop або інший локальний клієнт MCP. Підключення цих продуктів з NEXORA не перевірено.</p>
+      </Panel>
+      <Panel title="Відкликати доступ">
+        <ul>
+          <li>Видаліть файл знімка або збережіть новий, знявши всі позначки, крім потрібних: сервер перечитує файл при кожному запиті.</li>
+          <li>Приберіть блок <code>nexora</code> з налаштувань клієнта або зупиніть процес сервера.</li>
+          <li>Токен режиму HTTP діє, доки сервер запущений з ним. Новий запуск з іншим токеном скасовує старий.</li>
+        </ul>
+      </Panel>
+    </>
+  );
+}

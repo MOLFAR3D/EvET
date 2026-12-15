@@ -15,6 +15,7 @@ import { Settings } from './pages/Settings';
 import { Watchlist } from './pages/Watchlist';
 
 const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Trading' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
+const Neural = lazy(() => import('./pages/Neural').then((m) => ({ default: m.Neural })));
 const Operations = lazy(() => import('./pages/Operations').then((m) => ({ default: m.Operations })));
 
 export interface PageDef {
@@ -68,6 +69,7 @@ export const MODULES: ModuleDef[] = [
       { page: 'gas', label: 'Газ', render: Gas },
     ],
   },
+  { id: 'neural', label: 'Neural Link', pages: [{ page: 'neural', label: 'Neural Link', render: Neural }] },
   { id: 'operations', label: 'Журнал операцій', pages: [{ page: 'operations', label: 'Журнал операцій', render: Operations }] },
   { id: 'settings', label: 'Налаштування', pages: [{ page: 'settings', label: 'Налаштування', render: Settings }] },
 ];
