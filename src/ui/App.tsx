@@ -90,6 +90,7 @@ function AppNotices() {
           Немає мережі. Довідники, калькулятори й ваші записи працюють, а ринкові ціни показано зі збереженого кешу: дивіться позначку віку біля кожної ціни, оцінки можуть не збігатися з ринком.
         </p>
       )}
+      {p.updating && !p.updateReady && <p className="notice info update" role="status">Завантажуємо нову версію NEXORA…</p>}
       {p.updateReady && (
         <p className="notice info update" role="status">
           Завантажено нову версію NEXORA. Ваші дані залишаться на місці.{' '}

@@ -6,6 +6,8 @@ interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+export type UpdateCheck = 'latest' | 'found' | 'error' | 'unsupported';
+
 export interface PwaState {
   /** The browser can install the application now, see install(). */
   canInstall: boolean;
@@ -13,6 +15,10 @@ export interface PwaState {
   installed: boolean;
   /** A new version is downloaded and waits for the player's agreement. */
   updateReady: boolean;
+  /** A new version is being downloaded. */
+  updating: boolean;
+  /** Result of the last update check, for the settings page. */
+  lastCheck: { at: number; result: UpdateCheck } | null;
   online: boolean;
   /** The service worker works and the application starts without the network. */
   offlineReady: boolean;
@@ -24,6 +30,8 @@ export const pwa = createStore<PwaState>({
   canInstall: false,
   installed: standalone(),
   updateReady: false,
+  updating: false,
+  lastCheck: null,
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
   offlineReady: false,
 });
@@ -31,6 +39,34 @@ const patch = (p: Partial<PwaState>) => pwa.set((s) => ({ ...s, ...p }));
 
 let deferred: InstallPromptEvent | null = null;
 let waiting: ServiceWorker | null = null;
+let registration: ServiceWorkerRegistration | null = null;
+let lastAuto = 0;
+/** Open windows look for a new version this often, and when they come back on screen. */
+export const UPDATE_EVERY = 15 * 60_000;
+const UPDATE_ON_RETURN = 5 * 60_000;
+
+/** Asks the server for a newer worker. The banner appears once the new version is downloaded. */
+export async function checkForUpdate(): Promise<UpdateCheck> {
+  const done = (result: UpdateCheck) => {
+    patch({ lastCheck: { at: Date.now(), result } });
+    return result;
+  };
+  if (!registration) return done('unsupported');
+  if (pwa.get().updateReady) return done('found');
+  try {
+    await registration.update();
+  } catch {
+    return done('error');
+  }
+  return done(registration.installing || registration.waiting ? 'found' : 'latest');
+}
+
+function autoCheck(force = false): void {
+  if (!registration || pwa.get().updateReady || !navigator.onLine || document.visibilityState !== 'visible') return;
+  if (!force && Date.now() - lastAuto < UPDATE_ON_RETURN) return;
+  lastAuto = Date.now();
+  void registration.update().catch(() => undefined);
+}
 
 export async function install(): Promise<boolean> {
   if (!deferred) return false;
@@ -76,15 +112,19 @@ export function startPwa(): void {
     location.reload();
   });
   const watch = (w: ServiceWorker) => {
+    if (sw.controller) patch({ updating: true });
     w.addEventListener('statechange', () => {
       if (w.state === 'installed' && sw.controller) {
         waiting = w;
-        patch({ updateReady: true });
+        patch({ updateReady: true, updating: false });
       }
-      if (w.state === 'activated') patch({ offlineReady: true });
+      if (w.state === 'redundant') patch({ updating: false });
+      if (w.state === 'activated') patch({ offlineReady: true, updating: false });
     });
   };
   void sw.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).then((reg) => {
+    registration = reg;
+    lastAuto = Date.now();
     if (reg.active) patch({ offlineReady: true });
     if (reg.waiting && sw.controller) {
       waiting = reg.waiting;
@@ -92,7 +132,10 @@ export function startPwa(): void {
     }
     if (reg.installing) watch(reg.installing);
     reg.addEventListener('updatefound', () => reg.installing && watch(reg.installing));
-    // A tab left open for days still learns about new versions.
-    setInterval(() => document.visibilityState === 'visible' && void reg.update().catch(() => undefined), 60 * 60_000);
+    // A window left open still learns about new versions: on a timer and whenever it comes back on screen.
+    setInterval(() => autoCheck(true), UPDATE_EVERY);
+    document.addEventListener('visibilitychange', () => autoCheck());
+    addEventListener('focus', () => autoCheck());
+    addEventListener('online', () => autoCheck(true));
   }).catch(() => undefined);
 }

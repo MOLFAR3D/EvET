@@ -6,11 +6,18 @@ import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type Score
 import { PERIODS } from '../../core/stats';
 import { cacheCount } from '../../data/db';
 import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore } from '../../state/app';
-import { applyUpdate, install, pwa } from '../../pwa/register';
+import { applyUpdate, checkForUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
 import { BOOT_MODE_LABELS, type BootMode } from '../../core/boot';
 import { bootStore, bootSound, playBoot } from '../boot';
 import { Confirm, download, fileStamp, NumberInput, Panel, Select } from '../components';
+
+const CHECK_TEXT = {
+  latest: 'У вас найновіша версія.',
+  found: 'Знайдено нову версію, завантажуємо.',
+  error: 'Не вдалося перевірити: немає зв\'язку з сайтом.',
+  unsupported: 'Цей браузер не підтримує оновлення у фоні. Перезавантажте сторінку, щоб отримати нову версію.',
+} as const;
 
 function AppPanel() {
   const p = useStore(pwa);
@@ -21,7 +28,10 @@ function AppPanel() {
       <div className="toolbar">
         {p.canInstall && !p.installed && <button type="button" className="btn primary" onClick={() => void install()}>Встановити NEXORA</button>}
         {p.updateReady && <button type="button" className="btn primary" onClick={applyUpdate}>Оновити до нової версії</button>}
+        {!p.updateReady && <button type="button" className="btn" disabled={p.updating} onClick={() => void checkForUpdate()}>{p.updating ? 'Завантажуємо нову версію…' : 'Перевірити оновлення'}</button>}
       </div>
+      {p.lastCheck && !p.updating && !p.updateReady && <p className="dim" role="status">{CHECK_TEXT[p.lastCheck.result]}</p>}
+      <p className="dim">Відкрите вікно саме перевіряє оновлення кожні 15 хвилин і щоразу, коли ви до нього повертаєтеся.</p>
       {!p.canInstall && !p.installed && <p className="dim">Якщо кнопки встановлення немає, браузер не пропонує її зараз. У Chrome на Android: меню ⋮ → «Додати на головний екран» або «Установити застосунок». У Chrome і Edge на комп'ютері: значок встановлення в адресному рядку.</p>}
       <p className="dim">Встановлення й оновлення не стирають кошик, журнал, налаштування й кеш: вони лежать у сховищі цього сайту.</p>
     </Panel>
