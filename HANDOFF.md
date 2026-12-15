@@ -39,7 +39,7 @@ IMMORTALITY планується як 0.8.0-beta.1. Версію ще не зм�
 
 ## Що лишилося
 
-1. Тести: `tests/clone.test.ts`, `tests/fleet.test.ts` (фікстури персонажа лише в `tests/`).
+1. ~~Тести~~ зроблено: `tests/clone.test.ts` (16) і `tests/fleet.test.ts` (20) на справжньому `capsuleer.json`, персонаж вигаданий лише в тестах.
 2. Сторінка «Clone Transition Advisor»:
    - огляд, таблиця навичок, черга, планувальник SP;
    - дата кінця Omega, введена вручну (локальне сховище);
