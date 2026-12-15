@@ -1,7 +1,7 @@
 // Reading a character's own data from ESI. Every call is a GET (or the POST that ESI uses to look up
 // names); nothing here can change anything in the game.
 
-import { readAssets, readBlueprints, readColonies, readJobs, readJournal, readOrders, readQueue, readSkills, readTransactions, type CharacterData, type Synced } from '../core/capsuleer';
+import { readAssets, readAttributes, readBlueprints, readColonies, readJobs, readJournal, readOrders, readQueue, readSkills, readTransactions, type CharacterData, type Synced } from '../core/capsuleer';
 import { hasScope } from '../core/sso';
 import { EsiError, type EsiClient } from './esi';
 
@@ -94,6 +94,8 @@ export async function syncSection(c: SyncContext, section: Section): Promise<Pat
       if (!skills) throw new EsiError('data');
       const out: Patch = { skills: s(skills) };
       if (hasScope(c.scopes, 'esi-skills.read_skillqueue.v1')) out.queue = s(readQueue(await authed(c, `/characters/${id}/skillqueue`)));
+      const attributes = readAttributes(await authed(c, `/characters/${id}/attributes`));
+      if (attributes) out.attributes = s(attributes);
       if (hasScope(c.scopes, 'esi-clones.read_implants.v1')) out.implants = s((await authed<unknown[]>(c, `/characters/${id}/implants`)).filter((n): n is number => typeof n === 'number'));
       return out;
     }

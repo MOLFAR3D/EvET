@@ -16,7 +16,8 @@
     "verify:esi": "vitest run --config vitest.live.config.ts",
     "build:mcp": "vite build --config mcp/vite.config.ts",
     "mcp": "node dist/mcp/nexora-mcp.mjs",
-    "industry": "node scripts/build-industry.mjs"
+    "industry": "node scripts/build-industry.mjs",
+    "capsuleer": "node scripts/build-capsuleer.mjs"
   },
   "dependencies": {
     "@fontsource/fira-sans-condensed": "^5.3.1",

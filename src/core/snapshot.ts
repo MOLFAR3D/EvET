@@ -58,7 +58,7 @@ export interface SnapshotInput {
 
 const FIELDS: Record<Exclude<ShareCategory, 'operations' | 'omega'>, (keyof CharacterData)[]> = {
   profile: ['info', 'corporation', 'alliance', 'standings', 'clones'],
-  skills: ['skills', 'queue', 'implants'],
+  skills: ['skills', 'queue', 'implants', 'attributes'],
   location: ['location', 'ship', 'online'],
   wallet: ['balance', 'journal', 'transactions'],
   orders: ['orders', 'orderHistory'],

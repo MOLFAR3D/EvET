@@ -74,6 +74,8 @@ export interface Asset {
   isBpc: boolean;
 }
 
+export interface CharAttributes { charisma: number; intelligence: number; memory: number; perception: number; willpower: number }
+
 export interface SkillRow { skillId: number; level: number; active: number; sp: number }
 export interface QueueRow { skillId: number; level: number; position: number; start: number | null; finish: number | null }
 
@@ -88,6 +90,8 @@ export interface CharacterData {
   skills?: Synced<{ totalSp: number; unallocatedSp: number; skills: SkillRow[] }>;
   queue?: Synced<QueueRow[]>;
   implants?: Synced<number[]>;
+  /** Attribute scores as ESI reports them. Training speed follows from them. */
+  attributes?: Synced<CharAttributes>;
   location?: Synced<{ systemId: number; stationId: number | null; structureId: number | null }>;
   ship?: Synced<{ typeId: number; name: string }>;
   online?: Synced<boolean>;
@@ -232,6 +236,14 @@ export function readSkills(v: unknown): { totalSp: number; unallocatedSp: number
   };
 }
 
+export function readAttributes(v: unknown): CharAttributes | null {
+  if (!isRec(v)) return null;
+  const k = ['charisma', 'intelligence', 'memory', 'perception', 'willpower'] as const;
+  const vals = k.map((n) => int(v[n]));
+  if (vals.some((x) => x === null || x < 1 || x > 60)) return null;
+  return Object.fromEntries(k.map((n, i) => [n, vals[i]])) as unknown as CharAttributes;
+}
+
 export const readQueue = (v: unknown): QueueRow[] => list(v, (r) => {
   const skillId = pos(r.skill_id); const level = int(r.finished_level);
   if (!skillId || level === null) return null;
@@ -260,6 +272,7 @@ export function readCharacterData(v: unknown): CharacterData | null {
   out.queue = synced(v.queue, saved(readQueue));
   out.balance = synced(v.balance, fin);
   out.implants = synced(v.implants, (x) => (Array.isArray(x) ? x.filter((n): n is number => pos(n) !== null) : null));
+  out.attributes = synced(v.attributes, readAttributes);
   out.online = synced(v.online, (x) => (typeof x === 'boolean' ? x : null));
   out.info = synced(v.info, (x) => (isRec(x) && pos(x.corporationId) && str(x.name) ? { name: str(x.name, 100), corporationId: x.corporationId as number, allianceId: pos(x.allianceId), birthday: fin(x.birthday) ?? 0, securityStatus: fin(x.securityStatus) } : null));
   const named = (x: unknown) => (isRec(x) && str(x.name) ? { name: str(x.name, 100), ticker: str(x.ticker, 10) } : null);
