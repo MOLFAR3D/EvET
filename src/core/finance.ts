@@ -192,3 +192,37 @@ export function maxAffordableQty(t: Omit<TradeInput, 'qty'>, budget: number): nu
   }
   return lo;
 }
+
+/**
+ * What the seller keeps from one sale of `gross` ISK: the tax always, the broker fee only for a placed order,
+ * with its 100 ISK minimum. Null stays null, so a missing price never turns into zero.
+ */
+export function saleProceeds(gross: number | null, fees: Fees, mode: Mode): number | null {
+  if (gross === null || !Number.isFinite(gross)) return null;
+  const value = toCents(gross);
+  return toIsk(value - applyRate(value, percentToPpm(fees.salesTax)) - brokerFee(value, fees.sellBroker, mode));
+}
+
+/**
+ * The same for one unit inside a larger order. The broker minimum applies to the whole order and is
+ * left out here, so this is the rate for comparing items, not the result of selling a single unit.
+ */
+export function unitProceeds(price: number | null, fees: Fees, mode: Mode): number | null {
+  if (price === null || !Number.isFinite(price)) return null;
+  const value = toCents(price);
+  const broker = mode === 'passive' ? applyRate(value, percentToPpm(fees.sellBroker)) : 0n;
+  return toIsk(value - applyRate(value, percentToPpm(fees.salesTax)) - broker);
+}
+
+/** Sum of ISK amounts, exact to 0.01 ISK. Missing amounts count as nothing. */
+export function sumIsk(values: Iterable<number | null>): number {
+  let total = 0n;
+  for (const v of values) if (v !== null && Number.isFinite(v)) total += toCents(v);
+  return toIsk(total);
+}
+
+/** ISK for a volume at a rate per m³, to 0.01 ISK. An estimate at current prices, not a promise. */
+export function valueOfVolume(m3: number, iskPerM3: number | null): number | null {
+  if (iskPerM3 === null || !Number.isFinite(iskPerM3) || !Number.isFinite(m3)) return null;
+  return toIsk(toCents(m3 * iskPerM3));
+}

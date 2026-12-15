@@ -1,6 +1,6 @@
 import { DEPTH_PERCENT, liquidityOf, type Liquidity } from './analyze';
 import { depthWithin, executionPrice } from './orderIndex';
-import { netOrder } from './resource';
+import { saleProceeds, sumIsk } from './finance';
 import type { Settings } from './settings';
 import { periodStats } from './stats';
 import type { BookEntry, HistoryEntry } from './types';
@@ -68,20 +68,14 @@ export function valueLoot(x: LootInput, s: Settings): LootRow {
   if (stats && x.qty > stats.avgDailyVolume) warnings.push('Кількість перевищує середній денний обсяг регіону.');
   const grossNow = now ? now.average * soldNow : null;
   return {
-    ...base, grossNow, netNow: grossNow === null ? null : grossNow * (1 - s.fees.salesTax / 100), soldNow,
-    grossOrder: ask === null ? null : ask * x.qty, netOrder: ask === null ? null : listed(ask * x.qty, s),
+    ...base, grossNow, netNow: saleProceeds(grossNow, s.fees, 'immediate'), soldNow,
+    grossOrder: ask === null ? null : ask * x.qty, netOrder: saleProceeds(ask === null ? null : ask * x.qty, s.fees, 'passive'),
     relevantUnits, avgDailyVolume: stats?.avgDailyVolume ?? null, liquidity: liquidityOf(stats), warnings,
   };
 }
 
-/** Broker takes at least 100 ISK for an order, which matters for cheap loot. */
-const listed = (gross: number, s: Settings) => {
-  const fee = (gross * s.fees.sellBroker) / 100;
-  return s.fees.sellBroker > 0 && fee < 100 ? gross * (1 - s.fees.salesTax / 100) - 100 : netOrder(gross, s);
-};
-
 export function totalLoot(rows: LootRow[]): LootTotal {
-  const sum = (f: (r: LootRow) => number | null) => rows.reduce((n, r) => n + (f(r) ?? 0), 0);
+  const sum = (f: (r: LootRow) => number | null) => sumIsk(rows.map(f));
   const noData = rows.filter((r) => r.warnings[0] === 'Ринкові дані не завантажено.').length;
   return {
     grossNow: sum((r) => r.grossNow), netNow: sum((r) => r.netNow), grossOrder: sum((r) => r.grossOrder), netOrder: sum((r) => r.netOrder), volume: sum((r) => r.volume),

@@ -31,11 +31,11 @@ export const SIGNATURES: SignatureType[] = [
   },
   {
     id: 'gas', name: 'Gas Site', scanner: 'Gas Site', contents: 'Газові хмари: Mykoserocin, Cytoserocin або Fullerite.', equipment: 'Gas Cloud Scoop чи Harvester, навичка Gas Cloud Harvesting',
-    hazards: 'Залежать від конкретного сайту: шкода від хмари, NPC, відкладені Sleepers у W-space.', alpha: 'Так, навичка до III', threat: 'care', link: '', linkText: '', source: 'gas',
+    hazards: 'Залежать від конкретного сайту: шкода від хмари, NPC, відкладені Sleepers у W-space.', alpha: 'Так, навичка до III', threat: 'care', link: 'gas', linkText: 'Газ і вартість', source: 'gas',
   },
   {
     id: 'ore', name: 'Ore Site', scanner: 'Ore Site', contents: 'Приховані поклади руди. Частина рудних сайтів видна без зондів як аномалії.', equipment: 'Mining laser або strip miner',
-    hazards: 'Гравці та місцеві NPC. Довге перебування на одному місці.', alpha: 'Так, без барж і Mercoxit', threat: 'care', link: '', linkText: '', source: 'signatures',
+    hazards: 'Гравці та місцеві NPC. Довге перебування на одному місці.', alpha: 'Так, без барж і Mercoxit', threat: 'care', link: 'ore', linkText: 'Руда й вартість', source: 'signatures',
   },
   {
     id: 'combat', name: 'Combat Site', scanner: 'Combat Site', contents: 'Комплекс із acceleration gate, хвилями NPC та шансом на фракційні модулі.', equipment: 'Бойовий корабель',

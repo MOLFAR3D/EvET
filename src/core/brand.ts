@@ -19,4 +19,5 @@ export const STORAGE = {
   channel: 'molfar-market-terminal',
   settings: 'molfar.settings',
   filters: 'molfar.filters',
+  mining: 'nexora.mining',
 } as const;

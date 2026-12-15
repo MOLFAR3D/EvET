@@ -426,7 +426,7 @@ describe('exports and backup', () => {
     expect(makeBackup(r, NOW)).toMatchObject({ format: 'nexora', version: 2 });
   });
   it('keeps the storage names under which version 0.2 saved player data', () => {
-    expect(STORAGE).toEqual({ database: 'molfar-market-terminal', channel: 'molfar-market-terminal', settings: 'molfar.settings', filters: 'molfar.filters' });
+    expect(STORAGE).toMatchObject({ database: 'molfar-market-terminal', channel: 'molfar-market-terminal', settings: 'molfar.settings', filters: 'molfar.filters' });
   });
   it('rejects foreign files and drops broken entries', () => {
     expect(() => readBackup('{')).toThrow('JSON');

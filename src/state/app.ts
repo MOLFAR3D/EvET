@@ -5,6 +5,7 @@ import { STORAGE } from '../core/brand';
 import { itemFromAnalysis, type BasketItem } from '../core/basket';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
+import { GAS_KINDS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
 import type { Operation } from '../core/operations';
 import type { PlannedOrder } from '../core/orderGen';
 import type { ParseResult } from '../core/parseList';
@@ -33,6 +34,35 @@ const readIds = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is
 export const recentStore = persistentStore<number[]>('recent', [], readIds);
 /** Loot pasted by the player for valuation. */
 export const lootText = persistentStore<string>('lootText', '', (v) => (typeof v === 'string' ? v : ''));
+export interface MiningPrefs {
+  oreKind: OreKind;
+  gasKind: GasKind;
+  shipId: number;
+  moduleId: number;
+  /** Null: as many as the ship has turrets. */
+  count: number | null;
+  upgrades: number[];
+  /** Missing skills start at the Alpha limit. */
+  skills: Record<string, number>;
+  oreId: number;
+}
+const DEFAULT_MINING: MiningPrefs = { oreKind: 'classic', gasKind: 'mykoserocin', shipId: MINING_SHIPS[0]!.id, moduleId: ORE_MODULES[0]!.id, count: null, upgrades: [], skills: {}, oreId: 0 };
+const level = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 5;
+/** Choices of the ore and gas pages. Only known values survive a read. */
+export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
+  const r = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof MiningPrefs, unknown>>;
+  const skills = r.skills && typeof r.skills === 'object' ? Object.fromEntries(Object.entries(r.skills).filter(([, x]) => level(x))) as Record<string, number> : {};
+  return {
+    oreKind: ORE_KINDS.includes(r.oreKind as OreKind) ? (r.oreKind as OreKind) : DEFAULT_MINING.oreKind,
+    gasKind: GAS_KINDS.includes(r.gasKind as GasKind) ? (r.gasKind as GasKind) : DEFAULT_MINING.gasKind,
+    shipId: MINING_SHIPS.some((x) => x.id === r.shipId) ? (r.shipId as number) : DEFAULT_MINING.shipId,
+    moduleId: ORE_MODULES.some((x) => x.id === r.moduleId) ? (r.moduleId as number) : DEFAULT_MINING.moduleId,
+    count: Number.isInteger(r.count) && (r.count as number) >= 0 && (r.count as number) <= 8 ? (r.count as number) : null,
+    upgrades: readIds(r.upgrades).filter((id) => MINING_UPGRADES.some((u) => u.id === id)).slice(0, 3),
+    skills,
+    oreId: Number.isSafeInteger(r.oreId) ? (r.oreId as number) : 0,
+  };
+});
 /** Query of the reference search, shared between the command center and the exploration page. */
 export const refQuery = createStore('');
 export const scannerText = persistentStore<string>('scannerText', '', (v) => (typeof v === 'string' ? v : ''));

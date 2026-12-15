@@ -6,6 +6,7 @@ import { Calculator } from './pages/Calculator';
 import { Discover } from './pages/Discover';
 import { Exploration } from './pages/Exploration';
 import { Journal } from './pages/Journal';
+import { Gas, Ore } from './pages/Mining';
 import { Orders } from './pages/Orders';
 import { Overview } from './pages/Overview';
 import { Scanner } from './pages/Scanner';
@@ -47,6 +48,12 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   { id: 'exploration', label: 'Розвідка', tab: 'Розвідка', pages: [{ page: 'exploration', label: 'Розвідка', render: Exploration }] },
+  {
+    id: 'mining', label: 'Видобуток', tab: 'Видобуток', pages: [
+      { page: 'ore', label: 'Руда', render: Ore },
+      { page: 'gas', label: 'Газ', render: Gas },
+    ],
+  },
   { id: 'settings', label: 'Налаштування', pages: [{ page: 'settings', label: 'Налаштування', render: Settings }] },
 ];
 
