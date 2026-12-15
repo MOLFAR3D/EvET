@@ -20,6 +20,7 @@ const PATHS = {
   assets: 'M3 7l7-4 7 4-7 4zM3 7v6l7 4 7-4V7M10 11v6',
   omega: 'M4 16h4v-2a5 5 0 1 1 4 0v2h4',
   neural: 'M5 5a2 2 0 1 1 0 .01M15 5a2 2 0 1 1 0 .01M10 15a2 2 0 1 1 0 .01M6.5 6.5 9 13M13.5 6.5 11 13M7 5h6',
+  'industry-scan': 'M3 17V9l4 3V9l4 3V5h3v12zM15 3l4 4-4 4',
   manufacturing: 'M3 17V9l4 3V9l4 3V5h3v12zM15 7h2v10',
   refining: 'M4 3h12l-4 7v5l-4 2v-7z',
   planetary: 'M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12ZM2 12c3 2 13 0 16-4',

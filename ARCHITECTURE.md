@@ -79,12 +79,19 @@ esi.evetech.net ──► src/data (черга, повтори, кеш) ──�
 
 EVE SSO з PKCE прямо з браузера (`core/sso.ts`, `data/sso.ts`, `state/capsuleer.ts`). Секрету застосунку немає. Підпис токена перевіряється ключами CCP. Токени лежать лише в IndexedDB. Синхронізація персонажа в `data/character.ts`, розрахунки гаманця, звірки угод, ордерів і майна в `core/wallet.ts`, `core/reconcile.ts`, `core/portfolio.ts`, `core/assets.ts`.
 
+## Промисловість
+
+- `scripts/build-industry.mjs` (`npm run industry`) збирає з SDE `public/industry.json`: креслення, винахід, реакції, декриптори, переробку, межі Alpha, PI, системи з безпекою. Файл близько 1,5 МБ (264 КБ gzip), завантажується лише при відкритті розділу «Промисловість» і є в кеші воркера, тож працює без мережі.
+- Розрахунки в `core/industry.ts`, `core/refining.ts`, `core/planetary.ts`, `core/invention.ts`, `core/logistics.ts`: чисті функції, ціни, індекси й навички приходять параметрами. Суми йдуть через `core/finance.ts`.
+- `data/industry.ts` бере з ESI скориговані ціни, індекси систем, маршрут і знищення. `state/industry.ts` тримає їх у кеші з віком і налаштування гравця (`nexora.industry`).
+- Сторінки в `ui/pages/industry/` вантажаться окремими частинами.
+
 ## Neural Link (MCP)
 
 ```
 NEXORA у браузері ──► nexora-snapshot.json (без токенів) ──► nexora-mcp.mjs ──► Claude Desktop / Claude Code
                                                                │  stdio або HTTP 127.0.0.1
-                                                               └─► ESI (ціни), SDE у збірці
+                                                               └─► ESI (ціни, індекси, маршрути), SDE і industry.json у збірці
 ```
 
 - `mcp/` збирається окремо (`mcp/vite.config.ts`) в один файл `dist/mcp/nexora-mcp.mjs`. Він використовує ті самі `src/core` і `src/data/esi.ts`, що й застосунок.

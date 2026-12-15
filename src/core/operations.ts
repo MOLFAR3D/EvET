@@ -133,3 +133,23 @@ export function operationFromExperiment(e: Experiment): Operation | null {
     expenses: Math.max(0, gross - fees - realized), capital: e.startingCapital, notes: `З торгового журналу: ${e.name}`, experimentId: e.id,
   };
 }
+
+// ---------- industry jobs from ESI
+
+const JOB_KIND: Record<number, OperationKind> = { 1: 'manufacturing', 3: 'research', 4: 'research', 5: 'research', 8: 'invention', 9: 'reactions', 11: 'reactions' };
+
+/**
+ * Finished industry jobs of a character as journal records. Only the job fee is known: materials and
+ * sale are not in ESI's job data, so the player adds them. Jobs already in the journal are skipped.
+ */
+export function jobsToOperations(
+  jobs: readonly { jobId: number; activity: number; blueprintTypeId: number; productTypeId: number | null; runs: number; status: string; start: number; end: number; cost: number | null }[],
+  characterId: number, existing: ReadonlySet<string | null>, nameOf: (id: number) => string,
+): Operation[] {
+  return jobs.filter((j) => (j.status === 'delivered' || j.status === 'ready') && JOB_KIND[j.activity] && !existing.has(`job:${characterId}:${j.jobId}`)).map((j) => ({
+    ...emptyOperation(JOB_KIND[j.activity]!, j.start), end: j.end, expenses: j.cost ?? 0,
+    output: `${nameOf(j.productTypeId ?? j.blueprintTypeId)} × ${j.runs}`,
+    notes: `З промислових робіт ESI. Відомий лише збір за роботу${j.cost === null ? ' (ESI його не дав)' : ''}: матеріали й продаж додайте самі.`,
+    syncKey: `job:${characterId}:${j.jobId}`,
+  }));
+}

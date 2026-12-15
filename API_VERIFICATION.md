@@ -83,3 +83,14 @@ ESI, SDE та іконки офіційні, входу не потребуют�
 ## Сервер Neural Link (15 грудня 2026)
 
 Сервер `nexora-mcp.mjs` звертається лише до `esi.evetech.net` через той самий `data/esi.ts`, нових адрес немає. Перевірено вживу клієнтом MCP SDK: ціни Hammerhead II у Jita, ціни газу Fullerite, відмова без знімка. Режим HTTP: без токена 401, з чужим Origin 403.
+
+## Промисловість (15 грудня 2026)
+
+Нових адрес немає, усе йде через `esi.evetech.net` і `data/esi.ts`.
+
+- `GET /markets/prices`: близько 1,1 МБ, оновлення раз на годину. Беремо лише `adjusted_price`.
+- `GET /industry/systems`: `cost_indices` з `activity` і `cost_index` як частка (Jita, виробництво: 0.1674).
+- `POST /route/{origin}/{destination}` з тілом `{"preference":"Shorter|Safer|LessSecure"}`. Старий `GET` з параметром `flag` більше не працює.
+- `GET /universe/systems/{id}` повертає 404 з датою сумісності 2026-11-19, тому безпека систем береться з SDE.
+- `GET /universe/system_kills`: знищення за останню годину, лише як підказка.
+- Дозволи персонажа: `esi-industry.read_character_jobs.v1`, `esi-characters.read_blueprints.v1`, `esi-planets.manage_planets.v1` (у назві «manage», але ESI дає з ним лише читання колоній; NEXORA нічого не змінює).

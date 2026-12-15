@@ -16,6 +16,17 @@ import { Watchlist } from './pages/Watchlist';
 
 const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Trading' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
 const Neural = lazy(() => import('./pages/Neural').then((m) => ({ default: m.Neural })));
+const INDUSTRY = {
+  Manufacturing: () => import('./pages/industry/Manufacturing'),
+  Scanner: () => import('./pages/industry/Scanner'),
+  Reactions: () => import('./pages/industry/Reactions'),
+  Invention: () => import('./pages/industry/Invention'),
+  Refining: () => import('./pages/industry/Refining'),
+  Planetary: () => import('./pages/industry/Planetary'),
+  Logistics: () => import('./pages/industry/Logistics'),
+};
+const ind = (name: string, file: keyof typeof INDUSTRY) =>
+  lazy(() => INDUSTRY[file]().then((m) => ({ default: (m as unknown as Record<string, () => ReactNode>)[name]! })));
 const Operations = lazy(() => import('./pages/Operations').then((m) => ({ default: m.Operations })));
 
 export interface PageDef {
@@ -67,6 +78,17 @@ export const MODULES: ModuleDef[] = [
     id: 'mining', label: 'Видобуток', tab: 'Видобуток', pages: [
       { page: 'ore', label: 'Руда', render: Ore },
       { page: 'gas', label: 'Газ', render: Gas },
+    ],
+  },
+  {
+    id: 'industry', label: 'Промисловість', tab: 'Індустрія', pages: [
+      { page: 'manufacturing', label: 'Виробництво', render: ind('Manufacturing', 'Manufacturing') },
+      { page: 'industry-scan', label: 'Можливості виробництва', short: 'Можливості', render: ind('IndustryScanner', 'Scanner') },
+      { page: 'reactions', label: 'Реакції', render: ind('Reactions', 'Reactions') },
+      { page: 'invention', label: 'Винахід і дослідження', short: 'Винахід', render: ind('Invention', 'Invention') },
+      { page: 'refining', label: 'Переробка', render: ind('Refining', 'Refining') },
+      { page: 'planetary', label: 'Планетарна індустрія', short: 'PI', render: ind('Planetary', 'Planetary') },
+      { page: 'logistics', label: 'Логістика', render: ind('Logistics', 'Logistics') },
     ],
   },
   { id: 'neural', label: 'Neural Link', pages: [{ page: 'neural', label: 'Neural Link', render: Neural }] },

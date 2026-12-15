@@ -136,8 +136,8 @@ export async function logout(characterId: number): Promise<boolean> {
 export interface SyncState { running: boolean; section: string; errors: string[] }
 export const syncState = createStore<Record<string, SyncState>>({});
 
-const ALL_SECTIONS: Section[] = ['profile', 'skills', 'location', 'wallet', 'orders', 'assets', 'standings', 'clones'];
-const SECTION_LABELS: Record<Section, string> = { profile: 'профіль', skills: 'навички', location: 'місце', wallet: 'гаманець', orders: 'ордери', assets: 'майно', standings: 'репутація', clones: 'клони' };
+const ALL_SECTIONS: Section[] = ['profile', 'skills', 'location', 'wallet', 'orders', 'assets', 'standings', 'clones', 'industry', 'planets'];
+const SECTION_LABELS: Record<Section, string> = { profile: 'профіль', skills: 'навички', location: 'місце', wallet: 'гаманець', orders: 'ордери', assets: 'майно', standings: 'репутація', clones: 'клони', industry: 'промисловість', planets: 'колонії' };
 
 export async function syncCharacter(characterId: number, sections: Section[] = ALL_SECTIONS): Promise<void> {
   const acc = accountsStore.get().find((a) => a.characterId === characterId);

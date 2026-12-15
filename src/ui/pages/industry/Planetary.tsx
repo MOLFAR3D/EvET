@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useState } from 'react';
+import { fmtAge, fmtDateTime, fmtQty } from '../../../core/format';
+import type { Industry, PlanetType } from '../../../core/industry';
+import { commoditiesOfTier, CUSTOMS_BASE, factoryDay, PLANET_LABELS, piChain, planetProducts, planetsNeeded, TIER_LABELS, type PiChainNode } from '../../../core/planetary';
+import { batch, cancelBatch, clock, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
+import { activeStore, characterStore } from '../../../state/capsuleer';
+import { industryPrefs, productPrice, setIndustry, skillLevel, industryStore, typeName } from '../../../state/industry';
+import { useStore } from '../../../state/store';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select } from '../../components';
+import { DataNote, IndustryPage, Name, SkillFields } from './common';
+
+const PLANETS = Object.keys(PLANET_LABELS) as PlanetType[];
+
+function ChainView({ n }: { n: PiChainNode }) {
+  return (
+    <li>
+      <Name id={n.typeId} /> <Badge tone="dim">{TIER_LABELS[n.tier]}</Badge> <span className="dim">× {fmtQty(Math.round(n.perUnit * 100) / 100)} на одиницю</span>
+      {n.planets.length > 0 && <span className="dim"> · {n.planets.join(', ')}</span>}
+      {n.children.length > 0 && <ul className="chain">{n.children.map((c) => <ChainView key={c.typeId} n={c} />)}</ul>}
+    </li>
+  );
+}
+
+function Colonies() {
+  const chars = useStore(characterStore);
+  const active = useStore(activeStore);
+  const ind = useStore(industryStore);
+  const now = useStore(clock);
+  const c = chars[active ?? 0]?.colonies;
+  if (!c) return <p className="dim">Колонії персонажа не завантажено. Дозвіл «Планети» на сторінці <a href="#/pilot">Пілот</a> показує список колоній; керувати ними NEXORA не вміє й не буде.</p>;
+  return (
+    <>
+      <p className="dim">Колонії з ESI, отримано {fmtAge(now - c.fetchedAt)}. Лише список: що на планеті будується, ESI віддає окремо, і NEXORA цього не змінює.</p>
+      <table className="grid">
+        <thead><tr><th>Планета</th><th>Система</th><th>Тип</th><th>Рівень центру</th><th>Споруд</th><th>Оновлено в грі</th></tr></thead>
+        <tbody>{c.value.map((x) => (
+          <tr key={x.planetId}><td>{x.planetId}</td><td>{ind?.systems.get(x.systemId)?.name ?? x.systemId}</td><td>{x.planetType}</td><td>{x.upgradeLevel}</td><td>{x.pins}</td><td>{fmtDateTime(x.lastUpdate)}</td></tr>
+        ))}</tbody>
+      </table>
+    </>
+  );
+}
+
+function Body({ ind }: { ind: Industry }) {
+  const prefs = useStore(industryPrefs);
+  const settings = useStore(settingsStore);
+  useStore(marketStore);
+  const b = useStore(batch);
+  const [tier, setTier] = useState(2);
+  const [planet, setPlanet] = useState<PlanetType>('Barren');
+  const all = useMemo(() => [1, 2, 3, 4].flatMap((t) => commoditiesOfTier(ind, t)), [ind]);
+  const ids = useMemo(() => [...ind.pi.tier.keys()], [ind]);
+  useEffect(() => void showCached(ids), [ids.join()]);
+  const price = productPrice(prefs.sellMode);
+  const buyPrice = productPrice('immediate');
+  const pi = prefs.pi;
+  const setPi = (patch: Partial<typeof pi>) => setIndustry({ pi: { ...pi, ...patch } });
+  const rows = commoditiesOfTier(ind, tier).map((id) => {
+    const s = ind.pi.byOutput.get(id)!;
+    return factoryDay(ind, s, pi.factories, (x) => (x === id ? price(x) : buyPrice(x)), { importRate: pi.importRate, exportRate: pi.exportRate, fees: settings.fees, mode: prefs.sellMode, importInputs: pi.importInputs });
+  }).sort((a, b2) => (b2.margin ?? -Infinity) - (a.margin ?? -Infinity));
+  const target = ind.pi.byOutput.has(pi.outputId) ? pi.outputId : null;
+  const chain = target ? piChain(ind, target) : null;
+  const running = b.running && b.owner === 'industry';
+  const ccu = skillLevel(ind, prefs, ind.skills['Command Center Upgrades']);
+  const ipc = skillLevel(ind, prefs, ind.skills['Interplanetary Consolidation']);
+  return (
+    <>
+      <Panel title="Ціни й податки">
+        <div className="fields">
+          <NumberInput label="Податок митниці на вивіз, %" min={0} max={100} value={pi.exportRate} onChange={(exportRate) => setPi({ exportRate })} />
+          <NumberInput label="Податок митниці на ввезення, %" min={0} max={100} value={pi.importRate} onChange={(importRate) => setPi({ importRate })} />
+          <NumberInput label="Фабрик на цьому товарі" whole min={1} max={100} value={pi.factories} onChange={(factories) => setPi({ factories })} />
+        </div>
+        <div className="toolbar">
+          <Segmented label="Продаж" value={prefs.sellMode} options={[['immediate', 'Продати зараз'], ['passive', 'Через ордер']]} onChange={(sellMode) => setIndustry({ sellMode })} />
+          <label><input type="checkbox" checked={pi.importInputs} onChange={(e) => setPi({ importInputs: e.target.checked })} /> Сировину ввозять з інших планет</label>
+          <button type="button" className="btn primary" onClick={() => (running ? cancelBatch() : void loadPrices(ids, 'industry', []))}>{running ? 'Зупинити' : `Оновити ціни (${ids.length})`}</button>
+        </div>
+        {running && <Progress done={b.done} total={b.total} label={`Завантажено ${b.done} з ${b.total}`} />}
+        <p className="dim">
+          Мито: базова вартість одиниці ({CUSTOMS_BASE.map((v, i) => `${TIER_LABELS[i]} ${fmtQty(v)}`).join(', ')} ISK) × ставка; ввезення половина ставки, вивіз через командний центр у 1,5 раза дорожчий.
+          Сировина оцінюється за ринком, навіть видобута самим: її можна було продати.
+        </p>
+        <details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[ind.skills['Command Center Upgrades'], ind.skills['Interplanetary Consolidation'], ind.skills.Planetology, ind.skills['Advanced Planetology'], ind.skills['Customs Code Expertise']]} /></details>
+        <p className="dim">
+          Планет одночасно: {1 + ipc}. Рівень командного центру до {ccu}.
+          {(ind.alpha.get(ind.skills['Interplanetary Consolidation']) ?? 0) === 0 && ' Для Alpha ці навички за SDE недоступні: колоній буде менше.'}
+        </p>
+      </Panel>
+      <Panel title="Фабрика: доба на одному товарі">
+        <Segmented label="Рівень" value={tier} options={[[1, 'P1'], [2, 'P2'], [3, 'P3'], [4, 'P4']]} onChange={setTier} />
+        <div className="table-scroll">
+          <table className="grid">
+            <thead><tr><th>Товар</th><th>Цикл</th><th>Вихід за добу</th><th>Сировина</th><th>Мито</th><th>Виручка</th><th>Різниця</th></tr></thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={d.schematic.id}>
+                  <th scope="row"><button type="button" className="link" onClick={() => setPi({ outputId: d.schematic.output })}><Name id={d.schematic.output} /></button></th>
+                  <td>{d.schematic.cycle / 60} хв</td>
+                  <td>{fmtQty(d.outputQty)}</td>
+                  <td><Isk v={d.inputCost} /></td>
+                  <td><Isk v={d.customs} /></td>
+                  <td><Isk v={d.revenue} /></td>
+                  <td><Isk v={d.margin} signed /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="dim">Різниця = виручка після комісій − сировина за ринком − мито. Це потенційна різниця для фабрики, що працює без перерв, без витрат часу на логістику.</p>
+      </Panel>
+      <Panel title="Ланцюг товару">
+        <Select label="Товар" value={target ?? 0} options={[[0, 'оберіть'] as const, ...all.map((id) => [id, `${TIER_LABELS[ind.pi.tier.get(id) ?? 0]} ${typeName(id)}`] as const)]}
+          onChange={(outputId) => setPi({ outputId })} />
+        {!chain ? <Empty>Оберіть товар або натисніть на назву в таблиці.</Empty> : (
+          <>
+            <ul className="chain root"><ChainView n={chain} /></ul>
+            <h3>Потрібні планети</h3>
+            <ul className="plain">{planetsNeeded(ind, chain).map((x) => <li key={x.resource}><Name id={x.resource} />: {x.planets.join(', ') || 'невідомо'}</li>)}</ul>
+          </>
+        )}
+      </Panel>
+      <Panel title="Що дає одна планета">
+        <Select label="Тип планети" value={planet} options={PLANETS.map((p) => [p, PLANET_LABELS[p]] as const)} onChange={setPlanet} />
+        <ul className="plain">{planetProducts(ind, planet).map(([id]) => <li key={id}><Name id={id} /></li>)}</ul>
+        <p className="dim">P1 із сировини, яка трапляється на цьому типі планет. Склад конкретної планети різний, дивіться сканер у грі.</p>
+      </Panel>
+      <Panel title="Мої колонії"><Colonies /></Panel>
+      <DataNote sources={['sde', 'esi', 'pi', 'piCommodities']}>Відповідність сировини й типів планет узято з вікі, бо в SDE її немає.</DataNote>
+    </>
+  );
+}
+
+export function Planetary() {
+  return (
+    <IndustryPage page="planetary" title="Планетарна індустрія" lead="Рівні P0–P4, схеми, ланцюги до сировини, мито і потенційна різниця фабрик.">
+      {(ind) => <Body ind={ind} />}
+    </IndustryPage>
+  );
+}

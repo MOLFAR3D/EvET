@@ -34,6 +34,7 @@ import type { EsiOrder, Hub } from '../src/core/types';
 import { balanceSeries, periodRange, summarizeWallet } from '../src/core/wallet';
 import { Market } from './market';
 import { registerIndustry } from './industry';
+import { readIndustry } from '../src/core/industry';
 
 export interface NexoraDeps {
   sde: SdeFile;
@@ -43,6 +44,8 @@ export interface NexoraDeps {
   now?: () => number;
   /** Called after every tool call with its name only: arguments may be private and are never logged. */
   onAccess?: (e: AccessEvent) => void;
+  /** Raw public/industry.json. Null: industrial tools are left out. */
+  industry?: unknown;
   /** Calls per minute before the server asks the client to slow down. */
   callsPerMinute?: number;
 }
@@ -60,6 +63,15 @@ Rules for the assistant:
 - If a value is null it is unknown. Do not fill it in.`;
 
 class Problem extends Error {}
+
+// One parse of the industry file per process, however many HTTP sessions make a server.
+const parsedIndustry = new WeakMap<object, ReturnType<typeof readIndustry>>();
+const industryOf = (raw: unknown) => {
+  if (!raw || typeof raw !== 'object') return null;
+  let v = parsedIndustry.get(raw);
+  if (!v) parsedIndustry.set(raw, (v = readIndustry(raw)));
+  return v;
+};
 
 export function createNexoraServer(d: NexoraDeps): McpServer {
   const now = d.now ?? Date.now;
@@ -626,7 +638,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     return { meta: snapMeta(), activity: OPERATION_LABELS[kind as keyof typeof OPERATION_LABELS], summary: s.kinds[0] ?? null, running: s.running, records: list.map((o) => ({ start: iso(o.start), ...operationResult(o) })) };
   });
 
-  registerIndustry({ tool, z, sde, market: d.market, hubOf, settings, marketMeta, now, iso, Problem });
+  registerIndustry({ tool, z, sde, industry: industryOf(d.industry), market: d.market, hubOf, settings, marketMeta, skillsOf, now, iso, Problem });
 
   // ---------- resources
 

@@ -1,6 +1,6 @@
 {
   "name": "nexora",
-  "version": "0.5.0-beta.1",
+  "version": "0.6.0-beta.1",
   "private": true,
   "type": "module",
   "description": "New Eden Intelligence System: market, exploration, mining and operations companion for EVE Online",
@@ -15,7 +15,8 @@
     "gas": "node scripts/build-gas.mjs",
     "verify:esi": "vitest run --config vitest.live.config.ts",
     "build:mcp": "vite build --config mcp/vite.config.ts",
-    "mcp": "node dist/mcp/nexora-mcp.mjs"
+    "mcp": "node dist/mcp/nexora-mcp.mjs",
+    "industry": "node scripts/build-industry.mjs"
   },
   "dependencies": {
     "@fontsource/fira-sans-condensed": "^5.3.1",

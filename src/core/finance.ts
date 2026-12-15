@@ -259,3 +259,22 @@ export function scaleIsk(amount: number, factor: number): number {
 
 /** Ratio of two ISK amounts, null when the base is zero. Not money, so a plain number. */
 export const ratioIsk = (part: number, base: number): number | null => (toCents(base) === 0n ? null : Number(toCents(part)) / Number(toCents(base)));
+
+/** total ÷ units, rounded half up to 0.01 ISK. */
+export function perUnit(total: number, units: number): number {
+  if (!(units > 0)) throw new RangeError('Units must be positive');
+  return prorate(total, 1, units);
+}
+
+/**
+ * Lowest unit price on the tick grid at which selling `units` brings back `cost` after the sales tax
+ * and, for an order, the broker fee. Null when the fees take everything.
+ */
+export function breakEvenUnitPrice(cost: number, units: number, fees: Fees, mode: Mode): number | null {
+  const keepPpm = 1_000_000n - percentToPpm(fees.salesTax) - (mode === 'passive' ? percentToPpm(fees.sellBroker) : 0n);
+  if (keepPpm <= 0n || !(units > 0)) return null;
+  const c = toCents(cost);
+  const denom = keepPpm * BigInt(units);
+  const cents = (c * 1_000_000n + denom - 1n) / denom;
+  return ceilToTick(toIsk(cents));
+}

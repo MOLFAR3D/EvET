@@ -16,6 +16,7 @@ import { assertNoSecrets, buildSnapshot, readSnapshot, type ShareCategory } from
 import { EsiClient } from '../src/data/esi';
 
 const sde = JSON.parse(readFileSync('public/sde.json', 'utf8')) as SdeFile;
+const industry = JSON.parse(readFileSync('public/industry.json', 'utf8')) as unknown;
 const T = Date.UTC(2026, 11, 15, 12);
 const DAY = 86_400_000;
 
@@ -54,6 +55,9 @@ function snapshotFile(hide = false, categories: ShareCategory[] = ['profile', 's
 const fakeFetch = (async (url: string) => {
   const u = new URL(url);
   const headers = { expires: new Date(T + 300_000).toUTCString(), 'last-modified': new Date(T).toUTCString(), 'x-pages': '1' };
+  if (u.pathname === '/markets/prices') return new Response(JSON.stringify([{ type_id: 34, adjusted_price: 4 }, { type_id: 35, adjusted_price: 10 }]), { headers });
+  if (u.pathname === '/industry/systems') return new Response(JSON.stringify([{ solar_system_id: 30000142, cost_indices: [{ activity: 'manufacturing', cost_index: 0.1 }, { activity: 'invention', cost_index: 0.05 }] }]), { headers });
+  if (u.pathname.startsWith('/route/')) return new Response(JSON.stringify({ route: [30000142, 30000144, 30002187] }), { headers });
   if (u.pathname.endsWith('/history')) return new Response(JSON.stringify([{ date: '2026-12-14', average: 4, highest: 4.2, lowest: 3.9, order_count: 9000, volume: 1e9 }]), { headers });
   if (u.pathname.includes('/markets/19000001/')) return new Response(JSON.stringify([{ order_id: 1, type_id: 44992, is_buy_order: false, price: 5_000_000, volume_remain: 10, volume_total: 10, min_volume: 1, location_id: 60003760, system_id: 30000142, range: 'region', issued: new Date(T).toISOString(), duration: 90 }]), { headers });
   if (u.pathname.includes('/orders')) return new Response(JSON.stringify([
@@ -66,7 +70,7 @@ const fakeFetch = (async (url: string) => {
 
 async function connect(path: string | null, extra: { callsPerMinute?: number } = {}) {
   const events: AccessEvent[] = [];
-  const server = createNexoraServer({ sde, market: new Market(new EsiClient({ fetchFn: fakeFetch, now: () => T, sleep: async () => {} }), () => T), snapshotPath: path, now: () => T, onAccess: (e) => events.push(e), ...extra });
+  const server = createNexoraServer({ sde, market: new Market(new EsiClient({ fetchFn: fakeFetch, now: () => T, sleep: async () => {} }), () => T), industry, snapshotPath: path, now: () => T, onAccess: (e) => events.push(e), ...extra });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '1' });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -161,6 +165,50 @@ describe('Neural Link server', () => {
     expect(comp.attention[0].flags).toContain('undercut');
     const o = (await call('get_omega_progress')).json();
     expect(o).toMatchObject({ plexPrice: 5_000_000, targetIsk: 2_500_000_000 });
+  });
+});
+
+describe('industrial tools', () => {
+  it('reads blueprints from static data', async () => {
+    const { call } = await connect(null);
+    const b = (await call('get_blueprint_data', { item: 'Rifter' })).json();
+    expect(b.blueprint).toBe('Rifter Blueprint');
+    expect(b.materialsPerRun.find((m: { name: string }) => m.name === 'Tritanium').qty).toBeGreaterThan(0);
+    expect(b.meta.source).toMatch(/static data/);
+  });
+
+  it('never prices a material it cannot see', async () => {
+    const { call } = await connect(null);
+    const r = (await call('calculate_manufacturing_profit', { item: 'Rifter', hub: 'Jita' })).json();
+    expect(r.meta.costIndex).toBe(0.1);
+    expect(r.missingPrices.length).toBeGreaterThan(0);
+    expect(r.totalCost).toBeNull();
+    expect(r.potentialProfit).toBeNull();
+  });
+
+  it('compares raw, compressed and refined ore', async () => {
+    const { call } = await connect(null);
+    const r = (await call('calculate_refining_profit', { item: 'Veldspar', quantity: 1000 })).json();
+    expect(r.yieldPercent).toBeGreaterThan(30);
+    expect(r.outputs[0].name).toBe('Tritanium');
+    expect(r.batches).toBe(10);
+  });
+
+  it('never calls a route safe', async () => {
+    const { call } = await connect(null);
+    const r = (await call('analyze_logistics', { items: [{ item: 'Tritanium', qty: 1000 }], capacity_m3: 5, from: 'Jita', to: 'Amarr' })).json();
+    expect(r.meta.warning).toMatch(/Безпечних маршрутів немає/);
+    expect(r.cargo.trips).toBe(2);
+    expect(r.route.jumps).toBe(2);
+    const h = (await call('compare_trade_hubs', { item: 'Tritanium', quantity: 10 })).json();
+    expect(h.hubs).toHaveLength(5);
+  });
+
+  it('rejects unknown items and highsec reactions are flagged', async () => {
+    const { call } = await connect(null);
+    expect((await call('analyze_invention', { item: 'Rifter' })).error).toBe(true);
+    const r = (await call('analyze_reaction_profitability', { system: 'Jita', limit: 1 })).json();
+    expect(r.meta.restrictions.join(' ')).toMatch(/highsec/);
   });
 });
 

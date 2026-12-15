@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ratioIsk } from '../../core/finance';
 import { fmtDateTime, fmtPct, fmtQty } from '../../core/format';
-import { emptyOperation, OPERATION_KINDS, OPERATION_LABELS, operationError, operationResult, summarizeOperations, type Operation, type OperationKind } from '../../core/operations';
+import { emptyOperation, jobsToOperations, OPERATION_KINDS, OPERATION_LABELS, operationError, operationResult, summarizeOperations, type Operation, type OperationKind } from '../../core/operations';
 import { clock, operationStore, toast } from '../../state/app';
+import { activeStore, characterStore } from '../../state/capsuleer';
+import { typeName } from '../../state/industry';
 import { useStore } from '../../state/store';
 import { Badge, Confirm, Dialog, Empty, Isk, NumberInput, Panel, Select } from '../components';
 
@@ -19,6 +21,14 @@ export function Operations() {
   const [kind, setKind] = useState<OperationKind | 'all'>('all');
   const summary = useMemo(() => summarizeOperations(list), [list]);
   const shown = [...list].filter((o) => kind === 'all' || o.kind === kind).sort((a, b) => b.start - a.start);
+  const active = useStore(activeStore);
+  const chars = useStore(characterStore);
+  const jobs = active ? chars[active]?.jobs : undefined;
+  const freshJobs = jobs && active ? jobsToOperations(jobs.value, active, new Set(list.map((o) => o.syncKey)), typeName) : [];
+  const addJobs = () => {
+    operationStore.set((l) => [...l, ...freshJobs]);
+    toast(`Додано промислових робіт: ${freshJobs.length}. Допишіть матеріали й продаж.`);
+  };
   const save = (o: Operation) => {
     const err = operationError(o);
     if (err) return toast(err, 'error');
@@ -28,7 +38,8 @@ export function Operations() {
   return (
     <>
       <h1>Журнал операцій</h1>
-      <div className="quick"><button type="button" className="btn primary" onClick={() => setEdit(emptyOperation('ore', now))}>Додати операцію</button></div>
+      <div className="quick"><button type="button" className="btn primary" onClick={() => setEdit(emptyOperation('ore', now))}>Додати операцію</button>
+        {freshJobs.length > 0 && <button type="button" className="btn" onClick={addJobs} title="Завершені роботи з синхронізованих даних персонажа. Відомий лише збір за роботу.">Додати завершені промислові роботи ({freshJobs.length})</button>}</div>
       <Panel title="Що приносить більше за годину">
         {summary.kinds.length ? (
           <div className="table-scroll"><table className="grid">

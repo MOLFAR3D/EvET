@@ -2,9 +2,9 @@
 export const BRAND = {
   name: 'NEXORA',
   subtitle: 'New Eden Intelligence System',
-  codename: 'NEURAL LINK',
+  codename: 'INDUSTRIAL EMPIRE',
   tagline: 'KNOW THE UNKNOWN.',
-  version: '0.5.0-beta.1',
+  version: '0.6.0-beta.1',
 } as const;
 
 /** Start of every exported file name. */

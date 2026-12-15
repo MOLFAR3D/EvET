@@ -1,11 +1,11 @@
 // Reading a character's own data from ESI. Every call is a GET (or the POST that ESI uses to look up
 // names); nothing here can change anything in the game.
 
-import { readAssets, readJournal, readOrders, readQueue, readSkills, readTransactions, type CharacterData, type Synced } from '../core/capsuleer';
+import { readAssets, readBlueprints, readColonies, readJobs, readJournal, readOrders, readQueue, readSkills, readTransactions, type CharacterData, type Synced } from '../core/capsuleer';
 import { hasScope } from '../core/sso';
 import { EsiError, type EsiClient } from './esi';
 
-export type Section = 'profile' | 'skills' | 'location' | 'wallet' | 'orders' | 'assets' | 'standings' | 'clones';
+export type Section = 'profile' | 'skills' | 'location' | 'wallet' | 'orders' | 'assets' | 'standings' | 'clones' | 'industry' | 'planets';
 
 export const SECTION_SCOPES: Record<Section, string[]> = {
   profile: [],
@@ -16,6 +16,8 @@ export const SECTION_SCOPES: Record<Section, string[]> = {
   assets: ['esi-assets.read_assets.v1'],
   standings: ['esi-characters.read_standings.v1'],
   clones: ['esi-clones.read_clones.v1'],
+  industry: ['esi-industry.read_character_jobs.v1'],
+  planets: ['esi-planets.manage_planets.v1'],
 };
 
 export interface SyncContext {
@@ -127,6 +129,15 @@ export async function syncSection(c: SyncContext, section: Section): Promise<Pat
     case 'standings': {
       const rows = await authed<{ from_id: number; from_type: string; standing: number }[]>(c, `/characters/${id}/standings`);
       return { standings: s(rows.map((r) => ({ fromId: r.from_id, fromType: r.from_type, standing: r.standing }))) };
+    }
+    case 'industry': {
+      const out: Patch = { jobs: s(readJobs(await authed(c, `/characters/${id}/industry/jobs?include_completed=true`))) };
+      if (hasScope(c.scopes, 'esi-characters.read_blueprints.v1')) out.blueprints = s(readBlueprints(await paged<unknown>(c, `/characters/${id}/blueprints`)));
+      return out;
+    }
+    case 'planets': {
+      // The scope is called "manage", but this ESI route only lists colonies; nothing on a planet changes.
+      return { colonies: s(readColonies(await authed(c, `/characters/${id}/planets`))) };
     }
     case 'clones': {
       const r = await authed<{ home_location?: { location_id?: number }; jump_clones?: unknown[] }>(c, `/characters/${id}/clones`);

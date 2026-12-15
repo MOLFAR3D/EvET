@@ -100,8 +100,57 @@ export interface CharacterData {
   orderHistory?: Synced<CharOrder[]>;
   assets?: Synced<Asset[]>;
   assetNames?: Synced<Record<string, string>>;
+  blueprints?: Synced<CharBlueprint[]>;
+  jobs?: Synced<IndustryJob[]>;
+  colonies?: Synced<Colony[]>;
   /** Names of stations, structures and systems met in the data. */
   places?: Record<string, string>;
+}
+
+/** A blueprint the character holds. Runs −1 means an original. */
+export interface CharBlueprint { typeId: number; me: number; te: number; runs: number; locationId: number }
+export interface IndustryJob { jobId: number; activity: number; blueprintTypeId: number; productTypeId: number | null; runs: number; status: string; start: number; end: number; cost: number | null; facilityId: number }
+export interface Colony { planetId: number; planetType: string; systemId: number; upgradeLevel: number; pins: number; lastUpdate: number }
+
+/** ESI activity ids of industry jobs. */
+export const ACTIVITY_LABELS: Record<number, string> = {
+  1: 'Виробництво', 3: 'Дослідження TE', 4: 'Дослідження ME', 5: 'Копіювання', 8: 'Винахід', 9: 'Реакція', 11: 'Реакція',
+};
+
+const field = (r: Rec, a: string, b: string) => (r[a] !== undefined ? r[a] : r[b]);
+export function readBlueprints(v: unknown): CharBlueprint[] {
+  return list(v, (r) => {
+    const typeId = pos(field(r, 'type_id', 'typeId'));
+    const me = int(field(r, 'material_efficiency', 'me'));
+    const te = int(field(r, 'time_efficiency', 'te'));
+    const runs = int(r.runs);
+    if (!typeId || me === null || te === null || runs === null) return null;
+    return { typeId, me, te, runs, locationId: pos(field(r, 'location_id', 'locationId')) ?? 0 };
+  });
+}
+export function readJobs(v: unknown): IndustryJob[] {
+  return list(v, (r) => {
+    const jobId = pos(field(r, 'job_id', 'jobId'));
+    const activity = pos(field(r, 'activity_id', 'activity'));
+    const bp = pos(field(r, 'blueprint_type_id', 'blueprintTypeId'));
+    const runs = pos(r.runs);
+    const start = typeof r.start_date === 'string' ? Date.parse(r.start_date) : fin(r.start);
+    const end = typeof r.end_date === 'string' ? Date.parse(r.end_date) : fin(r.end);
+    if (!jobId || !activity || !bp || !runs || !start || !end) return null;
+    return {
+      jobId, activity, blueprintTypeId: bp, productTypeId: pos(field(r, 'product_type_id', 'productTypeId')), runs, status: str(r.status, 20), start, end,
+      cost: fin(r.cost), facilityId: pos(field(r, 'facility_id', 'facilityId')) ?? 0,
+    };
+  });
+}
+export function readColonies(v: unknown): Colony[] {
+  return list(v, (r) => {
+    const planetId = pos(field(r, 'planet_id', 'planetId'));
+    const systemId = pos(field(r, 'solar_system_id', 'systemId'));
+    const last = typeof r.last_update === 'string' ? Date.parse(r.last_update) : fin(r.lastUpdate);
+    if (!planetId || !systemId || !last) return null;
+    return { planetId, planetType: str(field(r, 'planet_type', 'planetType'), 20), systemId, upgradeLevel: int(field(r, 'upgrade_level', 'upgradeLevel')) ?? 0, pins: int(field(r, 'num_pins', 'pins')) ?? 0, lastUpdate: last };
+  });
 }
 
 type Rec = Record<string, unknown>;
@@ -221,6 +270,9 @@ export function readCharacterData(v: unknown): CharacterData | null {
   out.standings = synced(v.standings, (x) => list(x, (r) => (pos(r.fromId) && fin(r.standing) !== null ? { fromId: r.fromId as number, fromType: str(r.fromType, 20), standing: r.standing as number } : null)));
   out.clones = synced(v.clones, (x) => (isRec(x) ? { homeLocationId: pos(x.homeLocationId), jumpClones: int(x.jumpClones) ?? 0 } : null));
   out.assetNames = synced(v.assetNames, (x) => (isRec(x) ? Object.fromEntries(Object.entries(x).filter(([k, n]) => pos(Number(k)) && typeof n === 'string').map(([k, n]) => [k, (n as string).slice(0, 100)])) : null));
+  out.blueprints = synced(v.blueprints, readBlueprints);
+  out.jobs = synced(v.jobs, readJobs);
+  out.colonies = synced(v.colonies, readColonies);
   if (isRec(v.places)) out.places = Object.fromEntries(Object.entries(v.places).filter(([k, n]) => pos(Number(k)) && typeof n === 'string').map(([k, n]) => [k, (n as string).slice(0, 200)]));
   for (const k of Object.keys(out) as (keyof CharacterData)[]) if (out[k] === undefined) delete out[k];
   return out;

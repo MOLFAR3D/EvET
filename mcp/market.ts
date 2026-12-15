@@ -5,6 +5,7 @@ import { emptyBook } from '../src/core/orderIndex';
 import type { BookEntry, HistoryDay, HistoryEntry, Hub, TypeBook } from '../src/core/types';
 import { EsiError, type EsiClient } from '../src/data/esi';
 import { scanRegion, scanType } from '../src/data/scan';
+import { fetchAdjustedPrices, fetchCostIndices, fetchRoute, type AdjustedPrices, type CostIndices } from '../src/data/industry';
 
 interface Cached<T> { value: T; until: number }
 
@@ -13,6 +14,8 @@ export class Market {
   private histories = new Map<string, Cached<HistoryEntry>>();
   private regions = new Map<number, Cached<{ books: TypeBook[]; fetchedAt: number; lastModified: number; missing: number }>>();
   private pending = new Map<string, Promise<unknown>>();
+  private adjustedCache: AdjustedPrices | null = null;
+  private indicesCache: CostIndices | null = null;
 
   constructor(
     readonly esi: EsiClient,
@@ -53,6 +56,22 @@ export class Market {
         throw e;
       }
     });
+  }
+
+  /** CCP adjusted prices, kept until ESI's expiry. */
+  async adjusted(): Promise<AdjustedPrices> {
+    if (this.adjustedCache && this.adjustedCache.expires > this.now()) return this.adjustedCache;
+    return this.once('adjusted', async () => (this.adjustedCache = await fetchAdjustedPrices(this.esi)));
+  }
+
+  /** System cost indices, kept until ESI's expiry. */
+  async indices(): Promise<CostIndices> {
+    if (this.indicesCache && this.indicesCache.expires > this.now()) return this.indicesCache;
+    return this.once('indices', async () => (this.indicesCache = await fetchCostIndices(this.esi)));
+  }
+
+  route(from: number, to: number, safer: boolean): Promise<number[]> {
+    return this.once(`route${from}:${to}:${safer}`, () => fetchRoute(this.esi, from, to, safer ? 'Safer' : 'Shorter'));
   }
 
   /** Whole-region scan for discovery. About 400 requests: kept for ten minutes. */

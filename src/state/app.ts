@@ -451,7 +451,7 @@ export function cancelDiscovery(): void {
   discovery.set((d) => (discoveryRunning(d) ? { ...d, phase: d.ids.length ? 'done' : 'idle' } : d));
 }
 
-function scanInWorker(hub: Hub, signal: AbortSignal): Promise<Snapshot> {
+function scanInWorker(hub: Hub, signal: AbortSignal, onProgress: (p: ScanProgress) => void = (p) => discovery.set((d) => ({ ...d, scan: p }))): Promise<Snapshot> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('../data/scan.worker.ts', import.meta.url), { type: 'module' });
     const stop = () => {
@@ -466,13 +466,26 @@ function scanInWorker(hub: Hub, signal: AbortSignal): Promise<Snapshot> {
     };
     worker.onmessage = (e: MessageEvent<ScanMessage>) => {
       const m = e.data;
-      if (m.type === 'progress') discovery.set((d) => ({ ...d, scan: m.progress }));
+      if (m.type === 'progress') onProgress(m.progress);
       else if (m.type === 'done') finish(() => resolve(m.snapshot));
       else finish(() => reject(new Error(m.message)));
     };
     worker.onerror = (e) => finish(() => reject(new Error(e.message || 'Фоновий процес сканування не запустився.')));
     worker.postMessage(hub);
   });
+}
+
+/** Full order book of the current hub's region: the saved scan when it is still valid, a new scan otherwise. */
+export async function ensureSnapshot(signal: AbortSignal, onProgress: (p: ScanProgress) => void): Promise<Snapshot> {
+  const hub = currentHub();
+  let snapshot = await market.loadSnapshot(hub.stationId);
+  if (!snapshot || snapshot.expires <= Date.now() || snapshot.missingPages.length > 0) {
+    snapshot = await scanInWorker(hub, signal, onProgress);
+    await market.saveSnapshot(snapshot);
+    noteSuccess();
+  }
+  snapshotInfo.set(infoOf(snapshot));
+  return snapshot;
 }
 
 export async function startDiscovery(): Promise<void> {

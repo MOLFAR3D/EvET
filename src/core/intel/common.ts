@@ -37,6 +37,13 @@ export const SOURCES = {
   vast: wiki('Vast_Frontier_Reservoir', 'Vast Frontier Reservoir'),
   instrumental: wiki('Instrumental_Core_Reservoir', 'Instrumental Core Reservoir'),
   vital: wiki('Vital_Core_Reservoir', 'Vital Core Reservoir'),
+  manufacturing: wiki('Manufacturing', 'Manufacturing'),
+  research: wiki('Research', 'Research'),
+  invention: wiki('Invention', 'Invention'),
+  reprocessing: wiki('Reprocessing', 'Reprocessing'),
+  pi: wiki('Planetary_Industry', 'Planetary Industry'),
+  piCommodities: wiki('Planetary_Commodities', 'Planetary Commodities'),
+  reactions: wiki('Reactions', 'Reactions'),
 } as const;
 export type SourceId = keyof typeof SOURCES;
 
