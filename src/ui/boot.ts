@@ -156,6 +156,79 @@ export function playBoot(o: { preview?: boolean } = {}): BootHandle {
  * A short, quiet start sound made on the fly: a low swell, a filtered sweep with the scan and a soft chime with
  * the mark. Browsers may refuse sound before the player touches the page: then it stays silent.
  */
+/** Length in seconds of the sound graph for a play kind. */
+export const SOUND_LENGTH = { full: 2.8, minimal: 1.6, still: 1.6, none: 0 } as const;
+
+/**
+ * Schedules the start-up sound on any audio context, so the same graph can be
+ * rendered offline for loudness checks. Levels and pitches are chosen for
+ * phone speakers, which barely reproduce anything below ~150 Hz.
+ */
+export function scheduleBootSound(ctx: BaseAudioContext, play: BootPlay, t: number): void {
+  if (play === 'none') return;
+  const full = play === 'full';
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -10;
+  limiter.knee.value = 6;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.25;
+  const master = ctx.createGain();
+  master.gain.value = 0.9;
+  limiter.connect(master).connect(ctx.destination);
+
+  const env = (g: GainNode, start: number, peak: number, rise: number, end: number) => {
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(peak, start + rise);
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+  };
+  const tone = (type: OscillatorType, f0: number, f1: number, start: number, end: number, peak: number, rise: number) => {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, start);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, start + (end - start) * 0.8);
+    env(g, start, peak, rise, end);
+    o.connect(g).connect(limiter);
+    o.start(start);
+    o.stop(end + 0.05);
+  };
+
+  // Power-up swell: a rising chord of soft triangles in the range phones can play.
+  const swell = full ? 1.5 : 0.5;
+  for (const [f, v] of [[110, 0.16], [165, 0.12], [220, 0.1], [330, 0.06]] as const) tone('triangle', f, f * 1.5, t, t + swell, v, swell * 0.7);
+
+  // Scan sweep with the scan line.
+  if (full) {
+    const len = 0.9;
+    const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 4;
+    band.frequency.setValueAtTime(600, t + 0.25);
+    band.frequency.exponentialRampToValueAtTime(4000, t + 0.25 + len * 0.85);
+    const g = ctx.createGain();
+    env(g, t + 0.25, 0.35, 0.3, t + 0.25 + len);
+    src.connect(band).connect(g).connect(limiter);
+    src.start(t + 0.25);
+  }
+
+  // Chime when the mark locks in.
+  const at = t + (full ? 1.3 : 0.35);
+  for (const [f, v] of [[880, 0.3], [1320, 0.14], [1760, 0.07]] as const) tone('sine', f, f, at, at + 1.4, v, 0.015);
+}
+
+let unlockPending: (() => void) | null = null;
+
+/**
+ * Plays the start-up sound. Inside a click or key handler it always starts.
+ * At launch the browser may hold audio back until the first touch: then the
+ * chime plays on the first touch while the boot screen is still shown.
+ */
 export function bootSound(play: BootPlay): () => void {
   const Ctx = typeof window !== 'undefined' ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : undefined;
   if (!Ctx || play === 'none') return () => undefined;
@@ -165,64 +238,50 @@ export function bootSound(play: BootPlay): () => void {
   } catch {
     return () => undefined;
   }
-  const close = () => void ctx.close().catch(() => undefined);
-  const run = () => {
-    const t = ctx.currentTime + 0.02;
-    const master = ctx.createGain();
-    master.gain.value = 0.5;
-    master.connect(ctx.destination);
-    const long = play === 'full' ? 2.2 : 0.9;
-    // Low swell.
-    const low = ctx.createOscillator();
-    const lowGain = ctx.createGain();
-    low.type = 'sine';
-    low.frequency.setValueAtTime(55, t);
-    low.frequency.exponentialRampToValueAtTime(82, t + long);
-    lowGain.gain.setValueAtTime(0.0001, t);
-    lowGain.gain.exponentialRampToValueAtTime(0.08, t + long * 0.4);
-    lowGain.gain.exponentialRampToValueAtTime(0.0001, t + long);
-    low.connect(lowGain).connect(master);
-    low.start(t);
-    low.stop(t + long + 0.05);
-    // Sweep with the scan line.
-    if (play === 'full') {
-      const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.7), ctx.sampleRate);
-      const data = noise.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      const src = ctx.createBufferSource();
-      src.buffer = noise;
-      const band = ctx.createBiquadFilter();
-      band.type = 'bandpass';
-      band.Q.value = 6;
-      band.frequency.setValueAtTime(400, t + 0.3);
-      band.frequency.exponentialRampToValueAtTime(3200, t + 0.95);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t + 0.3);
-      g.gain.exponentialRampToValueAtTime(0.025, t + 0.55);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 1);
-      src.connect(band).connect(g).connect(master);
-      src.start(t + 0.3);
-    }
-    // Chime with the mark.
-    const at = t + (play === 'full' ? 1.3 : 0.3);
-    for (const [f, v] of [[880, 0.035], [1320, 0.018]] as const) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(v, at + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 1.2);
-      o.connect(g).connect(master);
-      o.start(at);
-      o.stop(at + 1.25);
-    }
+  let closed = false;
+  let started = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    removeUnlock();
+    void ctx.close().catch(() => undefined);
   };
-  if (ctx.state === 'running') run();
-  else void ctx.resume().then(() => (ctx.state === 'running' ? run() : close()), close);
-  const end = setTimeout(close, 4000);
+  let endTimer = 0;
+  const run = (kind: BootPlay) => {
+    if (started || closed) return;
+    started = true;
+    removeUnlock();
+    scheduleBootSound(ctx, kind, ctx.currentTime + 0.03);
+    clearTimeout(endTimer);
+    endTimer = window.setTimeout(close, (SOUND_LENGTH[kind] + 0.5) * 1000);
+  };
+  const onGesture = () => {
+    void ctx.resume().then(() => run('minimal'), close);
+  };
+  const removeUnlock = () => {
+    if (unlockPending !== remove) return;
+    unlockPending = null;
+    remove();
+  };
+  const remove = () => {
+    window.removeEventListener('pointerdown', onGesture, true);
+    window.removeEventListener('keydown', onGesture, true);
+  };
+  if (ctx.state === 'running') run(play);
+  else {
+    unlockPending?.();
+    unlockPending = remove;
+    window.addEventListener('pointerdown', onGesture, true);
+    window.addEventListener('keydown', onGesture, true);
+    void ctx.resume().then(() => {
+      if (ctx.state === 'running') run(play);
+    }, () => undefined);
+    // Give up if nobody touches the page while it starts.
+    endTimer = window.setTimeout(close, 6000);
+  }
   return () => {
-    clearTimeout(end);
-    setTimeout(close, 1500);
+    // The boot screen has gone: drop a pending unlock, let a playing sound finish.
+    // A tap on "Пропустити" may be the unlocking gesture, so wait a moment.
+    if (!started) window.setTimeout(() => { if (!started) close(); }, 500);
   };
 }

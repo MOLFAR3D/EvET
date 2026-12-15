@@ -38,8 +38,11 @@ function StartupPanel() {
           hint="Повна триває близько 2,5 с, коротка менше секунди. Її завжди можна пропустити дотиком або клавішею Esc. Якщо в системі ввімкнено зменшення руху, показується нерухомий кадр." />
       </div>
       <label className="check"><input type="checkbox" checked={b.sound} onChange={(e) => { set({ sound: e.target.checked }); if (e.target.checked) bootSound('minimal'); }} /> Звук запуску</label>
-      <p className="dim">Тихий синтезований звук. Типово вимкнений. Браузер може не дозволити звук до першого дотику до сторінки: тоді заставка буде беззвучною.</p>
-      <div className="toolbar"><button type="button" className="btn" onClick={() => playBoot({ preview: true })}>Переглянути заставку</button></div>
+      <p className="dim">Короткий синтезований звук, типово вимкнений. Під час запуску браузер може не дозволити звук, доки ви не торкнетеся екрана: тоді дзвін пролунає від першого дотику до заставки. Якщо не чути й кнопки «Прослухати звук», перевірте гучність медіа на телефоні.</p>
+      <div className="toolbar">
+        <button type="button" className="btn" onClick={() => playBoot({ preview: true })}>Переглянути заставку</button>
+        <button type="button" className="btn" onClick={() => bootSound('full')}>Прослухати звук</button>
+      </div>
     </Panel>
   );
 }
