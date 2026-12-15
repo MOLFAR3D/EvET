@@ -3,6 +3,7 @@ import { analyze, type Analysis } from '../core/analyze';
 import { makeBackup, readBackup, readBasket, readJournal, readOperations, readQueue, readWatchlist } from '../core/backup';
 import { BRAND, STORAGE } from '../core/brand';
 import { itemFromAnalysis, type BasketItem } from '../core/basket';
+import { effectiveBudget, withBudget, type BudgetResult, type WalletBalance } from '../core/capital';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
 import { GAS_SITES } from '../core/intel/gas';
@@ -24,6 +25,20 @@ import { createStore, localStore, persistentStore, useStore } from './store';
 // ---------- persistent player data
 
 export const settingsStore = localStore<Settings>(STORAGE.settings, sanitizeSettings);
+/** Wallet of the active character. Set by state/capsuleer.ts, which knows the characters. */
+export const walletStore = createStore<WalletBalance | null>(null);
+/** The trading budget all market pages use, see core/capital.ts. */
+export const budgetStore = createStore<BudgetResult>(effectiveBudget(settingsStore.get(), null));
+/** Settings with the effective budget. Market pages read this; only the settings page edits settingsStore. */
+export const tradeSettingsStore = createStore<Settings>(settingsStore.get());
+const recomputeBudget = () => {
+  const b = effectiveBudget(settingsStore.get(), walletStore.get());
+  const prev = budgetStore.get();
+  if (prev.budget !== b.budget || prev.source !== b.source || prev.note !== b.note || prev.fetchedAt !== b.fetchedAt) budgetStore.set(b);
+  tradeSettingsStore.set(withBudget(settingsStore.get(), budgetStore.get()));
+};
+settingsStore.subscribe(recomputeBudget);
+walletStore.subscribe(recomputeBudget);
 export const basketStore = persistentStore<BasketItem[]>('basket', [], readBasket);
 export const queueStore = persistentStore<PlannedOrder[]>('queue', [], readQueue);
 export const journalStore = persistentStore<Experiment[]>('journal', [], readJournal);
@@ -246,13 +261,13 @@ function analysisOf(id: number, input: MarketInput, settings: Settings, now: num
 
 export function getAnalysis(id: number): Analysis | null {
   const input = marketStore.get().get(id);
-  return input ? analysisOf(id, input, settingsStore.get(), clock.get()) : null;
+  return input ? analysisOf(id, input, tradeSettingsStore.get(), clock.get()) : null;
 }
 
 /** Analyses of the listed items that have data. */
 export function useAnalyses(ids: readonly number[]): ReadonlyMap<number, Analysis> {
   const data = useStore(marketStore);
-  const settings = useStore(settingsStore);
+  const settings = useStore(tradeSettingsStore);
   const now = useStore(clock);
   return useMemo(() => {
     const out = new Map<number, Analysis>();
@@ -520,7 +535,7 @@ export async function startDiscovery(): Promise<void> {
     }
     if (control.signal.aborted) return;
     snapshotInfo.set(infoOf(snapshot));
-    const pre = prefilter(snapshot.books, sde(), settingsStore.get(), filterStore.get());
+    const pre = prefilter(snapshot.books, sde(), tradeSettingsStore.get(), filterStore.get());
     discovery.set((d) => ({ ...d, pre: { rejected: pre.rejected, scanned: pre.scanned }, queue: pre.candidates, at: Date.now() }));
     await historyStage(hub, control);
   } catch (e) {
@@ -571,7 +586,7 @@ async function historyStage(hub: Hub, control: AbortController): Promise<void> {
 export function useOpportunities(): Analysis[] {
   const d = useStore(discovery);
   const filters = useStore(filterStore);
-  const settings = useStore(settingsStore);
+  const settings = useStore(tradeSettingsStore);
   const analyses = useAnalyses(d.ids);
   return useMemo(
     () => [...analyses.values()].filter((a) => passes(a, filters, settings)).sort((x, y) => y.score.total - x.score.total || x.typeId - y.typeId),
@@ -587,7 +602,7 @@ export function addToBasket(a: Analysis): void {
     toast(`${name} уже в кошику`);
     return;
   }
-  basketStore.set((b) => [...b, itemFromAnalysis(a, name, settingsStore.get(), Date.now())]);
+  basketStore.set((b) => [...b, itemFromAnalysis(a, name, tradeSettingsStore.get(), Date.now())]);
   toast(a.rec.worthwhile ? `${name} додано до кошика` : `${name} додано, але пара зараз не дає мінімального ROI`, a.rec.worthwhile ? 'ok' : 'error');
 }
 

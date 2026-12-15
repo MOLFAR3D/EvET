@@ -3,8 +3,9 @@ import type { Liquidity, Risk } from '../../core/analyze';
 import { DEFAULT_FILTERS, REJECT_LABELS, type DiscoverFilters, type RejectReason } from '../../core/discover';
 import { fmtAge, fmtDateTime, fmtPct, fmtQty, plural } from '../../core/format';
 import { OVERNIGHT, overnightCheck, overnightFilters } from '../../core/overnight';
+import { BUDGET_MODES } from '../../core/capital';
 import { CATEGORIES } from '../../core/sde';
-import { cancelDiscovery, clock, continueDiscovery, discovery, discoveryRunning, filterStore, settingsStore, snapshotInfo, startDiscovery, useOpportunities } from '../../state/app';
+import { cancelDiscovery, clock, continueDiscovery, discovery, discoveryRunning, filterStore, settingsStore, tradeSettingsStore, snapshotInfo, startDiscovery, useOpportunities } from '../../state/app';
 import { useStore } from '../../state/store';
 import { Empty, Isk, NumberInput, Panel, Progress, Segmented, Select } from '../components';
 import { legacySpec, marketSource } from '../ExportDialog';
@@ -57,7 +58,8 @@ export function Discover() {
   const set = <K extends keyof DiscoverFilters>(k: K) => (v: DiscoverFilters[K]) => filterStore.set((x) => ({ ...x, [k]: v }));
   const running = discoveryRunning(d);
   const left = d.queue.length - d.taken;
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
+  const raw = useStore(settingsStore);
   const extra = useMemo((): Column[] | undefined => f.overnight ? [
     { id: 'night', label: 'Обережний ROI', title: 'Продаж не дорожче звичного денного максимуму і ще одна зміна ціни кожного ордера', value: (a) => overnightCheck(a, s).trade?.netRoi ?? null, render: (a) => <b className="pos">{fmtPct(overnightCheck(a, s).trade?.netRoi)}</b> },
     { id: 'nightCapital', label: 'Капітал', value: (a) => a.rec.trade?.requiredCapital ?? null, render: (a) => <Isk v={a.rec.trade?.requiredCapital} /> },
@@ -86,7 +88,9 @@ export function Discover() {
           <NumberInput label="Макс. капітал (0 = без)" suffix="ISK" value={f.maxCapital} onChange={set('maxCapital')} />
           <NumberInput label="Макс. коливання (0 = без)" suffix="%" value={f.maxVolatility} onChange={set('maxVolatility')} max={1000} />
           <NumberInput label="Мін. оцінка" value={f.minScore} onChange={set('minScore')} max={100} whole />
-          <NumberInput label="Торговий бюджет" suffix="ISK" value={useStore(settingsStore).budget} onChange={(budget) => settingsStore.set((s) => ({ ...s, budget }))} />
+          {s.budgetMode === 'manual'
+            ? <NumberInput label="Торговий бюджет" suffix="ISK" value={raw.budget} onChange={(budget) => settingsStore.set((x) => ({ ...x, budget }))} />
+            : <div className="field-static"><span>Торговий бюджет</span><b className="num"><Isk v={s.budget} /></b><small className="dim">{BUDGET_MODES.find(([m]) => m === s.budgetMode)?.[1]}, змінити в <a href="#/settings">налаштуваннях</a></small></div>}
           <Select label="Ліквідність" value={f.liquidity} options={LIQUIDITY} onChange={set('liquidity')} />
           <Select label="Ризик" value={f.risk} options={RISK} onChange={set('risk')} />
         </div>

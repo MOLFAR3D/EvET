@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BACKUP_FORMAT, BACKUP_VERSION, readBackup, readSettingsFile } from '../../core/backup';
 import { BRAND, FILE_PREFIX } from '../../core/brand';
-import { fmtQty } from '../../core/format';
+import { BUDGET_MODES, capitalBreakdown } from '../../core/capital';
+import { fmtAge, fmtQty } from '../../core/format';
 import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type ScoreKey, type Settings as S } from '../../core/settings';
 import { PERIODS } from '../../core/stats';
 import { cacheCount } from '../../data/db';
-import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore } from '../../state/app';
+import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore, budgetStore, clock } from '../../state/app';
+import { accountsStore, activeStore, characterStore } from '../../state/capsuleer';
 import { applyUpdate, checkForUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
 import { BOOT_MODE_LABELS, type BootMode } from '../../core/boot';
 import { bootStore, bootSound, playBoot } from '../boot';
-import { Confirm, download, fileStamp, NumberInput, Panel, Select } from '../components';
+import { Confirm, download, fileStamp, Isk, NumberInput, Panel, Segmented, Select, Stat } from '../components';
 
 const CHECK_TEXT = {
   latest: 'У вас найновіша версія.',
@@ -18,6 +20,47 @@ const CHECK_TEXT = {
   error: 'Не вдалося перевірити: немає зв\'язку з сайтом.',
   unsupported: 'Цей браузер не підтримує оновлення у фоні. Перезавантажте сторінку, щоб отримати нову версію.',
 } as const;
+
+function CapitalPanel({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
+  const b = useStore(budgetStore);
+  const now = useStore(clock);
+  const accounts = useStore(accountsStore);
+  const active = useStore(activeStore);
+  const chars = useStore(characterStore);
+  const acc = accounts.find((a) => a.characterId === active) ?? null;
+  const orders = acc ? chars[acc.characterId]?.orders : undefined;
+  const c = capitalBreakdown(b.balance, orders?.value ?? [], b, s.budgetReserve);
+  return (
+    <Panel title="Торговий бюджет">
+      <Segmented label="Як рахувати бюджет" value={s.budgetMode} options={BUDGET_MODES} onChange={(budgetMode) => set({ budgetMode })} />
+      <div className="fields">
+        {s.budgetMode === 'walletPercent' && <NumberInput label="Відсоток гаманця" suffix="%" min={1} max={100} value={s.budgetPercent} onChange={(budgetPercent) => set({ budgetPercent })} />}
+        {s.budgetMode === 'walletReserve' && <NumberInput label="Резерв" suffix="ISK" value={s.budgetReserve} onChange={(budgetReserve) => set({ budgetReserve })} />}
+        <NumberInput label={s.budgetMode === 'manual' ? 'Торговий бюджет' : 'Бюджет, якщо гаманець невідомий'} suffix="ISK" value={s.budget} onChange={(budget) => set({ budget })} />
+      </div>
+      <dl className="stats">
+        <Stat label="Бюджет для торгівлі" tone="accent" note={b.note}><Isk v={b.budget} /></Stat>
+        {b.fetchedAt !== null && <Stat label="Баланс гаманця" note={`ESI, отримано ${fmtAge(now - b.fetchedAt)}`}><Isk v={b.balance} /></Stat>}
+      </dl>
+      {b.source === 'fallback' && <p className="notice warn">{b.note}</p>}
+      {b.budget > s.totalCapital && <p className="notice warn">Торговий бюджет більший за загальний капітал, введений у профілі.</p>}
+      {acc && b.balance !== null && (
+        <details>
+          <summary>Розбивка капіталу {acc.name}</summary>
+          <dl className="stats">
+            <Stat label="Гаманець"><Isk v={c.balance} /></Stat>
+            {c.reserve > 0 && <Stat label="Резерв" note="не йде в торгівлю"><Isk v={c.reserve} /></Stat>}
+            <Stat label="В ордерах купівлі" note={`ескроу, ${c.buyOrders} ордерів`}><Isk v={c.escrow} /></Stat>
+            <Stat label="Ще доплатити за купівлі" note="понад ескроу, якщо всі виконаються"><Isk v={c.buyOutstanding} /></Stat>
+            <Stat label="Виставлено на продаж" note={`${c.sellOrders} ордерів, за їхніми цінами до податку`}><Isk v={c.sellListed} /></Stat>
+            <Stat label="Разом" note="гаманець + ескроу + ордери продажу"><Isk v={c.total} /></Stat>
+          </dl>
+          <p className="dim">{orders ? `Ордери з ESI, отримано ${fmtAge(now - orders.fetchedAt)}. Ордери корпорації не враховано.` : 'Ордери не синхронізовано: потрібен дозвіл «Ринок».'} Майно поза ордерами тут не рахується, його оцінка на сторінці <a href="#/assets">Майно</a>.</p>
+        </details>
+      )}
+    </Panel>
+  );
+}
 
 function AppPanel() {
   const p = useStore(pwa);
@@ -119,7 +162,6 @@ export function Settings() {
           <div className="fields">
             <div className="field"><label htmlFor="profile">Назва профілю</label><span className="input"><input id="profile" maxLength={60} defaultValue={s.profileName} key={s.profileName} onBlur={(e) => set({ profileName: e.target.value })} /></span></div>
             <NumberInput label="Загальний капітал" suffix="ISK" value={s.totalCapital} onChange={(totalCapital) => set({ totalCapital })} />
-            <NumberInput label="Торговий бюджет" suffix="ISK" value={s.budget} onChange={(budget) => set({ budget })} />
             <NumberInput label="Слоти ордерів" whole min={1} max={305} value={s.orderSlots} onChange={(orderSlots) => set({ orderSlots })} />
             <NumberInput label="Мінімальний ROI" suffix="%" max={1000} value={s.minRoi} onChange={(minRoi) => set({ minRoi })} />
             <NumberInput label="Бажаний ROI" suffix="%" max={1000} value={s.preferredRoi} onChange={(preferredRoi) => set({ preferredRoi })} />
@@ -127,8 +169,8 @@ export function Settings() {
             <NumberInput label="Мінімум на предмет" suffix="ISK" value={s.minAllocation} onChange={(minAllocation) => set({ minAllocation })} />
           </div>
           <p className="dim">Слоти: 5 базових, +4 за рівень Trade, +8 за Retail, +16 за Wholesale. Для Trade III це 17.</p>
-          {s.budget > s.totalCapital && <p className="notice warn">Торговий бюджет більший за загальний капітал.</p>}
         </Panel>
+        <CapitalPanel s={s} set={set} />
         <Panel title="Податки та комісії">
           <div className="fields">
             <NumberInput label="Податок з продажу" suffix="%" max={50} value={s.fees.salesTax} onChange={(salesTax) => set({ fees: { ...s.fees, salesTax } })} />

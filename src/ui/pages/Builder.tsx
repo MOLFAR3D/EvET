@@ -3,7 +3,7 @@ import { basketTotals, itemFromAnalysis, itemNotices, tradeInput, type BasketIte
 import { maxAffordableQty } from '../../core/finance';
 import { fmtPrice, fmtQty } from '../../core/format';
 import { plainNumber } from '../../core/orderGen';
-import { basketStore, clock, go, loadItem, putInBasket, sde, settingsStore, toast, useAnalyses } from '../../state/app';
+import { basketStore, clock, go, loadItem, putInBasket, sde, tradeSettingsStore, toast, useAnalyses } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
 import { CopyButton, Empty, FlagList, FreshBadge, ItemIcon, ItemLink, ItemSearch, Panel } from '../components';
 import { FeeFields, MainFields, ModeFields, ResultLines } from '../TradeFields';
@@ -18,7 +18,7 @@ export function Builder({ arg }: { arg: string }) {
   const type = sde().types.get(id);
   const ids = useMemo(() => [id], [id]);
   const a = useAnalyses(ids).get(id) ?? null;
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
   const basket = useStore(basketStore);
   const now = useStore(clock);
   const draft = useStore(drafts).get(id);

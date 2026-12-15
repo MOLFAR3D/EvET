@@ -4,7 +4,7 @@ import { FILE_PREFIX } from '../core/brand';
 import { ASSUMPTIONS, LIMITATIONS, analysisCsv, analysisMd, analysisRecord, basketCsv, basketMd, basketRecord, contextRecord, journalCsv, journalMd, journalRecord, type ExportContext } from '../core/exports';
 import type { Experiment } from '../core/journal';
 import type { PlannedOrder } from '../core/orderGen';
-import { basketStore, currentHub, getAnalysis, journalStore, queueStore, sde, settingsStore } from '../state/app';
+import { basketStore, currentHub, getAnalysis, journalStore, queueStore, sde, tradeSettingsStore } from '../state/app';
 import { fact } from '../core/report';
 import type { ExportSpec } from './AiExport';
 
@@ -15,7 +15,7 @@ export interface ExportSource {
   md: () => string;
 }
 
-const context = (): ExportContext => ({ settings: settingsStore.get(), hub: currentHub(), now: Date.now() });
+const context = (): ExportContext => ({ settings: tradeSettingsStore.get(), hub: currentHub(), now: Date.now() });
 const basketAnalyses = (items: BasketItem[]) => new Map(items.flatMap((i) => {
   const a = getAnalysis(i.typeId);
   return a ? [[i.typeId, a] as const] : [];
@@ -23,7 +23,7 @@ const basketAnalyses = (items: BasketItem[]) => new Map(items.flatMap((i) => {
 
 export function marketSource(list: Analysis[]): ExportSource {
   const rows = () => list.map((a) => ({ name: sde().name(a.typeId), a }));
-  const s = () => settingsStore.get();
+  const s = () => tradeSettingsStore.get();
   return {
     file: `${FILE_PREFIX}-market`,
     json: () => ({ ...contextRecord(context()), items: rows().map((r) => analysisRecord(r.a, r.name, s())), basket: basketRecord(basketStore.get(), basketAnalyses(basketStore.get()), s()) }),
@@ -33,7 +33,7 @@ export function marketSource(list: Analysis[]): ExportSource {
 }
 
 export function planSource(items: BasketItem[], queue: PlannedOrder[] = queueStore.get()): ExportSource {
-  const s = () => settingsStore.get();
+  const s = () => tradeSettingsStore.get();
   return {
     file: `${FILE_PREFIX}-plan`,
     json: () => {
@@ -63,7 +63,7 @@ export function legacySpec(source: ExportSource, module: { id: string; title: st
     csv: () => source.csv(),
     build: () => {
       const hub = currentHub();
-      const s = settingsStore.get();
+      const s = tradeSettingsStore.get();
       return {
         module,
         location: [fact('Ринок', `${hub.name} (${hub.region})`, 'user', undefined, 'історія та обсяг стосуються всього регіону')],

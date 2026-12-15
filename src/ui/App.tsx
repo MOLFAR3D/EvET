@@ -1,7 +1,7 @@
 import { Component, Fragment, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { basketTotals } from '../core/basket';
 import { BRAND } from '../core/brand';
-import { apiStatus, basketStore, currentHub, queueStore, route, sde, seenVersion, settingsStore, toasts } from '../state/app';
+import { apiStatus, basketStore, currentHub, queueStore, route, sde, seenVersion, settingsStore, toasts, tradeSettingsStore } from '../state/app';
 import { applyUpdate, install, pwa } from '../pwa/register';
 import { storageProblem, useStore } from '../state/store';
 import { cx, Isk, SubNav } from './components';
@@ -45,7 +45,7 @@ function ModuleLinks({ current, badge }: { current: string; badge: (page: string
 }
 
 function TopBar() {
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
   const basket = useStore(basketStore);
   const api = useStore(apiStatus);
   const t = basketTotals(basket, s);

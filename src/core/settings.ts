@@ -1,3 +1,4 @@
+import type { BudgetMode } from './capital';
 import type { Fees, RelistPlan } from './finance';
 import type { Period } from './stats';
 
@@ -9,7 +10,13 @@ export type ScoreWeights = Record<ScoreKey, number>;
 export interface Settings {
   profileName: string;
   totalCapital: number;
+  /** Typed by the player. In the wallet modes it is the fallback while the wallet is unknown. */
   budget: number;
+  budgetMode: BudgetMode;
+  /** Percent of the wallet balance, for budgetMode 'walletPercent'. */
+  budgetPercent: number;
+  /** ISK kept aside, for budgetMode 'walletReserve'. */
+  budgetReserve: number;
   orderSlots: number;
   fees: Fees;
   relist: RelistPlan;
@@ -37,6 +44,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // Neutral placeholders: the site is public, every player enters their own amounts.
   totalCapital: 100_000_000,
   budget: 50_000_000,
+  budgetMode: 'manual',
+  budgetPercent: 50,
+  budgetReserve: 0,
   // 5 base orders plus 4 for each level of Trade III.
   orderSlots: 17,
   fees: { salesTax: 7.5, buyBroker: 2.4, sellBroker: 2.4 },
@@ -99,7 +109,7 @@ export const WEIGHT_LABELS: Record<ScoreKey, string> = {
 
 type Range = [min: number, max: number, whole?: boolean];
 const RANGES: Record<string, Range> = {
-  totalCapital: [0, 1e15], budget: [0, 1e15], orderSlots: [1, 305, true], minRoi: [0, 1000], preferredRoi: [0, 1000],
+  totalCapital: [0, 1e15], budget: [0, 1e15], budgetPercent: [1, 100], budgetReserve: [0, 1e15], orderSlots: [1, 305, true], minRoi: [0, 1000], preferredRoi: [0, 1000],
   maxAllocation: [1, 100], minAllocation: [0, 1e15], historyPerMinute: [5, 90, true], historyBatch: [10, 1000, true],
   cacheDays: [1, 120, true], staleMinutes: [5, 1440, true],
 };
@@ -132,6 +142,7 @@ export function sanitizeSettings(input: unknown): Settings {
   // The old automatic name follows the new brand, a name typed by the player stays.
   if (typeof s.profileName === 'string' && s.profileName.trim() && s.profileName !== 'ALPHA — MOLFAR') out.profileName = s.profileName.trim().slice(0, 60);
   if (s.riskProfile === 'conservative' || s.riskProfile === 'balanced' || s.riskProfile === 'aggressive') out.riskProfile = s.riskProfile;
+  if (s.budgetMode === 'walletPercent' || s.budgetMode === 'walletReserve') out.budgetMode = s.budgetMode;
   if (s.period === 7 || s.period === 30 || s.period === 90) out.period = s.period;
   if (typeof s.stationId === 'number') out.stationId = s.stationId;
   out.fullNumbers = s.fullNumbers === true;

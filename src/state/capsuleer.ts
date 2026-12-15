@@ -8,7 +8,7 @@ import type { CostMethod } from '../core/reconcile';
 import { isClientId, needsRefresh, scopesFor } from '../core/sso';
 import { resolvePlaces, syncSection, type Section, SECTION_SCOPES } from '../data/character';
 import { beginLogin, finishLogin, isCallback, refreshTokens, revokeToken, SsoError, type Tokens } from '../data/sso';
-import { esi, toast } from './app';
+import { esi, toast, walletStore } from './app';
 import { createStore, localStore, persistentStore } from './store';
 
 export const accountsStore = persistentStore<Account[]>('nexora.accounts', [], readAccounts);
@@ -43,8 +43,23 @@ export const redirectUri = (): string => `${location.origin}${location.pathname}
 
 export const authProblem = createStore<string | null>(null);
 
+/** Keeps the wallet of the active character in app state, for the budget modes that follow it. */
+function publishWallet(): void {
+  const acc = accountsStore.get().find((a) => a.characterId === activeStore.get());
+  const b = acc ? characterStore.get()[acc.characterId]?.balance : undefined;
+  const prev = walletStore.get();
+  if (!acc || !b) {
+    if (prev) walletStore.set(null);
+    return;
+  }
+  if (prev && prev.balance === b.value && prev.fetchedAt === b.fetchedAt && prev.character === acc.name) return;
+  walletStore.set({ balance: b.value, fetchedAt: b.fetchedAt, character: acc.name });
+}
+
 export async function startCapsuleer(): Promise<void> {
   await Promise.all([accountsStore.hydrate(), characterStore.hydrate()]);
+  for (const s of [accountsStore, characterStore, activeStore]) s.subscribe(publishWallet);
+  publishWallet();
   if (isCallback(location.search)) await completeLogin();
   const active = activeStore.get();
   const accounts = accountsStore.get();

@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from '../../core/settings';
 import { fmtAge, fmtDateTime, fmtPct, fmtQty, plural } from '../../core/format';
 import { summarizeJournal } from '../../core/journal';
 import {
-  apiStatus, basketStore, checkApi, clock, discovery, discoveryRunning, go, journalStore, marketStore, operationStore, queueStore, recentStore, sde, settingsStore, showCached, snapshotInfo, startDiscovery, useAnalyses, useOpportunities,
+  apiStatus, basketStore, checkApi, clock, discovery, discoveryRunning, go, journalStore, marketStore, operationStore, queueStore, recentStore, sde, tradeSettingsStore, budgetStore, showCached, snapshotInfo, startDiscovery, useAnalyses, useOpportunities,
 } from '../../state/app';
 import { accountsStore, activeStore, characterStore, omegaStore } from '../../state/capsuleer';
 import { localStore, useStore } from '../../state/store';
@@ -80,7 +80,7 @@ function useCharacter() {
 function Personal({ on }: { on: (id: SectionId) => boolean }) {
   const { acc, data } = useCharacter();
   const now = useStore(clock);
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
   const goal = useStore(omegaStore);
   const views = useMemo(() => (data?.orders ? data.orders.value.map((o) => viewOrder(o, now, null, s.fees, null)) : null), [data?.orders, now, s.fees]);
   const port = views ? summarizePortfolio(views) : null;
@@ -175,7 +175,7 @@ function Activity({ on }: { on: (id: SectionId) => boolean }) {
 }
 
 function Market({ on }: { on: (id: SectionId) => boolean }) {
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
   const basket = useStore(basketStore);
   const queue = useStore(queueStore);
   const journal = useStore(journalStore);
@@ -193,6 +193,7 @@ function Market({ on }: { on: (id: SectionId) => boolean }) {
   const running = discoveryRunning(d);
   const { acc, data: cdata } = useCharacter();
   const snap = lastSnapshot();
+  const b = useStore(budgetStore);
   const note = (k: 'totalCapital' | 'budget') => (s[k] === DEFAULT_SETTINGS[k] ? 'типове, введіть своє' : 'введено вручну');
   return (
     <>
@@ -200,11 +201,11 @@ function Market({ on }: { on: (id: SectionId) => boolean }) {
         <Panel title="Капітал" side={<a className="link" href="#/settings">Змінити</a>}>
           <dl className="stats">
             <Stat label="Загальний капітал" note={note('totalCapital')}><Isk v={s.totalCapital} /></Stat>
-            <Stat label="Торговий бюджет" note={note('budget')}><Isk v={s.budget} /></Stat>
+            <Stat label="Торговий бюджет" note={b.source === 'user' ? note('budget') : b.source === 'wallet' ? 'з гаманця персонажа' : 'гаманець невідомий, взято введене'}><Isk v={s.budget} /></Stat>
             <Stat label="Заплановано" note={fmtPct(s.budget ? (t.requiredCapital / s.budget) * 100 : 0, 0) + ' бюджету'}><Isk v={t.requiredCapital} /></Stat>
             <Stat label="Залишок бюджету" tone={t.remaining < 0 ? 'neg' : undefined}><Isk v={t.remaining} /></Stat>
           </dl>
-          <p className="dim">Гаманець гри програма не бачить: ці суми ви вводите самі.</p>
+          <p className="dim">{b.source === 'wallet' ? b.note : 'Загальний капітал ви вводите самі. Бюджет може рахуватися від гаманця персонажа: див. налаштування.'}</p>
         </Panel>
         <Panel title="План і результат">
           <dl className="stats">

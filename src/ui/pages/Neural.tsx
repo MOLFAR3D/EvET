@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { fmtAge, fmtDateTime } from '../../core/format';
 import { clientConfig, NEURAL_PROMPTS, NEURAL_TOOLS } from '../../core/neural';
 import { assertNoSecrets, buildSnapshot, SHARE_LABELS, type ShareCategory } from '../../core/snapshot';
-import { clock, operationStore, settingsStore, toast } from '../../state/app';
+import { clock, operationStore, toast, tradeSettingsStore } from '../../state/app';
 import { accountsStore, characterStore, costMethodStore, omegaStore } from '../../state/capsuleer';
 import { localStore, useStore } from '../../state/store';
 import { CopyButton, download, Panel, Stat } from '../components';
@@ -30,7 +30,7 @@ export function Neural() {
   const toggle = (c: ShareCategory) => set({ categories: p.categories.includes(c) ? p.categories.filter((x) => x !== c) : [...p.categories, c] });
   const exportSnapshot = () => {
     const snap = buildSnapshot({
-      accounts: accountsStore.get(), characters: characterStore.get(), settings: settingsStore.get(), costMethod: costMethodStore.get(),
+      accounts: accountsStore.get(), characters: characterStore.get(), settings: tradeSettingsStore.get(), costMethod: costMethodStore.get(),
       operations: operationStore.get(), omega: omegaStore.get(),
     }, p.categories, p.hidePlaces, Date.now());
     const text = JSON.stringify(snap);

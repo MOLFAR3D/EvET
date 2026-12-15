@@ -1,7 +1,7 @@
 import { breakEvenSellPrice, computeTrade, maxAffordableQty, maxBuyPrice, sellPriceForRoi, type TradeInput } from '../../core/finance';
 import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { plainNumber } from '../../core/orderGen';
-import { settingsStore } from '../../state/app';
+import { tradeSettingsStore } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
 import { CopyButton, Isk, NumberInput, Panel, Select, RoiTerm } from '../components';
 import { BUY_MODES, SELL_MODES } from '../TradeFields';
@@ -12,7 +12,7 @@ import { fact, isk, num } from '../../core/report';
 const draft = createStore<{ t: TradeInput & { additionalCosts: number; relist: NonNullable<TradeInput['relist']> }; target: number; budget: number } | null>(null);
 
 export function Calculator() {
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
   const d = useStore(draft) ?? {
     t: { buyPrice: 1_000_000, sellPrice: 1_200_000, qty: 10, buyMode: 'passive', sellMode: 'passive', fees: s.fees, additionalCosts: 0, relist: s.relist }, target: s.preferredRoi, budget: s.budget,
   };

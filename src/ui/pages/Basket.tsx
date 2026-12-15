@@ -3,7 +3,7 @@ import { optimize, type Allocation } from '../../core/allocate';
 import { basketNotices, basketTotals, itemBreakEven, itemNotices, itemResult, type BasketItem } from '../../core/basket';
 import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { experimentFromBasket } from '../../core/journal';
-import { basketStore, batch, cancelBatch, clock, go, journalStore, runBatch, settingsStore, toast, useAnalyses } from '../../state/app';
+import { basketStore, batch, cancelBatch, clock, go, journalStore, runBatch, tradeSettingsStore, toast, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
 import { Confirm, Dialog, Empty, FlagList, FreshBadge, Isk, ItemLink, NumberInput, Panel, Progress, Stat, RoiTerm } from '../components';
 import { legacySpec, planSource } from '../ExportDialog';
@@ -11,7 +11,7 @@ import { usePageExport } from '../AiExport';
 import { FeeFields, MainFields, ModeFields } from '../TradeFields';
 
 function OptimizerDialog({ proposal, items, onClose }: { proposal: Allocation; items: BasketItem[]; onClose: () => void }) {
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
   const [qty, setQty] = useState(() => new Map(proposal.lines.map((l) => [l.typeId, l.qty])));
   const [removeZero, setRemoveZero] = useState(true);
   const next = items.map((i) => ({ ...i, qty: qty.get(i.typeId) ?? i.qty }));
@@ -63,7 +63,7 @@ function OptimizerDialog({ proposal, items, onClose }: { proposal: Allocation; i
 
 export function Basket() {
   const items = useStore(basketStore);
-  const s = useStore(settingsStore);
+  const s = useStore(tradeSettingsStore);
   const b = useStore(batch);
   const now = useStore(clock);
   const ids = useMemo(() => items.map((i) => i.typeId), [items]);
