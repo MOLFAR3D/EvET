@@ -266,3 +266,14 @@ describe('industry jobs in the journal', () => {
     expect(ops[0]).toMatchObject({ kind: 'manufacturing', expenses: 80_118.83, grossRevenue: 0, output: 'T587 × 3', syncKey: 'job:7:1', end: 5000 });
   });
 });
+
+describe('blueprint cost share', () => {
+  it('spreads the price over the planned runs and never charges more than the price', async () => {
+    const { blueprintShare } = await import('../src/core/industry');
+    expect(blueprintShare(30_000_000, 10, 300)).toBe(1_000_000);
+    expect(blueprintShare(1_000, 3, 3)).toBe(1_000);
+    expect(blueprintShare(1_000, 9, 3)).toBe(1_000);
+    expect(blueprintShare(0, 5, 10)).toBe(0);
+    expect(blueprintShare(100, 1, 3)).toBe(33.33);
+  });
+});

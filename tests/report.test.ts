@@ -54,3 +54,32 @@ describe('analysis report', () => {
     expect([isk(1234.567), isk(12.345), isk(null), isk(Number.NaN)]).toEqual([1235, 12.35, null, null]);
   });
 });
+
+describe('report completeness and safety', () => {
+  it('always ends with the module request, the common limitations and the sources section', () => {
+    const r = buildReport(input({ limitations: ['Своє обмеження.'] }), { now: T, timezone: 'UTC', anonymize: false });
+    expect(r.limitations?.[0]).toBe('Своє обмеження.');
+    expect(r.limitations?.some((x) => x.includes('потенційні'))).toBe(true);
+    const md = reportMarkdown(r);
+    expect(md.indexOf('## Джерела й свіжість даних')).toBeLessThan(md.indexOf('## Завдання для ШІ'));
+    expect(md.trimEnd().endsWith('скажіть, чого саме.')).toBe(true);
+  });
+  it('shows stale and missing data as such', () => {
+    const md = reportMarkdown(buildReport(input({ sources: [{ name: 'ESI ордери', at: T - 3_600_000, freshness: 'stale' }, { name: 'SDE' }] }), { now: T, timezone: 'UTC', anonymize: false }));
+    expect(md).toContain('ESI ордери');
+    expect(md).toContain('застарілі');
+    expect(md).toContain('SDE: час невідомий');
+  });
+  it('refuses tokens hidden deep in the payload and in tables', () => {
+    const deep = input({ payload: { a: { b: [{ accessToken: 'x' }] } } });
+    expect(() => reportJson(buildReport(deep, { now: T, timezone: 'UTC', anonymize: false }))).toThrow();
+    const jwt = 'eyJhbGciOiJSUzI1NiIsImtpZCI6IkpXVC1TaWduYXR1cmUtS2V5In0.eyJzdWIiOiJDSEFSQUNURVI6RVZFOjkwMDAwMDAxIn0.c2lnbmF0dXJlc2lnbmF0dXJl';
+    const table = input({ sections: [{ title: 'T', tables: [{ title: 'x', columns: ['a'], rows: [[jwt]] }] }] });
+    expect(() => reportCsv(buildReport(table, { now: T, timezone: 'UTC', anonymize: false }))).toThrow();
+  });
+  it('anonymizes the payload as well as the text', () => {
+    const r = buildReport(input({ payload: { owner: 'Fixture Pilot', nested: ['Fixture Pilot'] } }), { now: T, timezone: 'UTC', anonymize: true });
+    expect(reportJson(r)).not.toContain('Fixture Pilot');
+    expect(reportJson(r)).not.toContain('90000001');
+  });
+});

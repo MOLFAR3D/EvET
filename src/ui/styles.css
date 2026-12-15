@@ -593,3 +593,94 @@ ul.plain { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px;
 /* field hints: one plain line under the field */
 .hint { color: var(--dim); font-size: 13px; line-height: 1.35; }
 abbr.term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+
+/* ---------- start-up sequence: transform and opacity only, so it stays on the compositor */
+.boot-seq {
+  position: fixed; inset: 0; z-index: 1000; background: radial-gradient(ellipse at 50% 46%, #0a1218 0%, var(--bg) 62%);
+  display: grid; place-items: center; overflow: hidden; color: var(--text); cursor: pointer; user-select: none;
+  transition: opacity .5s ease, transform .5s ease;
+}
+.boot-seq.out { opacity: 0; transform: scale(1.03); pointer-events: none; }
+html.booting body { overflow: hidden; }
+.boot-grid {
+  position: absolute; inset: -10%; opacity: 0;
+  background-image: linear-gradient(rgba(92,193,218,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(92,193,218,.07) 1px, transparent 1px);
+  background-size: 48px 48px; mask-image: radial-gradient(circle at 50% 46%, #000 0%, transparent 62%);
+  animation: boot-fade .9s ease .05s forwards;
+}
+.boot-core {
+  position: absolute; left: 50%; top: 46%; width: 340px; height: 340px; margin: -170px 0 0 -170px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(92,193,218,.16) 0%, rgba(92,193,218,.04) 38%, transparent 70%);
+  opacity: .35; animation: boot-core 2.4s ease-in-out forwards;
+}
+.boot-scan {
+  position: absolute; left: 0; right: 0; top: 0; height: 2px; opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(92,193,218,.75) 30%, rgba(218,228,233,.9) 50%, rgba(92,193,218,.75) 70%, transparent);
+  box-shadow: 0 0 18px 2px rgba(92,193,218,.35); animation: boot-scan .95s cubic-bezier(.5,0,.3,1) .3s forwards;
+}
+.boot-dot {
+  position: absolute; left: var(--x); top: var(--y); width: 2px; height: 2px; border-radius: 50%; background: #9fdcec; opacity: 0;
+  animation: boot-dot 2.2s ease-in-out var(--d) forwards;
+}
+.boot-frame { position: absolute; inset: 0; pointer-events: none; }
+.boot-frame span { position: absolute; width: 22px; height: 22px; border: 1px solid var(--accent-line); opacity: 0; animation: boot-fade .4s ease .45s forwards; }
+.boot-frame span:nth-child(1) { left: 24px; top: 24px; border-width: 1px 0 0 1px; }
+.boot-frame span:nth-child(2) { right: 24px; top: 24px; border-width: 1px 1px 0 0; }
+.boot-frame span:nth-child(3) { left: 24px; bottom: 24px; border-width: 0 0 1px 1px; }
+.boot-frame span:nth-child(4) { right: 24px; bottom: 24px; border-width: 0 1px 1px 0; }
+.boot-center { position: relative; display: grid; justify-items: center; gap: 10px; margin-top: -8vh; text-align: center; }
+.boot-mark { width: 84px; height: 84px; overflow: visible; }
+.boot-mark path { fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+.boot-mark .s1, .boot-mark .s2 { stroke: var(--text); stroke-width: 1.7; stroke-dasharray: 1; stroke-dashoffset: 1; animation: boot-draw .6s cubic-bezier(.6,0,.2,1) .75s forwards; }
+.boot-mark .s2 { animation-delay: .9s; }
+.boot-mark .dia { fill: var(--accent); stroke: none; opacity: 0; transform-origin: 12px 12px; transform: scale(.2) rotate(-45deg); animation: boot-dia .55s cubic-bezier(.2,.8,.2,1.2) 1.3s forwards; filter: drop-shadow(0 0 6px rgba(92,193,218,.8)); }
+.boot-name { display: flex; gap: .02em; margin: 6px 0 0; font-size: clamp(30px, 7vw, 46px); font-weight: 500; letter-spacing: .34em; padding-left: .34em; line-height: 1; }
+.boot-name span { opacity: 0; transform: translateY(6px); animation: boot-letter .45s ease calc(1.45s + var(--i) * .05s) forwards; }
+.boot-sub { color: var(--dim); font-size: 12px; letter-spacing: .32em; opacity: 0; animation: boot-fade .5s ease 1.75s forwards; }
+.boot-motto { color: var(--accent); font-size: 11px; letter-spacing: .42em; opacity: 0; animation: boot-fade .5s ease 1.95s forwards; }
+.boot-lines {
+  position: absolute; left: 50%; bottom: max(64px, 12vh); transform: translateX(-50%); width: min(420px, calc(100vw - 48px));
+  margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font: 11px/1.4 ui-monospace, 'SFMono-Regular', Consolas, monospace; letter-spacing: .08em;
+}
+.boot-lines li { display: flex; gap: 10px; min-width: 0; color: var(--dim); opacity: 0; animation: boot-fade .3s ease calc(.35s + var(--i) * .2s) forwards; }
+.boot-lines li span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+.boot-lines b { flex: none; }
+.boot-lines li span::after { content: ' ........................................'; color: var(--line-strong); }
+.boot-lines b { font-weight: 500; color: var(--dim); }
+.boot-lines b[data-state="ok"] { color: var(--accent); }
+.boot-lines b[data-state="fail"] { color: var(--red); }
+.boot-net { position: absolute; left: 0; right: 0; bottom: max(36px, 7vh); text-align: center; color: var(--amber); font: 11px ui-monospace, Consolas, monospace; letter-spacing: .1em; }
+.boot-skip { position: absolute; right: 58px; top: 18px; background: none; border: 1px solid var(--line-strong); color: var(--dim); border-radius: var(--radius); padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer; opacity: 0; animation: boot-fade .3s ease .6s forwards; }
+.boot-skip:hover, .boot-skip:focus-visible { color: var(--text); border-color: var(--accent-line); }
+
+/* Short: the mark and the name, nearly at once. */
+.boot-seq.minimal .boot-grid, .boot-seq.minimal .boot-lines li, .boot-seq.minimal .boot-skip { animation-delay: 0s; }
+.boot-seq.minimal .boot-mark .s1, .boot-seq.minimal .boot-mark .s2 { animation-duration: .35s; animation-delay: 0s; }
+.boot-seq.minimal .boot-mark .dia { animation-delay: .25s; }
+.boot-seq.minimal .boot-name span { animation-delay: calc(.3s + var(--i) * .025s); }
+.boot-seq.minimal .boot-sub { animation-delay: .45s; }
+.boot-seq.minimal .boot-motto { animation-delay: .5s; }
+.boot-seq.minimal .boot-core { animation-duration: .9s; }
+/* Still: no movement at all, only the finished frame. */
+.boot-seq.still *, .boot-seq.still { animation: none !important; transition: opacity .3s linear !important; transform: none !important; }
+.boot-seq.still .boot-grid, .boot-seq.still .boot-frame span, .boot-seq.still .boot-sub, .boot-seq.still .boot-motto, .boot-seq.still .boot-lines li, .boot-seq.still .boot-name span, .boot-seq.still .boot-skip, .boot-seq.still .boot-mark .dia { opacity: 1; }
+.boot-seq.still .boot-mark .s1, .boot-seq.still .boot-mark .s2 { stroke-dashoffset: 0; }
+.boot-seq.skipped * { animation-duration: .01s !important; animation-delay: 0s !important; }
+
+/* The interface comes on as the sequence leaves. */
+html.awaken .app { animation: boot-on .6s ease both; }
+html.awaken .app main > * { animation: boot-awaken .6s cubic-bezier(.2,.7,.2,1) both; }
+html.awaken .app main > *:nth-child(2) { animation-delay: .06s; }
+html.awaken .app main > *:nth-child(3) { animation-delay: .12s; }
+html.awaken .app main > *:nth-child(n+4) { animation-delay: .18s; }
+
+@keyframes boot-fade { to { opacity: 1; } }
+@keyframes boot-core { 0% { opacity: .2; transform: scale(.8); } 55% { opacity: .9; transform: scale(1.05); } 100% { opacity: .55; transform: scale(1); } }
+@keyframes boot-scan { 0% { opacity: 0; transform: translateY(0); } 12% { opacity: 1; } 88% { opacity: .9; } 100% { opacity: 0; transform: translateY(100vh); } }
+@keyframes boot-dot { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: .55; } 100% { opacity: .18; transform: translateY(-14px); } }
+@keyframes boot-draw { to { stroke-dashoffset: 0; } }
+@keyframes boot-dia { 60% { opacity: 1; transform: scale(1.18) rotate(0deg); } 100% { opacity: 1; transform: scale(1) rotate(0deg); } }
+@keyframes boot-letter { to { opacity: 1; transform: none; } }
+@keyframes boot-on { from { opacity: 0; } to { opacity: 1; } }
+@keyframes boot-awaken { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { html.awaken .app, html.awaken .app main > * { animation: none; } }

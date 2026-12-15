@@ -8,6 +8,8 @@ import { cacheCount } from '../../data/db';
 import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore } from '../../state/app';
 import { applyUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
+import { BOOT_MODE_LABELS, type BootMode } from '../../core/boot';
+import { bootStore, bootSound, playBoot } from '../boot';
 import { Confirm, download, fileStamp, NumberInput, Panel, Select } from '../components';
 
 function AppPanel() {
@@ -22,6 +24,22 @@ function AppPanel() {
       </div>
       {!p.canInstall && !p.installed && <p className="dim">Якщо кнопки встановлення немає, браузер не пропонує її зараз. У Chrome на Android: меню ⋮ → «Додати на головний екран» або «Установити застосунок». У Chrome і Edge на комп'ютері: значок встановлення в адресному рядку.</p>}
       <p className="dim">Встановлення й оновлення не стирають кошик, журнал, налаштування й кеш: вони лежать у сховищі цього сайту.</p>
+    </Panel>
+  );
+}
+
+function StartupPanel() {
+  const b = useStore(bootStore);
+  const set = (p: Partial<typeof b>) => bootStore.set({ ...b, ...p });
+  return (
+    <Panel title="Запуск застосунку">
+      <div className="fields">
+        <Select label="Заставка запуску" value={b.mode} options={Object.entries(BOOT_MODE_LABELS) as [BootMode, string][]} onChange={(mode) => set({ mode })}
+          hint="Повна триває близько 2,5 с, коротка менше секунди. Її завжди можна пропустити дотиком або клавішею Esc. Якщо в системі ввімкнено зменшення руху, показується нерухомий кадр." />
+      </div>
+      <label className="check"><input type="checkbox" checked={b.sound} onChange={(e) => { set({ sound: e.target.checked }); if (e.target.checked) bootSound('minimal'); }} /> Звук запуску</label>
+      <p className="dim">Тихий синтезований звук. Типово вимкнений. Браузер може не дозволити звук до першого дотику до сторінки: тоді заставка буде беззвучною.</p>
+      <div className="toolbar"><button type="button" className="btn" onClick={() => playBoot({ preview: true })}>Переглянути заставку</button></div>
     </Panel>
   );
 }
@@ -137,6 +155,7 @@ export function Settings() {
           <label className="check"><input type="checkbox" checked={s.reduceMotion} onChange={(e) => set({ reduceMotion: e.target.checked })} /> Без анімацій</label>
         </Panel>
         <AppPanel />
+        <StartupPanel />
         <Panel title="Кеш ринку">
           <div className="fields"><NumberInput label="Зберігати ринкові дані" suffix="дн." whole min={1} max={120} value={s.cacheDays} onChange={(cacheDays) => set({ cacheDays })} /></div>
           <p className="dim">{cached === null ? 'Кеш недоступний.' : `Записів у кеші: ${fmtQty(cached)}.`} Вік даних завжди видно поруч із цінами.</p>
