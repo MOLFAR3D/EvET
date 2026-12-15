@@ -18,7 +18,7 @@ import { destinationText, originText, sizeOf, WORMHOLES } from '../src/core/inte
 import { matches } from '../src/core/intel/common';
 import { totalLoot, valueLoot } from '../src/core/loot';
 import {
-  ALPHA_LIMITS, GAS_MODULES, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, planSite,
+  ALPHA_LIMITS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, iceModulesFor, iceYield, moduleSlots, oreModulesFor, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, planSite,
   type GasKind, type MiningShip, type OreKind, type Resource,
 } from '../src/core/mining';
 import { omegaProgress, PLEX_REGION_ID, PLEX_TYPE_ID } from '../src/core/omega';
@@ -501,7 +501,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     return { meta: marketMeta(hub, { method: 'best buy order after tax per m³; compressed value counted per m³ of raw ore', kinds: ORE_KIND_LABELS }), ores: await priceList(ORES.filter((o) => o.kind === kind), hub) };
   }, true);
 
-  const shipArg = z.string().max(60).optional().describe('Venture, Pioneer, Pioneer Consortium Issue, Prospect or Retriever');
+  const shipArg = z.string().max(60).optional().describe(`One of: ${MINING_SHIPS.map((x) => x.name).join(', ')}. Default: Venture.`);
   const shipOf = (n?: string): MiningShip => {
     if (!n) return MINING_SHIPS[0]!;
     const s = MINING_SHIPS.find((x) => x.name.toLowerCase() === n.toLowerCase());
@@ -521,24 +521,29 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
   };
 
   tool('get_mining_ship_presets', 'Mining ships, laser and strip miner modules, mining upgrades and gas modules NEXORA can calculate, from CCP static data.', {}, () => ({
-    meta: { source: 'CCP static data export' }, ships: MINING_SHIPS, oreModules: ORE_MODULES, upgrades: MINING_UPGRADES, gasModules: GAS_MODULES, alphaLimits: ALPHA_LIMITS,
+    meta: { source: 'CCP static data export' }, ships: MINING_SHIPS, oreModules: ORE_MODULES, upgrades: MINING_UPGRADES, iceModules: ICE_MODULES, iceUpgrades: ICE_UPGRADES, gasModules: GAS_MODULES, alphaLimits: ALPHA_LIMITS,
   }));
 
-  const mine = (ship: MiningShip, moduleName: string | undefined, count: number | undefined, upgrades: string[] | undefined, skills: Record<string, number>) => {
-    const module = moduleName ? ORE_MODULES.find((m) => m.name.toLowerCase() === moduleName.toLowerCase()) : ORE_MODULES.find((m) => m.required.every(([s, l]) => (skills[s] ?? 0) >= l)) ?? ORE_MODULES[0]!;
-    if (!module) throw new Problem(`Модуль «${moduleName}» невідомий.`);
-    const ups = (upgrades ?? []).map((u) => MINING_UPGRADES.find((x) => x.name.toLowerCase() === u.toLowerCase())?.id).filter((x): x is number => !!x);
-    return { module, y: oreYield({ ship, module, count: count ?? Math.max(ship.turrets, ship.highSlots), upgrades: ups, skills }) };
+  /** Ore or ice on one ship: only modules the hull can fit, as many as it has places for unless asked. */
+  const mine = (ship: MiningShip, moduleName: string | undefined, count: number | undefined, upgrades: string[] | undefined, skills: Record<string, number>, ice = false) => {
+    const fits = ice ? iceModulesFor(ship) : oreModulesFor(ship);
+    if (!fits.length) throw new Problem(`${ship.name} не має місць для ${ice ? 'інструментів льоду' : 'цих модулів'}.`);
+    const module = moduleName ? fits.find((m) => m.name.toLowerCase() === moduleName.toLowerCase()) : fits.find((m) => m.required.every(([s, l]) => (skills[s] ?? 0) >= l)) ?? fits[0]!;
+    if (!module) throw new Problem(`${ship.name} не ставить «${moduleName}». Підходять: ${fits.map((m) => m.name).join(', ')}.`);
+    const list = ice ? ICE_UPGRADES : MINING_UPGRADES;
+    const ups = (upgrades ?? []).map((u) => list.find((x) => x.name.toLowerCase() === u.toLowerCase())?.id).filter((x): x is number => !!x);
+    const n = Math.min(count ?? moduleSlots(ship), moduleSlots(ship));
+    return { module, y: ice ? iceYield({ ship, module, count: n, upgrades: ups, skills }) : oreYield({ ship, module, count: n, upgrades: ups, skills }) };
   };
 
-  tool('calculate_mining_profitability', 'm³ per hour, hold filling time and potential ISK per hour mining one ore. Without boosts, implants and travel.', {
+  tool('calculate_mining_profitability', 'm³ per hour, hold filling time and potential ISK per hour mining one ore or ice, with ship bonuses to yield and cycle time from CCP static data. Without boosts, implants, rigs and travel.', {
     ore: z.string().min(2).max(60), ship: shipArg, module: z.string().max(60).optional(), count: z.number().int().min(1).max(8).optional(), upgrades: z.array(z.string().max(60)).max(3).optional(), skills: skillsArg, character: who, hub: hubArg,
   }, async (a) => {
     const ore = ORES.find((o) => o.name.toLowerCase() === a.ore.toLowerCase());
     if (!ore) throw new Problem(`Руда «${a.ore}» невідома.`);
     const hub = hubOf(a.hub);
     const { skills, source } = skillsOf(a.skills, a.character);
-    const { module, y } = mine(shipOf(a.ship), a.module, a.count, a.upgrades, skills);
+    const { module, y } = mine(shipOf(a.ship), a.module, a.count, a.upgrades, skills, ore.kind === 'ice');
     const v = await valueOf(ore, hub);
     const best = Math.max(v.rawNetPerM3 ?? -Infinity, v.compressedNetPerRawM3 ?? -Infinity);
     return { meta: marketMeta(hub, { skills: source, assumptions: ['No fleet boosts, implants, travel or hauling time.', 'Critical cycles counted at their average gain.'] }), module: module.name, yield: y, price: v, potentialIskPerHour: Number.isFinite(best) ? Math.round(y.perHour * best) : null };
@@ -547,7 +552,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
   tool('compare_ore_profitability', 'Potential ISK per hour of every ore of one kind with the same ship, module and skills.', { kind: oreKindArg, ship: shipArg, module: z.string().max(60).optional(), skills: skillsArg, character: who, hub: hubArg }, async (a) => {
     const hub = hubOf(a.hub);
     const { skills, source } = skillsOf(a.skills, a.character);
-    const { module, y } = mine(shipOf(a.ship), a.module, undefined, undefined, skills);
+    const { module, y } = mine(shipOf(a.ship), a.module, undefined, undefined, skills, a.kind === 'ice');
     const prices = await priceList(ORES.filter((o) => o.kind === a.kind), hub);
     const rows = prices.map((p) => {
       if ('error' in p) return p;

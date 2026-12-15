@@ -6,7 +6,7 @@ import { itemFromAnalysis, type BasketItem } from '../core/basket';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
 import { GAS_SITES } from '../core/intel/gas';
-import { GAS_KINDS, GAS_MODULES, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
+import { GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
 import type { Operation } from '../core/operations';
 import type { PlannedOrder } from '../core/orderGen';
 import type { ParseResult } from '../core/parseList';
@@ -53,10 +53,13 @@ export interface MiningPrefs {
   gasSiteId: string;
   /** Gas sites shown: one kind or all. */
   gasFilter: GasKind | 'all';
+  iceModuleId: number;
+  iceUpgrades: number[];
 }
 const DEFAULT_MINING: MiningPrefs = {
   oreKind: 'classic', gasKind: 'mykoserocin', shipId: MINING_SHIPS[0]!.id, moduleId: ORE_MODULES[0]!.id, count: null, upgrades: [], skills: {}, oreId: 0,
   gasShipId: MINING_SHIPS[0]!.id, gasModuleId: GAS_MODULES[0]!.id, gasCount: null, gasSiteId: GAS_SITES[0]!.id, gasFilter: 'all',
+  iceModuleId: ICE_MODULES[0]!.id, iceUpgrades: [],
 };
 const level = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 5;
 /** Choices of the ore and gas pages. Only known values survive a read. */
@@ -70,6 +73,8 @@ export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
     moduleId: ORE_MODULES.some((x) => x.id === r.moduleId) ? (r.moduleId as number) : DEFAULT_MINING.moduleId,
     count: Number.isInteger(r.count) && (r.count as number) >= 0 && (r.count as number) <= 8 ? (r.count as number) : null,
     upgrades: readIds(r.upgrades).filter((id) => MINING_UPGRADES.some((u) => u.id === id)).slice(0, 3),
+    iceModuleId: ICE_MODULES.some((x) => x.id === r.iceModuleId) ? (r.iceModuleId as number) : DEFAULT_MINING.iceModuleId,
+    iceUpgrades: readIds(r.iceUpgrades).filter((id) => ICE_UPGRADES.some((u) => u.id === id)).slice(0, 3),
     skills,
     oreId: Number.isSafeInteger(r.oreId) ? (r.oreId as number) : 0,
     gasShipId: MINING_SHIPS.some((x) => x.id === r.gasShipId) ? (r.gasShipId as number) : DEFAULT_MINING.gasShipId,

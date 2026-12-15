@@ -82,3 +82,36 @@ describe('ore yield', () => {
     expect(y.missing.map((m) => m[0])).toEqual(expect.arrayContaining(['Mining Frigate', 'Mining']));
   });
 });
+
+describe('barges, exhumers and ice', async () => {
+  const m = await import('../src/core/mining');
+  const ship = (n: string) => m.MINING_SHIPS.find((s) => s.name === n)!;
+  it('fits strip miners and ice harvesters only on barges', () => {
+    expect(m.oreModulesFor(ship('Hulk'))).toEqual(m.STRIP_MINERS);
+    expect(m.oreModulesFor(ship('Venture'))).toEqual(m.LASERS);
+    expect(m.iceModulesFor(ship('Covetor'))).toEqual(m.ICE_HARVESTERS);
+    expect(m.iceModulesFor(ship('Endurance'))).toEqual(m.ICE_LASERS);
+    expect(m.moduleSlots(ship('Hulk'))).toBe(2);
+  });
+  it('shortens the strip miner cycle by the ship bonuses from the SDE', () => {
+    const strip = m.STRIP_MINERS[0]!;
+    const y = m.oreYield({ ship: ship('Hulk'), module: strip, count: 2, upgrades: [], skills: { Exhumers: 5 } });
+    // Hulk: role 15 % and Exhumers 3 % per level.
+    expect(y.cycle).toBeCloseTo(strip.cycle * 0.85 * 0.85, 6);
+    const laser = m.oreYield({ ship: ship('Venture'), module: m.LASERS[0]!, count: 2, upgrades: [], skills: {} });
+    expect(laser.cycle).toBe(m.LASERS[0]!.cycle);
+  });
+  it('counts ice by blocks per cycle', () => {
+    const y = m.iceYield({ ship: ship('Covetor'), module: m.ICE_HARVESTERS[0]!, count: 2, upgrades: [], skills: { 'Ice Harvesting': 5, 'Mining Barge': 5 } });
+    // 240 s × (1 − 30 %) role × (1 − 25 %) skill × (1 − 15 %) Mining Barge.
+    expect(y.cycle).toBeCloseTo(107.1, 6);
+    expect(y.blocksPerHour).toBeCloseTo(7200 / 107.1, 6);
+    expect(y.perHour).toBeCloseTo((7200 / 107.1) * 1000, 3);
+    const up = m.iceYield({ ship: ship('Covetor'), module: m.ICE_HARVESTERS[0]!, count: 2, upgrades: [m.ICE_UPGRADES[1]!.id], skills: { 'Ice Harvesting': 5, 'Mining Barge': 5 } });
+    expect(up.cycle).toBeCloseTo(107.1 * 0.91, 6);
+    expect(m.iceYield({ ship: ship('Venture'), module: m.ICE_HARVESTERS[0]!, count: 2, upgrades: [], skills: {} }).count).toBe(0);
+  });
+  it('knows Alpha clones cannot harvest ice', () => {
+    expect(m.ALPHA_LIMITS['Ice Harvesting']).toBe(0);
+  });
+});

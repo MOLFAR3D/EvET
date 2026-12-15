@@ -60,6 +60,12 @@ export interface MiningShip {
   gasTimeRole: number;
   /** Percent of cycle reduction per skill level. */
   gasTimeSkills: [skill: string, percent: number][];
+  /** Percent, cycle reduction of strip miners: role bonus and per skill level. */
+  oreTimeRole: number;
+  oreTimeSkills: [skill: string, percent: number][];
+  /** Percent, cycle reduction of ice harvesters and ice mining lasers. */
+  iceTimeRole: number;
+  iceTimeSkills: [skill: string, percent: number][];
 }
 
 export interface MiningModule {
@@ -80,15 +86,32 @@ export interface MiningModule {
 export interface MiningUpgrade {
   id: number;
   name: string;
-  /** Percent to mining laser yield. */
+  /** Percent: mining laser yield, or for ice upgrades the cycle reduction. */
   bonus: number;
 }
 
 export const MINING_SHIPS = gen.ships as unknown as MiningShip[];
-export const ORE_MODULES = [...gen.modules.laser, ...gen.modules.strip] as unknown as MiningModule[];
+export const LASERS = gen.modules.laser as unknown as MiningModule[];
+export const STRIP_MINERS = gen.modules.strip as unknown as MiningModule[];
+export const ORE_MODULES = [...LASERS, ...STRIP_MINERS];
+export const ICE_HARVESTERS = gen.modules.iceHarvester as unknown as MiningModule[];
+export const ICE_LASERS = gen.modules.iceLaser as unknown as MiningModule[];
+export const ICE_MODULES = [...ICE_HARVESTERS, ...ICE_LASERS];
+export const ICE_UPGRADES = gen.ice.upgrades as MiningUpgrade[];
+/** Percent of ice cycle per level of Ice Harvesting. */
+export const ICE_SKILL_PERCENT = gen.ice.skillPercent;
+export const ICE_SKILL = 'Ice Harvesting';
 export const MINING_UPGRADES = gen.upgrades as MiningUpgrade[];
 /** Highest level an Alpha clone can train, lowest over the four races. */
 export const ALPHA_LIMITS = gen.alpha as Record<string, number>;
+
+/** Mining barges and exhumers: strip miners and ice harvesters in high slots, no turrets. */
+export const isBarge = (ship: MiningShip) => ship.required.some(([s]) => s === 'Mining Barge' || s === 'Exhumers');
+/** Ore modules the ship can fit: strip miners on barges, mining lasers on turret hardpoints. */
+export const oreModulesFor = (ship: MiningShip): MiningModule[] => (isBarge(ship) ? STRIP_MINERS : ship.turrets > 0 ? LASERS : []);
+export const iceModulesFor = (ship: MiningShip): MiningModule[] => (isBarge(ship) ? ICE_HARVESTERS : ship.turrets > 0 ? ICE_LASERS : []);
+/** Modules of one kind the ship carries at most. */
+export const moduleSlots = (ship: MiningShip) => (isBarge(ship) ? ship.highSlots : ship.turrets);
 
 /** Skills with a flat 5% ore yield per level for every ship. */
 export const YIELD_SKILLS = ['Mining', 'Astrogeology'] as const;
@@ -107,6 +130,8 @@ export interface YieldInput {
 export interface YieldResult {
   /** m³ of one module in one cycle, with ship, skills and upgrades. */
   perCycle: number;
+  /** Seconds, with the cycle bonuses of the ship. */
+  cycle: number;
   /** m³ per hour of all modules, with the average gain of critical cycles. */
   perHour: number;
   /** Minutes to fill the ore hold before hold skills. Null when nothing is mined. */
@@ -120,7 +145,7 @@ const level = (skills: Record<string, number>, name: string) => Math.max(0, Math
 
 /**
  * Bonuses multiply, as in the game's attribute system. Mining laser upgrades are counted without a stacking
- * penalty. Not included: implants, boosters, fleet boosts, Mining Precision and duration bonuses of barges.
+ * penalty. Strip miner cycle bonuses of barges and exhumers are counted. Not included: implants, boosters, fleet boosts.
  */
 export function oreYield(x: YieldInput): YieldResult {
   const lv = (n: string) => level(x.skills, n);
@@ -131,11 +156,57 @@ export function oreYield(x: YieldInput): YieldResult {
   const perCycle = x.module.amount * factor;
   const count = Math.max(0, Math.trunc(x.count));
   const crit = 1 + (x.module.critChance / 100) * (x.module.critBonus / 100);
-  const perHour = x.module.cycle > 0 ? (count * perCycle * crit * 3600) / x.module.cycle : 0;
+  const strip = STRIP_MINERS.some((m) => m.id === x.module.id);
+  let cycle = x.module.cycle * (strip ? 1 - x.ship.oreTimeRole / 100 : 1);
+  if (strip) for (const [s, p] of x.ship.oreTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
+  const perHour = cycle > 0 ? (count * perCycle * crit * 3600) / cycle : 0;
   let hold = x.ship.hold;
   for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
   const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
-  return { perCycle, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()] };
+  return { perCycle, cycle, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()] };
+}
+
+// ---------- ice
+
+export interface IceYieldInput {
+  ship: MiningShip;
+  module: MiningModule;
+  count: number;
+  /** Ids of fitted ice harvester upgrades. */
+  upgrades: number[];
+  skills: Record<string, number>;
+}
+
+export interface IceYieldResult {
+  /** Seconds of one cycle with ship, skill and upgrades. */
+  cycle: number;
+  count: number;
+  /** Blocks of ice per hour, and their m³. */
+  blocksPerHour: number;
+  perHour: number;
+  fillMinutes: number | null;
+  hold: number;
+  fits: boolean;
+  missing: [skill: string, level: number][];
+}
+
+/**
+ * Every cycle gives one block of ice (EVE University wiki), so only the cycle counts. Reductions multiply;
+ * upgrades are counted without a stacking penalty, like mining laser upgrades. Not included: rigs, implants, boosts.
+ */
+export function iceYield(x: IceYieldInput): IceYieldResult {
+  const lv = (n: string) => level(x.skills, n);
+  const fits = iceModulesFor(x.ship).some((m) => m.id === x.module.id);
+  const count = fits ? Math.max(0, Math.min(Math.trunc(x.count), moduleSlots(x.ship))) : 0;
+  let cycle = x.module.cycle * (1 - x.ship.iceTimeRole / 100) * (1 - (ICE_SKILL_PERCENT * lv(ICE_SKILL)) / 100);
+  for (const [s, p] of x.ship.iceTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
+  for (const id of x.upgrades) cycle *= 1 - (ICE_UPGRADES.find((u) => u.id === id)?.bonus ?? 0) / 100;
+  const blocksPerHour = cycle > 0 ? (count * 3600) / cycle : 0;
+  const perHour = blocksPerHour * x.module.amount;
+  let hold = x.ship.hold;
+  for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
+  const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
+  return { cycle, count, blocksPerHour, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, fits, missing: [...new Map(missing.map((m) => [m[0], m])).values()] };
 }
 
 // ---------- gas
@@ -146,7 +217,6 @@ export const GAS_HARVESTERS = gen.modules.harvester as unknown as MiningModule[]
 export const GAS_MODULES = [...GAS_SCOOPS, ...GAS_HARVESTERS];
 export const GAS_SKILL = 'Gas Cloud Harvesting';
 
-const isBarge = (ship: MiningShip) => ship.required.some(([s]) => s === 'Mining Barge');
 /** Modules the ship can fit at all. */
 export const gasModulesFor = (ship: MiningShip): MiningModule[] => (isBarge(ship) ? GAS_HARVESTERS : ship.turrets > 0 ? GAS_SCOOPS : []);
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { valueOfVolume } from '../../core/finance';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import {
-  ALPHA_LIMITS, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, priceIds, YIELD_SKILLS,
+  ALPHA_LIMITS, ICE_SKILL, ICE_UPGRADES, iceModulesFor, iceYield, isBarge, MINING_SHIPS, MINING_UPGRADES, moduleSlots, ORE_KIND_LABELS, ORE_KINDS, oreModulesFor, ORES, oreYield, priceIds, YIELD_SKILLS,
   type OreKind, type Resource,
 } from '../../core/mining';
 import { compressedPerRawM3, valueResource, type ResourceValue } from '../../core/resource';
@@ -130,51 +130,65 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
   );
 }
 
-const skillsOf = (p: MiningPrefs) => {
+const skillsOf = (p: MiningPrefs, ice: boolean) => {
   const ship = MINING_SHIPS.find((s) => s.id === p.shipId) ?? MINING_SHIPS[0]!;
-  const module = ORE_MODULES.find((m) => m.id === p.moduleId) ?? ORE_MODULES[0]!;
-  const names = [...new Set([...YIELD_SKILLS, ...ship.oreSkills.map((s) => s[0]), ...ship.holdSkills.map((s) => s[0]), ...ship.required.map((s) => s[0]), ...module.required.map((s) => s[0])])];
-  return { ship, module, names };
+  const fits = ice ? iceModulesFor(ship) : oreModulesFor(ship);
+  // A module the ship cannot fit is replaced by the first one it can, so the numbers never mix hulls and tools.
+  const module = fits.find((m) => m.id === (ice ? p.iceModuleId : p.moduleId)) ?? fits[0] ?? null;
+  const own = ice ? [ICE_SKILL, ...ship.iceTimeSkills.map((s) => s[0])] : [...YIELD_SKILLS, ...ship.oreSkills.map((s) => s[0]), ...ship.oreTimeSkills.map((s) => s[0])];
+  const names = [...new Set([...own, ...ship.holdSkills.map((s) => s[0]), ...ship.required.map((s) => s[0]), ...(module?.required.map((s) => s[0]) ?? [])])];
+  return { ship, module, fits, names };
 };
 
-function Calculator({ rows }: { rows: ResourceRow[] }) {
+function Calculator({ rows, ice }: { rows: ResourceRow[]; ice: boolean }) {
   const p = useStore(miningStore);
   const set = (patch: Partial<MiningPrefs>) => miningStore.set((x) => ({ ...x, ...patch }));
-  const { ship, module, names } = skillsOf(p);
+  const { ship, module, fits, names } = skillsOf(p, ice);
   const level = (n: string) => p.skills[n] ?? ALPHA_LIMITS[n] ?? 0;
   const skills = Object.fromEntries(names.map((n) => [n, level(n)]));
-  const count = p.count ?? (ship.turrets || ship.highSlots);
-  const y = oreYield({ ship, module, count, upgrades: p.upgrades, skills });
+  const count = Math.min(p.count ?? moduleSlots(ship), moduleSlots(ship));
+  const ore = module && !ice ? oreYield({ ship, module, count, upgrades: p.upgrades, skills }) : null;
+  const icy = module && ice ? iceYield({ ship, module, count, upgrades: p.iceUpgrades, skills }) : null;
+  const y = ore ?? icy;
   const priced = rows.filter((r) => r.best !== null);
   const target = priced.find((r) => r.r.id === p.oreId) ?? priced[0] ?? null;
-  const perHour = target ? valueOfVolume(y.perHour, target.best) : null;
+  const perHour = target && y ? valueOfVolume(y.perHour, target.best) : null;
+  const upgrades = ice ? ICE_UPGRADES : MINING_UPGRADES;
+  const chosen = ice ? p.iceUpgrades : p.upgrades;
+  const toggle = (id: number) => {
+    const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id].slice(-3);
+    set(ice ? { iceUpgrades: next } : { upgrades: next });
+  };
   return (
-    <Panel title="Калькулятор видобутку">
+    <Panel title={ice ? 'Калькулятор льоду' : 'Калькулятор видобутку'}>
       <div className="fields">
         <Select label="Корабель" value={ship.id} options={MINING_SHIPS.map((s) => [s.id, s.name] as const)} onChange={(shipId) => set({ shipId, count: null })} />
-        <Select label="Модуль" value={module.id} options={ORE_MODULES.map((m) => [m.id, m.name] as const)} onChange={(moduleId) => set({ moduleId })} />
-        <NumberInput label="Скільки модулів" whole min={0} max={8} value={count} onChange={(n) => set({ count: n })} />
-        <Select label="Руда для оцінки" value={target?.r.id ?? 0} options={priced.length ? priced.map((r) => [r.r.id, r.r.name] as const) : [[0, 'спершу оновіть ціни'] as const]} onChange={(oreId) => set({ oreId })} />
+        {module && <Select label="Модуль" value={module.id} options={fits.map((m) => [m.id, m.name] as const)} onChange={(id) => set(ice ? { iceModuleId: id } : { moduleId: id })} />}
+        <NumberInput label="Скільки модулів" whole min={0} max={moduleSlots(ship)} value={count} onChange={(n) => set({ count: n })} />
+        <Select label={ice ? 'Лід для оцінки' : 'Руда для оцінки'} value={target?.r.id ?? 0} options={priced.length ? priced.map((r) => [r.r.id, r.r.name] as const) : [[0, 'спершу оновіть ціни'] as const]} onChange={(oreId) => set({ oreId })} />
       </div>
-      <p className="dim">Кількість модулів перевірте у вікні корабля: для барж SDE не дає числа турелей, тому стоїть кількість верхніх слотів.</p>
+      {!module && <p className="notice warn">{ship.name} не має місць для {ice ? 'інструментів льоду' : 'цих модулів'}.</p>}
+      <p className="dim">{isBarge(ship) ? `Баржі й ексгумери ставлять ${ice ? 'Ice Harvester' : 'strip miner'} у верхні слоти: їх ${ship.highSlots}.` : `Модулі стоять на турелях: їх ${ship.turrets}.`} Бонуси корабля до виходу й тривалості циклу взято з SDE.</p>
       <div className="fields">
         <SkillSource names={names} />
         {names.map((n) => <NumberInput key={n} label={`${n}${ALPHA_LIMITS[n] !== undefined ? `, Alpha до ${ALPHA_LIMITS[n]}` : ''}`} whole min={0} max={5} value={level(n)} onChange={(v) => set({ skills: { ...p.skills, [n]: v } })} />)}
       </div>
-      <div className="chips" role="group" aria-label="Mining Laser Upgrade">
-        {MINING_UPGRADES.map((u) => (
-          <button key={u.id} type="button" aria-pressed={p.upgrades.includes(u.id)} onClick={() => set({ upgrades: p.upgrades.includes(u.id) ? p.upgrades.filter((x) => x !== u.id) : [...p.upgrades, u.id].slice(-3) })}>{u.name} +{u.bonus}%</button>
-        ))}
+      <div className="chips" role="group" aria-label={ice ? 'Ice Harvester Upgrade' : 'Mining Laser Upgrade'}>
+        {upgrades.map((u) => <button key={u.id} type="button" aria-pressed={chosen.includes(u.id)} onClick={() => toggle(u.id)}>{u.name} {ice ? '−' : '+'}{u.bonus}%</button>)}
       </div>
-      <dl className="stats">
-        <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(module.cycle)} с`}>{fmtQty(Math.round(y.perCycle * 10) / 10)} м³</Stat>
-        <Stat label="За годину" note="разом із середнім внеском критичних циклів">{fmtQty(Math.round(y.perHour))} м³</Stat>
-        <Stat label="Трюм заповниться" note={`${fmtQty(Math.round(y.hold))} м³`}>{y.fillMinutes === null ? '—' : `${fmtQty(Math.round(y.fillMinutes))} хв`}</Stat>
-        <Stat label="Потенційно за годину" tone="accent" note={target ? `${target.r.name}, ${target.bestForm === 'compressed' ? 'стиснена' : 'сира'}, продаж у ордери купівлі` : 'немає цін'}>{perHour === null ? '—' : `${fmtPrice(perHour)} ISK`}</Stat>
-      </dl>
-      {y.missing.length > 0 && <p className="notice warn">Не вистачає навичок: {y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}.</p>}
-      {module.residueChance > 0 && <p className="notice info">{module.name} з імовірністю {module.residueChance}% за цикл знищує додатково {module.residueMultiplier}× видобутого в астероїді. Ваш видобуток від цього не менший, але поле вичерпується швидше.</p>}
-      <p className="dim">Не враховано: імпланти, бустери, флотові бонуси, Mining Precision, бонуси барж до тривалості циклу, переліт і розвантаження. Покращення лазерів пораховано без штрафу за стекування. Це оцінка за поточними цінами, а не обіцянка доходу.</p>
+      {y && (
+        <dl className="stats">
+          {ore && <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(ore.cycle * 10) / 10)} с`}>{fmtQty(Math.round(ore.perCycle * 10) / 10)} м³</Stat>}
+          {icy && <Stat label="Цикл" note="один блок 1 000 м³ за цикл">{fmtQty(Math.round(icy.cycle * 10) / 10)} с</Stat>}
+          {icy && <Stat label="Блоків за годину">{fmtQty(Math.round(icy.blocksPerHour * 10) / 10)}</Stat>}
+          <Stat label="За годину" note={ore ? 'разом із середнім внеском критичних циклів' : undefined}>{fmtQty(Math.round(y.perHour))} м³</Stat>
+          <Stat label="Трюм заповниться" note={`${fmtQty(Math.round(y.hold))} м³`}>{y.fillMinutes === null ? '—' : `${fmtQty(Math.round(y.fillMinutes))} хв`}</Stat>
+          <Stat label="Потенційно за годину" tone="accent" note={target ? `${target.r.name}, ${target.bestForm === 'compressed' ? 'стиснена' : 'сира'}, продаж у ордери купівлі` : 'немає цін'}>{perHour === null ? '—' : `${fmtPrice(perHour)} ISK`}</Stat>
+        </dl>
+      )}
+      {y && y.missing.length > 0 && <p className="notice warn">Не вистачає навичок: {y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}.{ice && ALPHA_LIMITS[ICE_SKILL] === 0 ? ' Ice Harvesting недоступний клонам Alpha.' : ''}</p>}
+      {module && !ice && module.residueChance > 0 && <p className="notice info">{module.name} з імовірністю {module.residueChance}% за цикл знищує додатково {module.residueMultiplier}× видобутого в астероїді. Ваш видобуток від цього не менший, але поле вичерпується швидше.</p>}
+      <p className="dim">Не враховано: імпланти, бустери, ріги, флотові бонуси, переліт і розвантаження. Покращення пораховано без штрафу за стекування. Це оцінка за поточними цінами, а не обіцянка доходу.</p>
     </Panel>
   );
 }
@@ -188,7 +202,7 @@ export function Ore() {
   return (
     <>
       <ResourceTable<OreKind> owner="ore" title="Руда" lead="Скільки дає кубометр руди в сирому й стисненому вигляді за поточними ордерами, і скільки накопає ваш корабель." list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} />
-      <Calculator rows={rows} />
+      <Calculator rows={rows} ice={p.oreKind === 'ice'} />
     </>
   );
 }

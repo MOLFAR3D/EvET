@@ -55,7 +55,7 @@ const wormholes = types.filter((t) => t.groupID === 988 && /^Wormhole [A-Z]\d{3}
 // ---------- ships
 const plain = (s) => (s ?? '').replace(/<[^>]+>/g, '');
 const bonusOf = new Map(bonuses.map((b) => [b.typeID, b]));
-const ships = ['Venture', 'Pioneer', 'Pioneer Consortium Issue', 'Prospect', 'Retriever'].map((name) => {
+const ships = ['Venture', 'Pioneer', 'Pioneer Consortium Issue', 'Prospect', 'Endurance', 'Procurer', 'Retriever', 'Covetor', 'Skiff', 'Mackinaw', 'Hulk'].map((name) => {
   const t = need(published.get(name), name);
   const d = dogma.get(t.typeID);
   const b = need(bonusOf.get(t.typeID), `bonuses of ${name}`);
@@ -66,6 +66,9 @@ const ships = ['Venture', 'Pioneer', 'Pioneer Consortium Issue', 'Prospect', 'Re
     id: t.typeID, name, hold: need(d.generalMiningHoldCapacity, `hold of ${name}`), turrets: d.turretSlotsLeft ?? 0, highSlots: d.hiSlots ?? 0,
     oreRole: role(/(?:Mining|Strip Miner)(?: and Gas Cloud Scoop)? yield$/), oreSkills: skill(/(?:Mining|Strip Miner) yield$/),
     gasYieldRole: role(/Gas Cloud Scoop yield$/), gasTimeRole: role(/Gas (?:Cloud Scoop|Harvester) duration$/), gasTimeSkills: skill(/Gas (?:Cloud Scoop|Harvester) duration$/),
+    // Cycle reductions of strip miners and ice tools: role bonus and per skill level, percent.
+    oreTimeRole: role(/Strip Miner duration(?: and activation cost)?$/), oreTimeSkills: skill(/Strip Miner duration$/),
+    iceTimeRole: role(/Ice Harvest(?:er|ing) duration$/), iceTimeSkills: skill(/Ice Harvest(?:er|ing) duration$/),
     holdSkills: skill(/ore hold capacity$/), required,
   };
 });
@@ -82,6 +85,16 @@ const modules = {
   strip: ['Strip Miner I', 'Modulated Strip Miner II', 'ORE Strip Miner'].map(module_),
   scoop: ['Gas Cloud Scoop I', "'Crop' Gas Cloud Scoop", "'Plow' Gas Cloud Scoop", 'Gas Cloud Scoop II', 'Syndicate Gas Cloud Scoop'].map(module_),
   harvester: ['Gas Cloud Harvester I', 'Gas Cloud Harvester II', 'ORE Gas Cloud Harvester'].map(module_),
+  iceHarvester: ['Ice Harvester I', 'Ice Harvester II'].map(module_),
+  iceLaser: ['Ice Mining Laser I', 'Ice Mining Laser II'].map(module_),
+};
+// Ice: every cycle gives one block, so only the cycle time matters. Percent per level and per module from the SDE.
+const ice = {
+  skillPercent: Math.abs(need(dogma.get(need(published.get('Ice Harvesting'), 'Ice Harvesting').typeID).iceHarvestCycleBonus, 'Ice Harvesting bonus')),
+  upgrades: ['Ice Harvester Upgrade I', 'Ice Harvester Upgrade II'].map((name) => {
+    const t = need(published.get(name), name);
+    return { id: t.typeID, name, bonus: Math.abs(need(dogma.get(t.typeID).iceHarvestCycleBonus, name)) };
+  }),
 };
 const upgrades = ['Mining Laser Upgrade I', 'Mining Laser Upgrade II', 'Elara Restrained Mining Laser Upgrade', "'Aoede' Mining Laser Upgrade"].map((name) => {
   const t = need(published.get(name), name);
@@ -89,7 +102,7 @@ const upgrades = ['Mining Laser Upgrade I', 'Mining Laser Upgrade II', 'Elara Re
 });
 
 // ---------- Alpha limits, the lowest of the four races
-const SKILLS = ['Mining', 'Astrogeology', 'Mining Precision', 'Mining Upgrades', 'Mining Frigate', 'Mining Destroyer', 'Mining Barge', 'Expedition Frigates', 'Gas Cloud Harvesting', 'Deep Core Mining', 'Ice Harvesting', 'Hacking', 'Archaeology', 'Astrometrics', 'Astrometric Rangefinding', 'Astrometric Acquisition', 'Astrometric Pinpointing', 'Cloaking', 'Drones', 'Reprocessing'];
+const SKILLS = ['Mining', 'Astrogeology', 'Mining Precision', 'Mining Upgrades', 'Mining Frigate', 'Mining Destroyer', 'Mining Barge', 'Exhumers', 'Expedition Frigates', 'Gas Cloud Harvesting', 'Deep Core Mining', 'Ice Harvesting', 'Hacking', 'Archaeology', 'Astrometrics', 'Astrometric Rangefinding', 'Astrometric Acquisition', 'Astrometric Pinpointing', 'Cloaking', 'Drones', 'Reprocessing'];
 const alpha = Object.fromEntries(SKILLS.map((name) => {
   const id = need(published.get(name), name).typeID;
   return [name, Math.min(...clones.map((c) => c.skills.find((s) => s.typeID === id)?.level ?? 0))];
@@ -101,7 +114,7 @@ const oreSites = dungeons.filter((d) => [27, 28].includes(d.archetypeID) && d.na
 const uniqueSites = [...new Map(oreSites.map((s) => [s[0], s])).values()].sort((a, b) => a[0].localeCompare(b[0]));
 
 const source = (await fetch(`${BASE}types.jsonl`, { method: 'HEAD', redirect: 'manual' })).headers.get('location');
-const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, alpha, oreSites: uniqueSites };
+const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, ice, alpha, oreSites: uniqueSites };
 await mkdir('src/core/intel', { recursive: true });
 const rows = Object.entries(out).map(([k, v]) => `"${k}": ${Array.isArray(v) ? `[\n${v.map((x) => JSON.stringify(x)).join(',\n')}\n]` : JSON.stringify(v)}`);
 await writeFile('src/core/intel/sde.gen.json', `{\n${rows.join(',\n')}\n}\n`);
