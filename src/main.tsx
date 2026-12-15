@@ -3,12 +3,14 @@ import '@fontsource/fira-sans-condensed/500.css';
 import '@fontsource/fira-sans-condensed/600.css';
 import './ui/styles.css';
 import { createRoot } from 'react-dom/client';
+import { startPwa } from './pwa/register';
 import { start } from './state/app';
 import { App } from './ui/App';
 
 const root = createRoot(document.getElementById('root')!);
 
 async function boot() {
+  startPwa();
   try {
     await start();
     root.render(<App />);

@@ -4,7 +4,7 @@ export const BRAND = {
   subtitle: 'New Eden Intelligence System',
   codename: 'BEYOND THE MARKET',
   tagline: 'KNOW THE UNKNOWN.',
-  version: '0.3.0-beta.1',
+  version: '0.3.0-beta.2',
 } as const;
 
 /** Start of every exported file name. */

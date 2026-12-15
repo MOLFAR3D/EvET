@@ -1,13 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BACKUP_FORMAT, BACKUP_VERSION, readBackup, readSettingsFile } from '../../core/backup';
-import { FILE_PREFIX } from '../../core/brand';
+import { BRAND, FILE_PREFIX } from '../../core/brand';
 import { fmtQty } from '../../core/format';
 import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type ScoreKey, type Settings as S } from '../../core/settings';
 import { PERIODS } from '../../core/stats';
 import { cacheCount } from '../../data/db';
 import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore } from '../../state/app';
+import { applyUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
 import { Confirm, download, fileStamp, NumberInput, Panel, Select } from '../components';
+
+function AppPanel() {
+  const p = useStore(pwa);
+  return (
+    <Panel title="Застосунок">
+      <p>Версія {BRAND.version}. {p.installed ? 'Відкрито як встановлений застосунок.' : 'Відкрито в браузері.'}</p>
+      <p className="dim">{p.offlineReady ? 'Застосунок збережено на пристрої: довідники розвідки, руди й газу, калькулятори та ваші записи відкриваються без мережі. Ціни без мережі беруться з кешу ринку з позначкою віку.' : 'Робота без мережі ще не готова: відкрийте сторінку з мережею й зачекайте кілька секунд.'}</p>
+      <div className="toolbar">
+        {p.canInstall && !p.installed && <button type="button" className="btn primary" onClick={() => void install()}>Встановити NEXORA</button>}
+        {p.updateReady && <button type="button" className="btn primary" onClick={applyUpdate}>Оновити до нової версії</button>}
+      </div>
+      {!p.canInstall && !p.installed && <p className="dim">Якщо кнопки встановлення немає, браузер не пропонує її зараз. У Chrome на Android: меню ⋮ → «Додати на головний екран» або «Установити застосунок». У Chrome і Edge на комп'ютері: значок встановлення в адресному рядку.</p>}
+      <p className="dim">Встановлення й оновлення не стирають кошик, журнал, налаштування й кеш: вони лежать у сховищі цього сайту.</p>
+    </Panel>
+  );
+}
 
 const saveJson = (name: string, v: unknown) => download(`${name}-${fileStamp()}.json`, JSON.stringify(v, null, 2), 'application/json');
 
@@ -119,6 +136,7 @@ export function Settings() {
           <label className="check"><input type="checkbox" checked={s.fullNumbers} onChange={(e) => set({ fullNumbers: e.target.checked })} /> Повні суми замість скорочених (30 000 000 замість 30 млн)</label>
           <label className="check"><input type="checkbox" checked={s.reduceMotion} onChange={(e) => set({ reduceMotion: e.target.checked })} /> Без анімацій</label>
         </Panel>
+        <AppPanel />
         <Panel title="Кеш ринку">
           <div className="fields"><NumberInput label="Зберігати ринкові дані" suffix="дн." whole min={1} max={120} value={s.cacheDays} onChange={(cacheDays) => set({ cacheDays })} /></div>
           <p className="dim">{cached === null ? 'Кеш недоступний.' : `Записів у кеші: ${fmtQty(cached)}.`} Вік даних завжди видно поруч із цінами.</p>

@@ -42,6 +42,7 @@ export function resourceRows(list: readonly Resource<string>[], data: ReadonlyMa
   }).sort((a, b) => (b.best ?? -1) - (a.best ?? -1) || a.r.name.localeCompare(b.r.name));
 }
 
+const M3 = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 4 });
 const FRESH = { fresh: ['Актуальні', 'ok'], aging: ['З кешу', 'info'], stale: ['Застарілі', 'warn'] } as const;
 function Age({ row, now }: { row: ResourceRow; now: number }) {
   const v = row.bestForm === 'compressed' ? row.compressed : row.raw ?? row.compressed;
@@ -102,7 +103,7 @@ function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labe
                   return (
                     <tr key={x.r.id}>
                       <th scope="row"><ItemLink id={x.r.id} name={x.r.name} /></th>
-                      <td>{fmtQty(x.r.volume)}</td>
+                      <td>{M3.format(x.r.volume)}</td>
                       <td>{fmtPrice(x.raw?.netM3 ?? null)}</td>
                       <td>{x.r.compressedId ? fmtPrice(compressedPerRawM3(x.compressed, x.r.volume)) : <span className="dim">немає</span>}</td>
                       <td>{x.bestForm === null ? '—' : x.bestForm === 'compressed' ? 'Стиснена' : 'Сира'}</td>
@@ -117,7 +118,9 @@ function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labe
             </table>
           </div>
         )}
-        <Sources ids={['sde', 'esi']}>Де саме трапляється кожен ресурс, тут не вказано: у SDE цих даних немає.</Sources>
+        <Sources ids={owner === 'ore' ? ['sde', 'esi', 'ore'] : ['sde', 'esi', 'gas']}>
+          {owner === 'ore' ? 'Склад поясів залежить від частини всесвіту, безпеки системи та класу безпеки нуль-регіонів, тому окремого стовпця «де шукати» тут немає: дивіться таблиці за посиланням.' : 'Де ростуть хмари, описано за посиланням і в розвідці.'}
+        </Sources>
       </Panel>
     </>
   );

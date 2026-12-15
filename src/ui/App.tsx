@@ -2,6 +2,7 @@ import { Component, Fragment, Suspense, useEffect, useState, type ReactNode } fr
 import { basketTotals } from '../core/basket';
 import { BRAND } from '../core/brand';
 import { apiStatus, basketStore, currentHub, go, queueStore, route, sde, settingsStore, toasts } from '../state/app';
+import { applyUpdate, install, pwa } from '../pwa/register';
 import { storageProblem, useStore } from '../state/store';
 import { cx, Isk, ItemSearch, SubNav } from './components';
 import { NavIcon, type IconName } from './icons';
@@ -51,6 +52,7 @@ function TopBar() {
       <a className="brand mobile-only" href="#/overview"><Mark />{BRAND.name}</a>
       <div className="top-search desktop-only"><ItemSearch placeholder="Відкрити аналіз предмета" onPick={(i) => go('item', i.id)} /></div>
       <span className="grow" />
+      <InstallButton />
       <span className="top-fact desktop-only">{currentHub().short}</span>
       <span className={cx('api', api.state)} title={api.text}><i />{api.state === 'online' ? 'ESI' : api.state === 'offline' ? 'ESI недоступний' : 'ESI…'}</span>
       <a className="top-basket" href="#/basket" aria-label={`Торговий кошик: ${basket.length}`}>
@@ -58,6 +60,32 @@ function TopBar() {
         <span className={cx(t.remaining < 0 && 'neg')}><Isk v={t.requiredCapital} /> <span className="dim">/ <Isk v={s.budget} /></span></span>
       </a>
     </header>
+  );
+}
+
+function InstallButton() {
+  const p = useStore(pwa);
+  if (!p.canInstall || p.installed) return null;
+  return <button type="button" className="btn small install" onClick={() => void install()}>Встановити</button>;
+}
+
+/** Network and version notices of the installed application. */
+function AppNotices() {
+  const p = useStore(pwa);
+  return (
+    <>
+      {!p.online && (
+        <p className="notice warn" role="status">
+          Немає мережі. Довідники, калькулятори й ваші записи працюють, а ринкові ціни показано зі збереженого кешу: дивіться позначку віку біля кожної ціни, оцінки можуть не збігатися з ринком.
+        </p>
+      )}
+      {p.updateReady && (
+        <p className="notice info update" role="status">
+          Завантажено нову версію NEXORA. Ваші дані залишаться на місці.{' '}
+          <button type="button" className="btn small primary" onClick={applyUpdate}>Оновити зараз</button>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -97,6 +125,7 @@ export function App() {
       <TopBar />
       <main id="main" tabIndex={-1}>
         {problem && <p className="notice danger" role="alert">{problem}</p>}
+        <AppNotices />
         {here.pages.length > 1 && (
           <SubNav label={here.label} className="mobile-only" current={page} items={here.pages.map((p) => [p.page, p.short ?? p.label])} />
         )}
