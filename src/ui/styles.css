@@ -687,3 +687,11 @@ html.awaken .app main > *:nth-child(n+4) { animation-delay: .18s; }
 @keyframes boot-on { from { opacity: 0; } to { opacity: 1; } }
 @keyframes boot-awaken { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { html.awaken .app, html.awaken .app main > * { animation: none; } }
+
+/* Fleet */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.grid tbody tr.selected > td { background: var(--accent-soft); }
+.reasons { margin: 8px 0; padding-left: 18px; }
+.reasons li { margin: 2px 0; }
+.fit { margin: 4px 0 10px; padding-left: 18px; }
+.fit li.warn { color: #f1cf94; }

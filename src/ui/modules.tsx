@@ -20,6 +20,7 @@ const News = page(() => import('./pages/News'), 'News');
 
 const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Trading' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
 const Clone = page(() => import('./pages/Clone'), 'Clone');
+const Fleet = page(() => import('./pages/Fleet'), 'Fleet');
 const Neural = lazy(() => import('./pages/Neural').then((m) => ({ default: m.Neural })));
 const INDUSTRY = {
   Manufacturing: () => import('./pages/industry/Manufacturing'),
@@ -65,6 +66,7 @@ export const MODULES: ModuleDef[] = [
       { page: 'assets', label: 'Майно', render: cap('Assets') },
       { page: 'omega', label: 'Ціль Omega', short: 'Omega', render: cap('Omega') },
       { page: 'clone', label: 'Перехід клону', short: 'Клон', render: Clone },
+      { page: 'fleet', label: 'Флот', render: Fleet },
     ],
   },
   {

@@ -260,8 +260,11 @@ export function refitSuggestions(fit: ShipFit, skills: readonly SkillRow[], d: P
   for (const m of r.modules.filter((x) => !x.ok)) {
     const cur = d.items.get(m.item.typeId);
     if (!cur) continue;
+    // A group can mix modules that do different jobs (relic and data analyzers share one), so a
+    // replacement must also need the main skill of the module it replaces.
+    const mainSkill = cur.reqs[0]?.[0];
     const pool = [...d.items.values()].filter((i) =>
-      i.id !== cur.id && i.group === cur.group && i.slot === cur.slot && i.hardpoint === cur.hardpoint && (cur.slot !== 'rig' || i.rigSize === cur.rigSize) &&
+      i.id !== cur.id && i.group === cur.group && (mainSkill === undefined || i.reqs.some(([s]) => s === mainSkill)) && i.slot === cur.slot && i.hardpoint === cur.hardpoint && (cur.slot !== 'rig' || i.rigSize === cur.rigSize) &&
       i.reqs.every(([s, l]) => lv(s) >= l) && (!i.canFitGroups.length && !i.canFitTypes.length || i.canFitGroups.includes(ship.group) || i.canFitTypes.includes(ship.id)));
     const candidates = pool.map((i): RefitCandidate => {
       const notes: string[] = [];
@@ -278,7 +281,7 @@ export function refitSuggestions(fit: ShipFit, skills: readonly SkillRow[], d: P
         if (cur.maxGroupFitted) notes.push(`Не більше ${cur.maxGroupFitted} модулів цієї групи.`);
       }
       return { typeId: i.id, name: nameOf(i.id), metaLevel: i.metaLevel, validated, notes, price: priceOf(i.id) };
-    }).sort((a, b) => Number(b.validated) - Number(a.validated) || b.metaLevel - a.metaLevel || (a.price ?? Infinity) - (b.price ?? Infinity)).slice(0, limit);
+    }).sort((a, b) => Number(b.validated) - Number(a.validated) || (a.price ?? Infinity) - (b.price ?? Infinity) || b.metaLevel - a.metaLevel).slice(0, limit);
     out.push({ replace: m.item, slot: m.slot, candidates });
   }
   return out;

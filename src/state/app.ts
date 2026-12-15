@@ -316,7 +316,7 @@ export async function loadItem(id: number, signal?: AbortSignal): Promise<Market
 
 export interface Batch {
   running: boolean;
-  owner: 'scanner' | 'basket' | 'watchlist' | 'overview' | 'ore' | 'gas' | 'loot' | 'assets' | 'industry' | null;
+  owner: 'scanner' | 'basket' | 'watchlist' | 'overview' | 'ore' | 'gas' | 'loot' | 'assets' | 'industry' | 'fleet' | null;
   done: number;
   total: number;
   /** Items of the last scanner run, in input order. */

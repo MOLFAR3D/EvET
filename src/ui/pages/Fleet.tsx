@@ -1,0 +1,178 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { CharacterData } from '../../core/capsuleer';
+import {
+  fleetJson, READINESS_HINTS, READINESS_LABELS, REASON_LABELS, reconstructFleet, refitSuggestions, SCENARIO_LABELS, shipReadiness, toEft, toMarkdown, toText,
+  type Readiness, type Scenario, type ShipFit,
+} from '../../core/fleet';
+import { fmtDateTime, fmtQty } from '../../core/format';
+import type { PilotData, Slot } from '../../core/pilotData';
+import { batch, currentHub, loadPrices, marketStore } from '../../state/app';
+import { accountsStore, activeStore, characterStore } from '../../state/capsuleer';
+import { loadPilotData, pilotDataError, pilotDataStore, pilotName } from '../../state/pilot';
+import { useStore } from '../../state/store';
+import { RegisterExport } from '../AiExport';
+import { fleetReport, type FleetRow } from '../reports/fleet';
+import { Badge, copyText, download, Empty, fileStamp, Isk, Panel, Segmented, Stat, cx } from '../components';
+
+const TONE: Record<Readiness, 'ok' | 'warn' | 'bad' | 'info' | 'dim'> = { ready: 'ok', limited: 'info', refit: 'warn', unavailable: 'bad', nodata: 'dim' };
+const SCENARIOS: readonly (readonly [Scenario, string])[] = [['current', SCENARIO_LABELS.current], ['alpha', SCENARIO_LABELS.alpha], ['omega', SCENARIO_LABELS.omega]];
+const SLOT_TITLES: Record<Slot, string> = { hi: 'Верхні слоти', med: 'Середні слоти', lo: 'Нижні слоти', rig: 'Риги', sub: 'Підсистеми' };
+type Filter = 'all' | 'assembled' | 'problems';
+const FILTERS: readonly (readonly [Filter, string])[] = [['all', 'Усі'], ['assembled', 'Зібрані'], ['problems', 'З обмеженнями']];
+const Ready = ({ r }: { r: Readiness }) => <Badge tone={TONE[r]} title={READINESS_HINTS[r]}>{READINESS_LABELS[r]}</Badge>;
+const title = (f: ShipFit) => (f.name ? `${f.hull} «${f.name}»` : f.hull);
+
+export function Fleet() {
+  const accounts = useStore(accountsStore);
+  const active = useStore(activeStore);
+  const all = useStore(characterStore);
+  const pd = useStore(pilotDataStore);
+  const err = useStore(pilotDataError);
+  const acc = accounts.find((a) => a.characterId === active) ?? null;
+  const data = acc ? all[acc.characterId] ?? null : null;
+  useEffect(() => { void loadPilotData().catch(() => undefined); }, []);
+  return (
+    <>
+      <h1>Флот</h1>
+      <p className="dim">Кораблі з вашого майна, їхні фіти й готовність зараз, на Alpha і на Omega. Дані з ESI, нічого не змінюється в грі.</p>
+      {err && <p className="notice danger" role="alert">{err} <button type="button" className="btn small" onClick={() => void loadPilotData().catch(() => undefined)}>Спробувати ще</button></p>}
+      {!acc ? <Empty>Підключіть персонажа на сторінці <a href="#/pilot">Пілот</a>: потрібні майно й навички з ESI.</Empty>
+        : !data?.assets ? <Empty>Майно персонажа {acc.name} ще не синхронізовано. Відкрийте <a href="#/pilot">Пілот</a> і синхронізуйте дані. Потрібен дозвіл «Майно».</Empty>
+          : !pd ? <Empty>Завантажуємо дані кораблів і модулів…</Empty>
+            : <FleetBody pd={pd} data={data} />}
+    </>
+  );
+}
+
+function FleetBody({ pd, data }: { pd: PilotData; data: CharacterData }) {
+  const prices = useStore(marketStore);
+  const b = useStore(batch);
+  const hub = currentHub();
+  const [filter, setFilter] = useState<Filter>('all');
+  const [scenario, setScenario] = useState<Scenario>('alpha');
+  const [open, setOpen] = useState<number | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [hidePlaces, setHidePlaces] = useState(true);
+  const skills = data.skills?.value.skills ?? [];
+  const place = (id: number) => (id ? data.places?.[id] ?? `Місце ${id}` : 'невідомо');
+  const rows = useMemo((): FleetRow[] => reconstructFleet(data.assets!.value, pd, pilotName, data.assetNames?.value).map((fit) => ({
+    fit, place: `${place(fit.locationId)}${fit.inside !== 'ангар' ? ` · у ${fit.inside}` : ''}`,
+    rs: { current: shipReadiness(fit, skills, pd, 'current'), alpha: shipReadiness(fit, skills, pd, 'alpha'), omega: shipReadiness(fit, skills, pd, 'omega') },
+  })), [data.assets, data.assetNames, data.places, skills, pd]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = rows.filter((r) => filter === 'all' || (filter === 'assembled' ? r.fit.assembled : r.rs[scenario].readiness !== 'ready'));
+  const sel = rows.find((r) => r.fit.itemId === open) ?? null;
+  const priceOf = (id: number) => prices.get(id)?.book.book.sells[0]?.[0] ?? null;
+  const refits = useMemo(() => (sel ? refitSuggestions(sel.fit, skills, pd, pilotName, priceOf) : []), [sel, skills, pd, prices]); // eslint-disable-line react-hooks/exhaustive-deps
+  const count = (sc: Scenario, r: Readiness) => rows.filter((x) => x.rs[sc].readiness === r).length;
+  const chosen = rows.filter((r) => picked.has(r.fit.itemId));
+  const batchRows = chosen.length ? chosen : shown;
+  const toggle = (id: number) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const mdOf = (r: FleetRow) => toMarkdown(r.fit, [r.rs.current, r.rs.alpha, r.rs.omega], r.fit.itemId === sel?.fit.itemId ? refits : refitSuggestions(r.fit, skills, pd, pilotName, priceOf));
+
+  return (
+    <>
+      <RegisterExport spec={{ file: 'fleet', build: () => fleetReport(rows, sel ? { row: sel, refits } : null, data.assets!.fetchedAt, data.skills?.fetchedAt ?? null, hub.name, hidePlaces, pd.builtAt) }} />
+      {!data.skills && <p className="notice warn">Навички не синхронізовано, тому готовність кораблів невідома. Потрібен дозвіл «Навички».</p>}
+      <Panel title="Підсумок" side={<small className="dim">ESI, майно отримано {fmtDateTime(data.assets!.fetchedAt)}</small>}>
+        <dl className="stats">
+          <Stat label="Кораблів">{rows.length}</Stat>
+          <Stat label="Зібраних">{rows.filter((r) => r.fit.assembled).length}</Stat>
+          {SCENARIOS.map(([sc, label]) => <Stat key={sc} label={`Готові: ${label.toLowerCase()}`} note={`заміна модулів: ${count(sc, 'refit')}, недоступні: ${count(sc, 'unavailable')}`}>{count(sc, 'ready') + count(sc, 'limited')}</Stat>)}
+        </dl>
+      </Panel>
+
+      <Panel title="Кораблі" side={<Segmented label="Фільтр кораблів" value={filter} options={FILTERS} onChange={setFilter} />}>
+        {filter === 'problems' && <Segmented label="Стан клону для фільтра" value={scenario} options={SCENARIOS} onChange={setScenario} />}
+        {shown.length ? (
+          <div className="table-scroll"><table className="grid">
+            <thead><tr><th><span className="sr-only">Вибрати</span></th><th>Корабель</th><th>Де</th><th>Стан</th><th>Зараз</th><th>Alpha</th><th>Omega</th></tr></thead>
+            <tbody>{shown.map((r) => (
+              <tr key={r.fit.itemId} className={cx(open === r.fit.itemId && 'selected')}>
+                <td><input type="checkbox" aria-label={`Вибрати ${title(r.fit)}`} checked={picked.has(r.fit.itemId)} onChange={() => toggle(r.fit.itemId)} /></td>
+                <td><button type="button" className="link" onClick={() => setOpen(open === r.fit.itemId ? null : r.fit.itemId)}>{title(r.fit)}</button></td>
+                <td className="dim">{r.place}</td>
+                <td>{r.fit.assembled ? 'зібраний' : `запакований${r.fit.qty > 1 ? ` × ${r.fit.qty}` : ''}`}</td>
+                <td><Ready r={r.rs.current.readiness} /></td><td><Ready r={r.rs.alpha.readiness} /></td><td><Ready r={r.rs.omega.readiness} /></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        ) : <Empty>{rows.length ? 'За цим фільтром кораблів немає.' : 'У майні немає кораблів.'}</Empty>}
+        <div className="row">
+          <span className="dim">{chosen.length ? `Вибрано ${chosen.length}` : `Усі показані (${shown.length})`}:</span>
+          <button type="button" className="btn" disabled={!batchRows.length} onClick={() => void copyText(batchRows.map(mdOf).join('\n\n'), 'Флот скопійовано в Markdown')}>Копіювати Markdown</button>
+          <button type="button" className="btn" disabled={!batchRows.length} onClick={() => download(`nexora-fleet-${fileStamp()}.json`, JSON.stringify(batchRows.map((r) => fleetJson(r.fit, [r.rs.current, r.rs.alpha, r.rs.omega], [], hidePlaces)), null, 2), 'application/json')}>Зберегти JSON</button>
+          <label className="check"><input type="checkbox" checked={hidePlaces} onChange={(e) => setHidePlaces(e.target.checked)} /> Без місць кораблів</label>
+        </div>
+      </Panel>
+
+      {sel && <ShipPanel row={sel} pd={pd} refits={refits} hidePlaces={hidePlaces} loading={b.running && b.owner === 'fleet'}
+        onPrices={() => void loadPrices([...new Set(refits.flatMap((s) => s.candidates.map((c) => c.typeId)))].slice(0, 200), 'fleet', [])} hubName={hub.short} />}
+    </>
+  );
+}
+
+function ShipPanel({ row, pd, refits, hidePlaces, loading, onPrices, hubName }: {
+  row: FleetRow; pd: PilotData; refits: ReturnType<typeof refitSuggestions>; hidePlaces: boolean; loading: boolean; onPrices: () => void; hubName: string;
+}) {
+  const [sc, setSc] = useState<Scenario>('alpha');
+  const { fit } = row;
+  const r = row.rs[sc];
+  const bad = new Set(r.modules.filter((m) => !m.ok && m.item.itemId).map((m) => m.item.itemId));
+  const eft = toEft(fit, pd);
+  const ship = pd.ships.get(fit.typeId);
+  const res = r.resources;
+  const line = (m: ShipFit['drones'][number], extra?: string) => (
+    <li key={m.itemId} className={cx(bad.has(m.itemId) && 'warn')}>{m.name}{m.qty > 1 ? ` × ${m.qty}` : ''}{extra}{bad.has(m.itemId) && ' · не працює'}</li>
+  );
+  return (
+    <Panel title={title(fit)} side={<Segmented label="Стан клону" value={sc} options={SCENARIOS} onChange={setSc} />}>
+      <p><Ready r={r.readiness} /> <span className="dim">{READINESS_HINTS[r.readiness]}</span></p>
+      {!hidePlaces && <p className="dim">Де: {row.place}</p>}
+      {r.reasons.length > 0 && <ul className="reasons">{r.reasons.map((x, i) => <li key={i}><b>{REASON_LABELS[x.kind]}:</b> {x.text}</li>)}</ul>}
+      {fit.assembled && (
+        <div className="split">
+          <div>
+            {(['hi', 'med', 'lo', 'rig', 'sub'] as const).filter((s) => fit.slots[s].length || (ship && ship[s === 'sub' ? 'subsystems' : s])).map((s) => (
+              <div key={s}><h3>{SLOT_TITLES[s]}{ship && s !== 'sub' ? <small className="dim"> {fit.slots[s].length} з {ship[s]}</small> : null}</h3>
+                <ul className="fit">{fit.slots[s].map((m) => line(m, m.charge ? ` (${m.charge.name} × ${m.charge.qty})` : ''))}</ul>
+              </div>
+            ))}
+            {fit.drones.length > 0 && <><h3>Дрони</h3><ul className="fit">{fit.drones.map((m) => line(m))}</ul></>}
+            {fit.cargo.length > 0 && <details><summary>Вантаж ({fit.cargo.length})</summary><ul className="fit">{fit.cargo.map((m) => line(m))}</ul></details>}
+          </div>
+          {res && (
+            <dl className="stats">
+              <Stat label="CPU" tone={res.cpu.used > res.cpu.output ? 'neg' : undefined} note="без бонусів корпусу">{fmtQty(Math.round(res.cpu.used))} / {fmtQty(Math.round(res.cpu.output))}</Stat>
+              <Stat label="Powergrid" tone={res.power.used > res.power.output ? 'neg' : undefined}>{fmtQty(Math.round(res.power.used))} / {fmtQty(Math.round(res.power.output))}</Stat>
+              <Stat label="Калібрування" tone={res.calibration.used > res.calibration.output ? 'neg' : undefined}>{res.calibration.used} / {res.calibration.output}</Stat>
+              <Stat label="Турелі / пускові">{res.turrets.used}/{res.turrets.output} · {res.launchers.used}/{res.launchers.output}</Stat>
+            </dl>
+          )}
+        </div>
+      )}
+      {refits.length > 0 && (
+        <>
+          <h3>Заміни для Alpha</h3>
+          <div className="row"><button type="button" className="btn" disabled={loading} onClick={onPrices}>{loading ? 'Завантажуємо ціни' : `Ціни замін у ${hubName}`}</button></div>
+          <div className="table-scroll"><table className="grid">
+            <thead><tr><th>Замінити</th><th>На</th><th>Перевірка</th><th>Ціна</th><th>Примітки</th></tr></thead>
+            <tbody>{refits.flatMap((s) => (s.candidates.length ? s.candidates.map((c, i) => (
+              <tr key={`${s.replace.itemId}-${s.replace.typeId}-${c.typeId}`}>
+                <td>{i === 0 ? s.replace.name : ''}</td><td>{c.name}</td>
+                <td>{c.validated ? <Badge tone="ok">перевірено</Badge> : <Badge tone="warn">попередньо</Badge>}</td>
+                <td><Isk v={c.price} /></td><td className="dim">{c.notes.join(' ')}</td>
+              </tr>
+            )) : [<tr key={`${s.replace.itemId}-${s.replace.typeId}`}><td>{s.replace.name}</td><td colSpan={4} className="dim">Відповідника для Alpha не знайдено.</td></tr>]))}</tbody>
+          </table></div>
+          <p className="dim">Ціна: найдешевший ордер на продаж у вибраному хабі. «Попередньо» означає, що ресурси фіту не вдалося перевірити до кінця.</p>
+        </>
+      )}
+      <div className="row">
+        <button type="button" className="btn" disabled={!eft} title={eft ? undefined : 'EFT лише для зібраного корабля, де всі предмети відомі'} onClick={() => eft && void copyText(eft, 'Фіт EFT скопійовано: вставте його у вікні фітингу гри')}>Копіювати EFT</button>
+        <button type="button" className="btn" onClick={() => void copyText(toText(fit, r, SCENARIO_LABELS[sc]), 'Текст скопійовано')}>Копіювати текст</button>
+        <button type="button" className="btn" onClick={() => void copyText(toMarkdown(fit, [row.rs.current, row.rs.alpha, row.rs.omega], refits), 'Markdown скопійовано')}>Копіювати Markdown</button>
+        <button type="button" className="btn" onClick={() => download(`nexora-ship-${fit.itemId}-${fileStamp()}.json`, JSON.stringify(fleetJson(fit, [row.rs.current, row.rs.alpha, row.rs.omega], refits, hidePlaces), null, 2), 'application/json')}>Зберегти JSON</button>
+      </div>
+    </Panel>
+  );
+}

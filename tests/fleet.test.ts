@@ -179,6 +179,8 @@ describe('Alpha replacements', () => {
     const s = refitSuggestions(heron, OMEGA, d, nameOf, price);
     const relic = s.find((x) => x.replace.typeId === RELIC_II)!;
     expect(relic.slot).toBe('med');
+    // Same group, different job: a data analyzer never replaces a relic analyzer.
+    expect(relic.candidates.map((c) => c.typeId)).not.toContain(DATA_I);
     expect(relic.candidates.length).toBeGreaterThan(0);
     expect(relic.candidates.length).toBeLessThanOrEqual(5);
     const one = relic.candidates.find((c) => c.typeId === RELIC_I)!;
@@ -240,5 +242,21 @@ describe('exports', () => {
     expect(hidden).not.toHaveProperty('locationId');
     expect(hidden).not.toHaveProperty('inside');
     expect(JSON.parse(JSON.stringify(hidden)).slots.hi[0].charge.typeId).toBe(CORE_PROBE);
+  });
+});
+
+describe('fleet export', () => {
+  it('builds a report and leaves places out on request', async () => {
+    const { fleetReport } = await import('../src/ui/reports/fleet');
+    const { buildReport, reportJson } = await import('../src/core/report');
+    const rows = fleet.map((fit) => ({ fit, place: 'Jita IV - Moon 4', rs: { current: shipReadiness(fit, OMEGA, d, 'current'), alpha: shipReadiness(fit, OMEGA, d, 'alpha'), omega: shipReadiness(fit, OMEGA, d, 'omega') } }));
+    const sel = { row: rows[0]!, refits: refitSuggestions(heron, OMEGA, d, nameOf) };
+    const hidden = buildReport({ ...fleetReport(rows, sel, 1, 1, 'Jita', true, d.builtAt), character: null }, { now: 1, timezone: 'UTC', anonymize: false });
+    expect(reportJson(hidden)).not.toContain('Jita IV');
+    const ships = hidden.sections.find((s) => s.title === 'Кораблі')!.tables![0]!;
+    expect(ships.rows.map((r) => r[0])).toEqual(['Heron', 'Retriever', 'Venture']);
+    expect(ships.rows[1]).toEqual(['Retriever', null, 'зібраний', 'READY', 'UNAVAILABLE', 'READY']);
+    const shown = buildReport({ ...fleetReport(rows, null, 1, null, 'Jita', false, d.builtAt), character: null }, { now: 1, timezone: 'UTC', anonymize: false });
+    expect(reportJson(shown)).toContain('Jita IV');
   });
 });
