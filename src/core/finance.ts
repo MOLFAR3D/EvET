@@ -226,3 +226,36 @@ export function valueOfVolume(m3: number, iskPerM3: number | null): number | nul
   if (iskPerM3 === null || !Number.isFinite(iskPerM3) || !Number.isFinite(m3)) return null;
   return toIsk(toCents(m3 * iskPerM3));
 }
+
+// ---------- ledger arithmetic for synchronized wallet data and industry
+// Every amount below goes through cents, so sums of thousands of entries do not drift.
+
+/** price × quantity, exact to 0.01 ISK. */
+export function lineValue(unitPrice: number, qty: number): number {
+  assertQty(qty);
+  return toIsk(toCents(unitPrice) * BigInt(qty));
+}
+
+/** a − b, exact to 0.01 ISK. */
+export const diffIsk = (a: number, b: number): number => toIsk(toCents(a) - toCents(b));
+
+/** The part of `amount` that falls on `part` of `whole` units, rounded half up to 0.01 ISK. */
+export function prorate(amount: number, part: number, whole: number): number {
+  if (!(whole > 0) || part < 0 || part > whole) throw new RangeError('Part must be between zero and the whole');
+  const a = toCents(amount);
+  const sign = a < 0n ? -1n : 1n;
+  const abs = a * sign;
+  return toIsk(sign * ((abs * BigInt(part) * 2n + BigInt(whole)) / (2n * BigInt(whole))));
+}
+
+/** Total of a sales tax at `percent` on `gross`, as the market charges it. */
+export const taxOn = (gross: number, percent: number): number => toIsk(applyRate(toCents(gross), percentToPpm(percent)));
+
+/** amount × factor (factor may be fractional, such as a probability), rounded half up to 0.01 ISK. */
+export function scaleIsk(amount: number, factor: number): number {
+  if (!Number.isFinite(factor) || factor < 0) throw new RangeError('Factor must be zero or positive');
+  return toIsk(applyRate(toCents(amount), BigInt(Math.round(factor * 1_000_000))));
+}
+
+/** Ratio of two ISK amounts, null when the base is zero. Not money, so a plain number. */
+export const ratioIsk = (part: number, base: number): number | null => (toCents(base) === 0n ? null : Number(toCents(part)) / Number(toCents(base)));

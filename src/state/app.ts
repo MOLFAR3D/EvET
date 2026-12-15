@@ -143,7 +143,7 @@ export function sde(): Sde {
   return sdeInstance;
 }
 
-const esi = new EsiClient({ historyPerMinute: settingsStore.get().historyPerMinute });
+export const esi = new EsiClient({ historyPerMinute: settingsStore.get().historyPerMinute });
 export const market = new MarketData(esi);
 settingsStore.subscribe(() => {
   esi.historyPerMinute = settingsStore.get().historyPerMinute;
@@ -299,7 +299,7 @@ export async function loadItem(id: number, signal?: AbortSignal): Promise<Market
 
 export interface Batch {
   running: boolean;
-  owner: 'scanner' | 'basket' | 'watchlist' | 'overview' | 'ore' | 'gas' | 'loot' | null;
+  owner: 'scanner' | 'basket' | 'watchlist' | 'overview' | 'ore' | 'gas' | 'loot' | 'assets' | 'industry' | null;
   done: number;
   total: number;
   /** Items of the last scanner run, in input order. */

@@ -5,6 +5,7 @@ import './ui/styles.css';
 import { createRoot } from 'react-dom/client';
 import { startPwa } from './pwa/register';
 import { start } from './state/app';
+import { startCapsuleer } from './state/capsuleer';
 import { App } from './ui/App';
 
 const root = createRoot(document.getElementById('root')!);
@@ -13,6 +14,8 @@ async function boot() {
   startPwa();
   try {
     await start();
+    // A broken character store must not stop the rest of the application.
+    await startCapsuleer().catch((e: unknown) => console.error(e));
     root.render(<App />);
   } catch (e) {
     root.render(

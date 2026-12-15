@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 // Only in the build: the dev server needs inline scripts.
-const CSP = "default-src 'self'; connect-src 'self' https://esi.evetech.net; img-src 'self' data: https://images.evetech.net; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'";
+const CSP = "default-src 'self'; connect-src 'self' https://esi.evetech.net https://login.eveonline.com; img-src 'self' data: https://images.evetech.net; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'";
 const csp = {
   name: 'csp',
   apply: 'build' as const,

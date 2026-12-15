@@ -117,6 +117,7 @@ export const readOperations = (v: unknown): Operation[] =>
       ship: str(r.ship, 120), location: str(r.location, 120), start, end: end > start ? end : null,
       grossRevenue: num(r.grossRevenue), expenses: num(r.expenses), marketFees: num(r.marketFees), losses: num(r.losses), capital: num(r.capital),
       attention: rating(r.attention), danger: rating(r.danger), enjoyment: rating(r.enjoyment), notes: str(r.notes), experimentId: str(r.experimentId, 80) || null,
+      materials: num(r.materials), output: str(r.output, 300), syncKey: str(r.syncKey, 120) || null,
     };
   }), (o) => o.id);
 

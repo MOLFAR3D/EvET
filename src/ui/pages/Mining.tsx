@@ -7,6 +7,7 @@ import {
 } from '../../core/mining';
 import { compressedPerRawM3, valueResource, type ResourceValue } from '../../core/resource';
 import { batch, cancelBatch, clock, currentHub, loadPrices, marketStore, miningStore, settingsStore, showCached, type MarketInput, type MiningPrefs } from '../../state/app';
+import { SkillSource } from '../SkillSource';
 import { useStore } from '../../state/store';
 import { Badge, Empty, ItemLink, LiquidityBadge, NumberInput, Panel, Progress, Select, Stat } from '../components';
 import { Sources } from '../intel';
@@ -157,6 +158,7 @@ function Calculator({ rows }: { rows: ResourceRow[] }) {
       </div>
       <p className="dim">Кількість модулів перевірте у вікні корабля: для барж SDE не дає числа турелей, тому стоїть кількість верхніх слотів.</p>
       <div className="fields">
+        <SkillSource names={names} />
         {names.map((n) => <NumberInput key={n} label={`${n}${ALPHA_LIMITS[n] !== undefined ? `, Alpha до ${ALPHA_LIMITS[n]}` : ''}`} whole min={0} max={5} value={level(n)} onChange={(v) => set({ skills: { ...p.skills, [n]: v } })} />)}
       </div>
       <div className="chips" role="group" aria-label="Mining Laser Upgrade">

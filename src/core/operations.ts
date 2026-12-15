@@ -1,6 +1,7 @@
+import { diffIsk, sumIsk } from './finance';
 import { newId, summarizeTrade, type Experiment } from './journal';
 
-export type OperationKind = 'trading' | 'exploration' | 'ore' | 'gas' | 'ratting' | 'other';
+export type OperationKind = 'trading' | 'exploration' | 'ore' | 'gas' | 'ratting' | 'manufacturing' | 'refining' | 'planetary' | 'research' | 'invention' | 'reactions' | 'logistics' | 'other';
 
 export const OPERATION_LABELS: Record<OperationKind, string> = {
   trading: 'Станційна торгівля',
@@ -8,6 +9,13 @@ export const OPERATION_LABELS: Record<OperationKind, string> = {
   ore: 'Видобуток руди',
   gas: 'Видобуток газу',
   ratting: 'Ретинг дронами',
+  manufacturing: 'Виробництво',
+  refining: 'Переробка',
+  planetary: 'Планетарна індустрія',
+  research: 'Дослідження креслень',
+  invention: 'Винахід',
+  reactions: 'Реакції',
+  logistics: 'Логістика',
   other: 'Інше',
 };
 export const OPERATION_KINDS = Object.keys(OPERATION_LABELS) as OperationKind[];
@@ -34,11 +42,17 @@ export interface Operation {
   notes: string;
   /** Trading experiment this record was made from, so that it is not added twice. */
   experimentId: string | null;
+  /** Value of materials put into production, part of `expenses`. Industry only. */
+  materials: number;
+  /** What was produced, in the player's words or from synchronized data. */
+  output: string;
+  /** Key of synchronized data the record came from (character and day), so that it is not added twice. */
+  syncKey: string | null;
 }
 
 export const emptyOperation = (kind: OperationKind, now: number): Operation => ({
   id: newId(), kind, ship: '', location: '', start: now, end: null, grossRevenue: 0, expenses: 0, marketFees: 0, losses: 0, capital: 0,
-  attention: null, danger: null, enjoyment: null, notes: '', experimentId: null,
+  attention: null, danger: null, enjoyment: null, notes: '', experimentId: null, materials: 0, output: '', syncKey: null,
 });
 
 export interface OperationResult {
@@ -49,7 +63,7 @@ export interface OperationResult {
 
 export function operationResult(o: Operation): OperationResult {
   const hours = o.end !== null && o.end > o.start ? (o.end - o.start) / 3_600_000 : null;
-  const net = o.grossRevenue - o.expenses - o.marketFees - o.losses;
+  const net = diffIsk(o.grossRevenue, sumIsk([o.expenses, o.marketFees, o.losses]));
   return { hours, net, netPerHour: hours ? net / hours : null };
 }
 
@@ -85,11 +99,10 @@ const mean = (list: (number | null)[]): number | null => {
 
 function summarize(kind: OperationKind, list: Operation[]): KindSummary {
   const results = list.map(operationResult);
-  const sum = (f: (o: Operation, i: number) => number) => list.reduce((a, o, i) => a + f(o, i), 0);
-  const hours = sum((_, i) => results[i]!.hours ?? 0);
-  const net = sum((_, i) => results[i]!.net);
+  const hours = results.reduce((a, r) => a + (r.hours ?? 0), 0);
+  const net = sumIsk(results.map((r) => r.net));
   return {
-    kind, count: list.length, hours, gross: sum((o) => o.grossRevenue), net, losses: sum((o) => o.losses), netPerHour: hours > 0 ? net / hours : null,
+    kind, count: list.length, hours, gross: sumIsk(list.map((o) => o.grossRevenue)), net, losses: sumIsk(list.map((o) => o.losses)), netPerHour: hours > 0 ? net / hours : null,
     avgCapital: mean(list.map((o) => (o.capital > 0 ? o.capital : null))),
     attention: mean(list.map((o) => o.attention)), danger: mean(list.map((o) => o.danger)), enjoyment: mean(list.map((o) => o.enjoyment)),
   };

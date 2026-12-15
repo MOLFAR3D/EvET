@@ -25,6 +25,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # Public Client ID of the EVE developer application. It is not a secret.
+          VITE_EVE_CLIENT_ID: ${{ vars.EVE_CLIENT_ID }}
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:

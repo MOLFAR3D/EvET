@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { BRAND } from '../src/core/brand';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buyOrderReaches, depthWithin, executionPrice, OrderIndexer } from '../src/core/orderIndex';
 import { parseItemList, parseQty } from '../src/core/parseList';
@@ -157,8 +158,17 @@ describe('EsiClient', () => {
   it('sends identification headers and reads cache headers', async () => {
     const f = fakeFetch(() => ({ body: [], headers: { 'x-pages': '3', expires: http(NOW + 300_000), 'last-modified': http(NOW), etag: 'e1' } }));
     const r = await new EsiClient({ fetchFn: f.fn }).get('/x');
-    expect(f.calls[0]!.init.headers).toMatchObject({ 'X-Compatibility-Date': '2026-11-19', 'X-User-Agent': expect.stringContaining('Nexora/0.3.0') });
+    expect(f.calls[0]!.init.headers).toMatchObject({ 'X-Compatibility-Date': '2026-11-19', 'X-User-Agent': expect.stringContaining(`Nexora/${BRAND.version}`) });
     expect(r).toMatchObject({ pages: 3, expires: NOW + 300_000, lastModified: NOW, etag: 'e1' });
+  });
+  it('sends a character token only when given, and reports refused access without retrying', async () => {
+    const f = fakeFetch((url) => (url.includes('wallet') ? { status: 403, body: { error: 'token not valid for scope' } } : { body: 1 }));
+    const esi = new EsiClient({ fetchFn: f.fn, sleep: noSleep });
+    await esi.get('/status');
+    expect((f.calls[0]!.init.headers as Record<string, string>).Authorization).toBeUndefined();
+    await expect(esi.get('/characters/1/wallet', { token: 'tok' })).rejects.toMatchObject({ kind: 'auth', status: 403 });
+    expect(f.calls).toHaveLength(2);
+    expect((f.calls[1]!.init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
   });
   it('retries server and network errors, then succeeds', async () => {
     let n = 0;

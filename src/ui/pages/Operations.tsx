@@ -1,0 +1,104 @@
+import { useMemo, useState } from 'react';
+import { ratioIsk } from '../../core/finance';
+import { fmtDateTime, fmtPct, fmtQty } from '../../core/format';
+import { emptyOperation, OPERATION_KINDS, OPERATION_LABELS, operationError, operationResult, summarizeOperations, type Operation, type OperationKind } from '../../core/operations';
+import { clock, operationStore, toast } from '../../state/app';
+import { useStore } from '../../state/store';
+import { Badge, Confirm, Dialog, Empty, Isk, NumberInput, Panel, Select } from '../components';
+
+const INDUSTRY: ReadonlySet<OperationKind> = new Set(['manufacturing', 'refining', 'planetary', 'research', 'invention', 'reactions', 'logistics']);
+const toLocal = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+const fromLocal = (s: string) => Date.parse(s) || 0;
+
+/** Activities the player recorded, plus trading days added from the wallet. Results here are realized, not estimates. */
+export function Operations() {
+  const list = useStore(operationStore);
+  const now = useStore(clock);
+  const [edit, setEdit] = useState<Operation | null>(null);
+  const [drop, setDrop] = useState<Operation | null>(null);
+  const [kind, setKind] = useState<OperationKind | 'all'>('all');
+  const summary = useMemo(() => summarizeOperations(list), [list]);
+  const shown = [...list].filter((o) => kind === 'all' || o.kind === kind).sort((a, b) => b.start - a.start);
+  const save = (o: Operation) => {
+    const err = operationError(o);
+    if (err) return toast(err, 'error');
+    operationStore.set((l) => [...l.filter((x) => x.id !== o.id), o]);
+    setEdit(null);
+  };
+  return (
+    <>
+      <h1>Журнал операцій</h1>
+      <div className="quick"><button type="button" className="btn primary" onClick={() => setEdit(emptyOperation('ore', now))}>Додати операцію</button></div>
+      <Panel title="Що приносить більше за годину">
+        {summary.kinds.length ? (
+          <div className="table-scroll"><table className="grid">
+            <thead><tr><th>Діяльність</th><th>Записів</th><th>Годин</th><th>Чистий результат</th><th>ISK за годину</th><th>Втрати</th><th>Увага</th><th>Небезпека</th><th>Задоволення</th></tr></thead>
+            <tbody>{summary.kinds.map((k) => (
+              <tr key={k.kind}><td>{OPERATION_LABELS[k.kind]}</td><td className="num">{k.count}</td><td className="num">{k.hours.toFixed(1)}</td><td><Isk v={k.net} signed /></td><td><Isk v={k.netPerHour} signed /></td><td><Isk v={k.losses} /></td>
+                <td className="num">{k.attention?.toFixed(1) ?? '—'}</td><td className="num">{k.danger?.toFixed(1) ?? '—'}</td><td className="num">{k.enjoyment?.toFixed(1) ?? '—'}</td></tr>
+            ))}</tbody>
+          </table></div>
+        ) : <Empty>Завершених операцій ще немає.</Empty>}
+        {summary.running > 0 && <p className="dim">Ще триває: {summary.running}. Вони не входять у порівняння.</p>}
+      </Panel>
+      <Panel title={`Записи: ${list.length}`} side={<Select label="Діяльність" value={kind} options={[['all', 'Усі'], ...OPERATION_KINDS.map((k) => [k, OPERATION_LABELS[k]] as const)]} onChange={setKind} />}>
+        {shown.length ? (
+          <div className="table-scroll tall"><table className="grid">
+            <thead><tr><th>Початок</th><th>Діяльність</th><th>Корабель, місце</th><th>Чистий</th><th>ROI</th><th>За годину</th><th /></tr></thead>
+            <tbody>{shown.map((o) => {
+              const r = operationResult(o);
+              const roi = o.capital > 0 ? ratioIsk(r.net, o.capital) : null;
+              return (
+                <tr key={o.id}>
+                  <td>{fmtDateTime(o.start)}{o.end === null && <Badge tone="info">триває</Badge>}{o.syncKey && <Badge tone="ok" title="Записано з синхронізованого гаманця">ESI</Badge>}</td>
+                  <td>{OPERATION_LABELS[o.kind]}{o.output && <small className="dim"> {o.output}</small>}</td>
+                  <td>{[o.ship, o.location].filter(Boolean).join(', ') || '—'}</td>
+                  <td><Isk v={r.net} signed /></td><td>{roi === null ? '—' : fmtPct(roi * 100)}</td><td><Isk v={r.netPerHour} signed /></td>
+                  <td><button type="button" className="btn small" onClick={() => setEdit(o)}>Змінити</button> <button type="button" className="btn small danger" onClick={() => setDrop(o)}>Видалити</button></td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        ) : <Empty>Записів немає.</Empty>}
+      </Panel>
+      {edit && <OperationForm op={edit} onSave={save} onClose={() => setEdit(null)} />}
+      {drop && (
+        <Confirm title="Видалити запис?" confirm="Видалити" danger onClose={() => setDrop(null)} onConfirm={() => operationStore.set((l) => l.filter((x) => x.id !== drop.id))}>
+          <p>{OPERATION_LABELS[drop.kind]}, {fmtDateTime(drop.start)}. Відновити можна лише з резервної копії.</p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+
+function OperationForm({ op, onSave, onClose }: { op: Operation; onSave: (o: Operation) => void; onClose: () => void }) {
+  const [o, setO] = useState(op);
+  const set = (p: Partial<Operation>) => setO((x) => ({ ...x, ...p }));
+  const rating = (k: 'attention' | 'danger' | 'enjoyment', label: string) => (
+    <Select label={label} value={o[k] ?? -1} options={[[-1, 'не оцінено'], ...Array.from({ length: 11 }, (_, i) => [i, String(i)] as const)]} onChange={(v) => set({ [k]: v < 0 ? null : v })} />
+  );
+  const r = operationResult(o);
+  return (
+    <Dialog title={op.grossRevenue || op.notes ? 'Змінити операцію' : 'Нова операція'} wide onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Відмінити</button><button type="button" className="btn primary" onClick={() => onSave(o)}>Зберегти</button></>}>
+      <div className="form-grid">
+        <Select label="Діяльність" value={o.kind} options={OPERATION_KINDS.map((k) => [k, OPERATION_LABELS[k]] as const)} onChange={(kind) => set({ kind })} />
+        <div className="field"><label>Корабель<input value={o.ship} onChange={(e) => set({ ship: e.target.value.slice(0, 120) })} /></label></div>
+        <div className="field"><label>Місце<input value={o.location} onChange={(e) => set({ location: e.target.value.slice(0, 120) })} /></label></div>
+        <div className="field"><label>Початок<input type="datetime-local" value={toLocal(o.start)} onChange={(e) => set({ start: fromLocal(e.target.value) })} /></label></div>
+        <div className="field"><label>Кінець (порожньо, якщо триває)<input type="datetime-local" value={o.end ? toLocal(o.end) : ''} onChange={(e) => set({ end: e.target.value ? fromLocal(e.target.value) : null })} /></label></div>
+        <NumberInput label="Виручка" value={o.grossRevenue} onChange={(v) => set({ grossRevenue: v })} suffix="ISK" />
+        <NumberInput label="Витрати" value={o.expenses} onChange={(v) => set({ expenses: v })} suffix="ISK" />
+        <NumberInput label="Ринкові комісії й податки" value={o.marketFees} onChange={(v) => set({ marketFees: v })} suffix="ISK" />
+        <NumberInput label="Втрати" value={o.losses} onChange={(v) => set({ losses: v })} suffix="ISK" />
+        <NumberInput label="Капітал у роботі" value={o.capital} onChange={(v) => set({ capital: v })} suffix="ISK" />
+        {INDUSTRY.has(o.kind) && <NumberInput label="З них матеріали" value={o.materials} onChange={(v) => set({ materials: v })} suffix="ISK" />}
+        {INDUSTRY.has(o.kind) && <div className="field"><label>Що вироблено<input value={o.output} onChange={(e) => set({ output: e.target.value.slice(0, 300) })} /></label></div>}
+        {rating('attention', 'Увага, 0–10')}
+        {rating('danger', 'Небезпека, 0–10')}
+        {rating('enjoyment', 'Задоволення, 0–10')}
+        <div className="field wide"><label>Нотатки<textarea value={o.notes} onChange={(e) => set({ notes: e.target.value.slice(0, 2000) })} /></label></div>
+      </div>
+      <p className="dim">Чистий результат <Isk v={r.net} signed />{r.hours !== null && <>, {fmtQty(Math.round(r.hours * 10) / 10)} год, <Isk v={r.netPerHour} signed /> за годину</>}. Витрати на матеріали власного видобутку вказуйте за ринковою ціною: вони не безкоштовні.</p>
+    </Dialog>
+  );
+}

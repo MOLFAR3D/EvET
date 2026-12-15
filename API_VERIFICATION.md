@@ -8,7 +8,8 @@
 |---|---|
 | `https://esi.evetech.net` | Ордери, історія, стан сервера, звірка ID |
 | `https://sde.evetech.net` | Назви предметів, групи ринку, відстані між системами |
-| `https://images.evetech.net` | Іконки предметів |
+| `https://images.evetech.net` | Іконки предметів, портрети персонажів |
+| `https://login.eveonline.com` | Вхід через EVE SSO (PKCE): обмін коду, оновлення й відкликання токена, ключі підпису. Додано в CSP у 0.4.0 |
 | `https://wiki.eveuniversity.org` | Лише скрипт `npm run gas` під час розробки: таблиці газових сайтів. Застосунок туди не звертається |
 
 ESI, SDE та іконки офіційні, входу не потребують. Дата сумісності: `2026-11-19`.
@@ -38,6 +39,20 @@ ESI, SDE та іконки офіційні, входу не потребуют�
 | Sisters Core Scanner Probe | 390 000 | 406 300 | −7,9% | 29 965 |
 
 Усі п'ять прикладів за ставок Alpha **збиткові** для пари пасивних ордерів.
+
+## EVE SSO і дані персонажа (перевірено 15 грудня 2026)
+
+| Перевірка | Результат |
+|---|---|
+| `/.well-known/oauth-authorization-server` | authorize `/v2/oauth/authorize`, token `/v2/oauth/token`, revoke `/v2/oauth/revoke`, jwks `/oauth/jwks`, PKCE `S256` |
+| CORS `/v2/oauth/token` | preflight 204, `access-control-allow-origin: *`, дозволено `content-type` |
+| CORS ESI з токеном | preflight 204, дозволено `authorization`, `x-compatibility-date`, `x-user-agent` з будь-якого джерела |
+| `/characters/{id}/wallet` без токена | 401, тобто ендпоінт вимагає входу |
+| PLEX | `/markets/19000001/orders?type_id=44992`: 116 ордерів на продаж. У регіоні The Forge PLEX немає |
+
+Живий вхід реальним персонажем ще **не перевірено**: для нього потрібен Client ID зареєстрованого застосунку. Повний цикл перевірено тестами з підробленим SSO і справжнім RSA-підписом.
+
+Дозволи (scopes) і для чого кожен: `src/core/sso.ts`, таблиця в [SECURITY.md](SECURITY.md).
 
 ## Поведінка, на якій побудовано програму
 

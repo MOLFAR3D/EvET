@@ -5,6 +5,7 @@ import type { SourceId } from '../../core/intel/common';
 import { findGasSites, GAS_SITES, GAS_TIER_LABELS, SLEEPER_DELAY_MINUTES, type GasSite } from '../../core/intel/gas';
 import { ALPHA_LIMITS, GAS_KIND_LABELS, GAS_KINDS, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, planSite, priceIds, type GasKind } from '../../core/mining';
 import { batch, cancelBatch, clock, gasQuery, go, loadPrices, marketStore, miningStore, type MiningPrefs } from '../../state/app';
+import { SkillSource } from '../SkillSource';
 import { useStore } from '../../state/store';
 import { Badge, Empty, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
@@ -137,6 +138,7 @@ function Calculator() {
           <Select label="Сайт" value={site.id} options={GAS_SITES.map((s) => [s.id, `${s.name} (${GAS_KIND_LABELS[s.kind]})`] as const)} onChange={(gasSiteId) => set({ gasSiteId })} />
         </div>
         <div className="fields">
+          <SkillSource names={skillNames} />
           {skillNames.map((n) => <NumberInput key={n} label={`${n}${ALPHA_LIMITS[n] !== undefined ? `, Alpha до ${ALPHA_LIMITS[n]}` : ''}`} whole min={0} max={5} value={level(n)} onChange={(v) => set({ skills: { ...p.skills, [n]: v } })} />)}
         </div>
         <p className="dim">Один газовий модуль на кожен рівень {GAS_SKILL}. Scoop ставиться в турель, Harvester лише на баржі.</p>

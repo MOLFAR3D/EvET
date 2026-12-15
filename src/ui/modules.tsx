@@ -14,6 +14,9 @@ import { Scanner } from './pages/Scanner';
 import { Settings } from './pages/Settings';
 import { Watchlist } from './pages/Watchlist';
 
+const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Trading' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
+const Operations = lazy(() => import('./pages/Operations').then((m) => ({ default: m.Operations })));
+
 export interface PageDef {
   page: IconName;
   label: string;
@@ -37,6 +40,16 @@ export interface ModuleDef {
 export const MODULES: ModuleDef[] = [
   { id: 'command', label: 'Командний центр', tab: 'Центр', pages: [{ page: 'overview', label: 'Командний центр', render: Overview }] },
   {
+    id: 'capsuleer', label: 'Капсулер', tab: 'Пілот', pages: [
+      { page: 'pilot', label: 'Пілот', render: cap('Pilot') },
+      { page: 'wallet', label: 'Гаманець', render: cap('Wallet') },
+      { page: 'portfolio', label: 'Мої ордери', short: 'Ордери', render: cap('Portfolio') },
+      { page: 'trading', label: 'Результати торгівлі', short: 'Результати', render: cap('Trading') },
+      { page: 'assets', label: 'Майно', render: cap('Assets') },
+      { page: 'omega', label: 'Ціль Omega', short: 'Omega', render: cap('Omega') },
+    ],
+  },
+  {
     id: 'market', label: 'Ринок', tab: 'Ринок', pages: [
       { page: 'discover', label: 'Пошук можливостей', short: 'Пошук', render: Discover },
       { page: 'scanner', label: 'Сканер ринку', short: 'Сканер', render: Scanner },
@@ -55,6 +68,7 @@ export const MODULES: ModuleDef[] = [
       { page: 'gas', label: 'Газ', render: Gas },
     ],
   },
+  { id: 'operations', label: 'Журнал операцій', pages: [{ page: 'operations', label: 'Журнал операцій', render: Operations }] },
   { id: 'settings', label: 'Налаштування', pages: [{ page: 'settings', label: 'Налаштування', render: Settings }] },
 ];
 

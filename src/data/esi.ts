@@ -1,4 +1,4 @@
-// Read-only client for the public ESI market endpoints.
+// Read-only client for ESI: public endpoints and, with a token, the character's own data.
 
 import { BRAND } from '../core/brand';
 
@@ -6,7 +6,7 @@ export const ESI_BASE = 'https://esi.evetech.net';
 export const COMPATIBILITY_DATE = '2026-11-19';
 export const APP_AGENT = `Nexora/${BRAND.version}`;
 
-export type EsiErrorKind = 'network' | 'not-found' | 'rate' | 'server' | 'client' | 'data';
+export type EsiErrorKind = 'network' | 'not-found' | 'rate' | 'server' | 'client' | 'data' | 'auth';
 
 const MESSAGES: Record<EsiErrorKind, string> = {
   network: 'ESI недоступний: немає мережі або запит заблоковано.',
@@ -15,6 +15,7 @@ const MESSAGES: Record<EsiErrorKind, string> = {
   server: 'Сервер ESI відповів помилкою. Часто так буває під час щоденного перезапуску об 11:00 UTC.',
   client: 'ESI відхилив запит.',
   data: 'ESI повернув дані в неочікуваному форматі.',
+  auth: 'ESI не прийняв вхід персонажа: дозвіл відкликано або його не надано.',
 };
 
 export class EsiError extends Error {
@@ -55,6 +56,8 @@ export interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal | undefined;
   etag?: string | null | undefined;
+  /** SSO access token for character endpoints. Never stored by the client. */
+  token?: string | undefined;
 }
 
 export const isAbort = (e: unknown): boolean => e instanceof DOMException && e.name === 'AbortError';
@@ -106,7 +109,7 @@ export class EsiClient {
   /** Equal simultaneous GET requests share one network call. */
   get<T>(path: string, opt: RequestOptions = {}): Promise<EsiResponse<T>> {
     if (opt.signal?.aborted) return Promise.reject(abortError());
-    const key = `${path}|${opt.etag ?? ''}`;
+    const key = `${path}|${opt.etag ?? ''}|${opt.token ?? ''}`;
     let found = this.inflight.get(key);
     if (!found || found.controller.signal.aborted) {
       const controller = new AbortController();
@@ -140,8 +143,8 @@ export class EsiClient {
     });
   }
 
-  post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<EsiResponse<T>> {
-    return this.run<T>(path, { method: 'POST', body, signal });
+  post<T>(path: string, body: unknown, signal?: AbortSignal, token?: string): Promise<EsiResponse<T>> {
+    return this.run<T>(path, { method: 'POST', body, signal, token });
   }
 
   private async acquire(signal?: AbortSignal): Promise<void> {
@@ -200,6 +203,7 @@ export class EsiClient {
           'X-User-Agent': APP_AGENT,
         };
         if (opt.etag) headers['If-None-Match'] = opt.etag;
+        if (opt.token) headers.Authorization = `Bearer ${opt.token}`;
         if (opt.body !== undefined) headers['Content-Type'] = 'application/json';
         const init: RequestInit = { method: opt.method ?? 'GET', headers };
         if (opt.signal) init.signal = opt.signal;
@@ -212,6 +216,7 @@ export class EsiClient {
           () => '',
         );
         if (r.status === 404) throw new EsiError('not-found', 404, detail);
+        if (r.status === 401 || r.status === 403) throw new EsiError('auth', r.status, detail);
         if (r.status === 429 || r.status === 420) {
           failure = new EsiError('rate', r.status, detail);
           retryAfter = (Number(r.headers.get('retry-after')) || Number(r.headers.get('x-esi-error-limit-reset')) || 10) * 1000;
