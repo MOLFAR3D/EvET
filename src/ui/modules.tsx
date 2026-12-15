@@ -1,18 +1,21 @@
 import { lazy, type ReactNode } from 'react';
 import type { IconName } from './icons';
-import { Basket } from './pages/Basket';
-import { Builder } from './pages/Builder';
-import { Calculator } from './pages/Calculator';
-import { Discover } from './pages/Discover';
-import { Exploration } from './pages/Exploration';
-import { Journal } from './pages/Journal';
-import { Gas } from './pages/Gas';
-import { Ore } from './pages/Mining';
-import { Orders } from './pages/Orders';
-import { Overview } from './pages/Overview';
-import { Scanner } from './pages/Scanner';
-import { Settings } from './pages/Settings';
-import { Watchlist } from './pages/Watchlist';
+// Every page is its own chunk: the first screen loads only the shell and the page it shows.
+const page = <K extends string>(load: () => Promise<Record<K, unknown>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] as (p: { arg: string }) => ReactNode })));
+const Basket = page(() => import('./pages/Basket'), 'Basket');
+const Builder = page(() => import('./pages/Builder'), 'Builder');
+const Calculator = page(() => import('./pages/Calculator'), 'Calculator');
+const Discover = page(() => import('./pages/Discover'), 'Discover');
+const Exploration = page(() => import('./pages/Exploration'), 'Exploration');
+const Journal = page(() => import('./pages/Journal'), 'Journal');
+const Gas = page(() => import('./pages/Gas'), 'Gas');
+const Ore = page(() => import('./pages/Mining'), 'Ore');
+const Orders = page(() => import('./pages/Orders'), 'Orders');
+const Overview = page(() => import('./pages/Overview'), 'Overview');
+const Scanner = page(() => import('./pages/Scanner'), 'Scanner');
+const Settings = page(() => import('./pages/Settings'), 'Settings');
+const Watchlist = page(() => import('./pages/Watchlist'), 'Watchlist');
 
 const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Trading' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
 const Neural = lazy(() => import('./pages/Neural').then((m) => ({ default: m.Neural })));

@@ -41,4 +41,10 @@ describe('service worker template', () => {
     expect(sw).not.toMatch(/indexedDB\.|localStorage\./);
     expect(sw).toContain('key.startsWith(PREFIX)');
   });
+  it('finds lazily loaded pages offline whatever Vary the server sends', () => {
+    expect(sw.match(/ignoreVary: true/g)).toHaveLength(2);
+  });
+  it('lets ESI, SSO and images pass by its cache', () => {
+    expect(sw).toContain('url.origin !== scope.origin');
+  });
 });

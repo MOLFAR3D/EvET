@@ -32,8 +32,11 @@ const pwa = {
       hash.update(name).update(readFileSync(path));
       files.push(name);
     }
+    // The worker's own code is part of the version too: a fix there must give a new cache.
+    const template = readFileSync('src/pwa/sw.template.js', 'utf8');
+    hash.update(template);
     const version = hash.digest('hex').slice(0, 16);
-    const source = readFileSync('src/pwa/sw.template.js', 'utf8')
+    const source = template
       .replace("'__NEXORA_VERSION__'", JSON.stringify(version))
       .replace('__NEXORA_FILES__', JSON.stringify(['./', ...files]));
     (this as unknown as { emitFile: (f: object) => void }).emitFile({ type: 'asset', fileName: 'sw.js', source });

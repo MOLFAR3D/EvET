@@ -563,3 +563,11 @@ ul.chain summary { cursor: pointer; }
 ul.plain { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 4px; }
 .own-cost { display: inline-flex; gap: 6px; align-items: center; }
 .own-cost .field, .own-cost input { max-width: 140px; }
+
+/* global search */
+.global-search li { gap: 8px; }
+.global-search .hit-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.global-search .hit-kind { flex: none; font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+.global-search .hit-dot { flex: none; width: 24px; height: 24px; display: inline-block; border: 1px solid var(--line-strong); border-radius: 3px; }
+.dash-config { margin-bottom: var(--gap); }
+.dash-config .chips { margin-top: 8px; }

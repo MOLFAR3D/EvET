@@ -34,8 +34,10 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     // The page itself: the cached copy of this version, so that page and files always match.
     // A newer page arrives with the next version of this worker.
-    event.respondWith(caches.match(INDEX, { cacheName: CACHE }).then((hit) => hit ?? fetch(req)));
+    event.respondWith(caches.match(INDEX, { cacheName: CACHE, ignoreVary: true }).then((hit) => hit ?? fetch(req)));
     return;
   }
-  event.respondWith(caches.match(req, { cacheName: CACHE, ignoreSearch: true }).then((hit) => hit ?? fetch(req)));
+  // Vary is ignored: the cache holds only this version's own files, and a server's "Vary: Origin" would
+  // otherwise miss every module the page imports later.
+  event.respondWith(caches.match(req, { cacheName: CACHE, ignoreSearch: true, ignoreVary: true }).then((hit) => hit ?? fetch(req)));
 });

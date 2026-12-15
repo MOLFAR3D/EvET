@@ -1,10 +1,11 @@
 import { Component, Fragment, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { basketTotals } from '../core/basket';
 import { BRAND } from '../core/brand';
-import { apiStatus, basketStore, currentHub, go, queueStore, route, sde, settingsStore, toasts } from '../state/app';
+import { apiStatus, basketStore, currentHub, queueStore, route, sde, settingsStore, toasts } from '../state/app';
 import { applyUpdate, install, pwa } from '../pwa/register';
 import { storageProblem, useStore } from '../state/store';
-import { cx, Isk, ItemSearch, SubNav } from './components';
+import { cx, Isk, SubNav } from './components';
+import { GlobalSearch } from './GlobalSearch';
 import { NavIcon, type IconName } from './icons';
 import { moduleOf, MODULES, PAGES, renderPage } from './modules';
 
@@ -50,7 +51,7 @@ function TopBar() {
   return (
     <header className="top">
       <a className="brand mobile-only" href="#/overview"><Mark />{BRAND.name}</a>
-      <div className="top-search desktop-only"><ItemSearch placeholder="Відкрити аналіз предмета" onPick={(i) => go('item', i.id)} /></div>
+      <div className="top-search desktop-only"><GlobalSearch /></div>
       <span className="grow" />
       <InstallButton />
       <span className="top-fact desktop-only">{currentHub().short}</span>
@@ -138,7 +139,7 @@ export function App() {
       {more && (
         <div className="more" onClick={() => setMore(false)}>
           <nav aria-label="Інші розділи" onClick={(e) => e.stopPropagation()}>
-            <ItemSearch placeholder="Відкрити аналіз предмета" onPick={(i) => go('item', i.id)} />
+            <GlobalSearch />
             <ModuleLinks current={page} badge={badge} />
           </nav>
         </div>
