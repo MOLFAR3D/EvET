@@ -6,6 +6,7 @@ import type { ItemType } from '../core/sde';
 import { ceilToTick, floorToTick, isValidPrice } from '../core/ticks';
 import { sde, settingsStore, toast } from '../state/app';
 import { useStore } from '../state/store';
+import { hintFor, ROI } from './hints';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -163,16 +164,27 @@ interface NumberInputProps {
   price?: boolean;
   className?: string;
   disabled?: boolean;
+  /** Short explanation under the field. Without it the common hint for the label is used. */
+  hint?: ReactNode;
+}
+
+/** ROI with its meaning on hover and long press. */
+export const RoiTerm = () => <abbr className="term" title={ROI}>ROI</abbr>;
+
+/** One line under a field that says what to enter, in plain words. */
+function Hint({ id, text }: { id: string; text: ReactNode }) {
+  return <small className="hint" id={id}>{text}</small>;
 }
 
 /** Text field for numbers: understands spaces, commas and "30m", and shows why a value is refused. */
-export function NumberInput({ value, onChange, label, ariaLabel, suffix, min = 0, max = 1e15, whole, price, className, disabled }: NumberInputProps) {
+export function NumberInput({ value, onChange, label, ariaLabel, suffix, min = 0, max = 1e15, whole, price, className, disabled, hint }: NumberInputProps) {
   const show = (v: number) => (price ? fmtPrice(v) : fmtIskPlain(v));
   const [text, setText] = useState(() => show(value));
   const [error, setError] = useState<string | null>(null);
   const focused = useRef(false);
   const last = useRef(value);
   const id = useId();
+  const help = hint ?? hintFor(label);
   useEffect(() => {
     // A change from outside wins unless the player is typing that very value.
     if (!focused.current || last.current !== value) {
@@ -202,6 +214,7 @@ export function NumberInput({ value, onChange, label, ariaLabel, suffix, min = 0
           autoComplete="off"
           aria-label={label ? undefined : ariaLabel}
           aria-invalid={!!error}
+          aria-describedby={help ? `${id}-hint` : undefined}
           disabled={disabled}
           value={text}
           onFocus={(e) => {
@@ -226,6 +239,7 @@ export function NumberInput({ value, onChange, label, ariaLabel, suffix, min = 0
         {suffix && <em>{suffix}</em>}
       </span>
       {error && <small className="err" role="alert">{error}</small>}
+      {help && !error && <Hint id={`${id}-hint`} text={help} />}
       {invalidTick && (
         <small className="err">
           Крок ціни:{' '}
@@ -239,14 +253,16 @@ export function NumberInput({ value, onChange, label, ariaLabel, suffix, min = 0
 }
 const fmtIskPlain = (v: number) => new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 4 }).format(v);
 
-export function Select<T extends string | number>({ label, value, options, onChange, className }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; className?: string }) {
+export function Select<T extends string | number>({ label, value, options, onChange, className, hint }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void; className?: string; hint?: ReactNode }) {
   const id = useId();
+  const help = hint ?? hintFor(label);
   return (
     <div className={cx('field', className)}>
       <label htmlFor={id}>{label}</label>
-      <select id={id} value={String(value)} onChange={(e) => onChange(options.find(([v]) => String(v) === e.target.value)![0])}>
+      <select id={id} aria-describedby={help ? `${id}-hint` : undefined} value={String(value)} onChange={(e) => onChange(options.find(([v]) => String(v) === e.target.value)![0])}>
         {options.map(([v, text]) => <option key={String(v)} value={String(v)}>{text}</option>)}
       </select>
+      {help && <Hint id={`${id}-hint`} text={help} />}
     </div>
   );
 }

@@ -175,7 +175,7 @@ function Profile({ acc, d }: { acc: Account; d: CharacterData }) {
         </Panel>
         <Panel title="Місце й корабель" side={<Source at={d.location?.fetchedAt} />}>
           {d.location ? (
-            <dl className="stats">
+            <dl className="stats places">
               <Stat label="Система">{place(d, d.location.value.systemId)}</Stat>
               <Stat label="Станція">{d.location.value.stationId || d.location.value.structureId ? place(d, d.location.value.stationId ?? d.location.value.structureId) : 'у космосі'}</Stat>
               <Stat label="Корабель">{d.ship ? `${sde().name(d.ship.value.typeId)} «${d.ship.value.name}»` : '—'}</Stat>

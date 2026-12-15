@@ -1,7 +1,7 @@
 import { Component, Fragment, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { basketTotals } from '../core/basket';
 import { BRAND } from '../core/brand';
-import { apiStatus, basketStore, currentHub, queueStore, route, sde, settingsStore, toasts } from '../state/app';
+import { apiStatus, basketStore, currentHub, queueStore, route, sde, seenVersion, settingsStore, toasts } from '../state/app';
 import { applyUpdate, install, pwa } from '../pwa/register';
 import { storageProblem, useStore } from '../state/store';
 import { cx, Isk, SubNav } from './components';
@@ -73,8 +73,16 @@ function InstallButton() {
 /** Network and version notices of the installed application. */
 function AppNotices() {
   const p = useStore(pwa);
+  const seen = useStore(seenVersion);
   return (
     <>
+      {seen !== null && seen !== BRAND.version && (
+        <p className="notice info" role="status">
+          NEXORA оновлено до v{BRAND.version}.{' '}
+          <a href="#/news" onClick={() => seenVersion.set(BRAND.version)}>Що нового</a>{' '}
+          <button type="button" className="btn small" onClick={() => seenVersion.set(BRAND.version)}>Закрити</button>
+        </p>
+      )}
       {!p.online && (
         <p className="notice warn" role="status">
           Немає мережі. Довідники, калькулятори й ваші записи працюють, а ринкові ціни показано зі збереженого кешу: дивіться позначку віку біля кожної ціни, оцінки можуть не збігатися з ринком.
@@ -121,7 +129,7 @@ export function App() {
       <nav className="side desktop-only" aria-label="Розділи">
         <a className="brand" href="#/overview"><Mark /><span>{BRAND.name}<small>{BRAND.subtitle}</small></span></a>
         <ModuleLinks current={page} badge={badge} />
-        <p className="side-foot">{s.profileName}<br />v{BRAND.version} {BRAND.codename}</p>
+        <p className="side-foot">{s.profileName}<br /><a href="#/news" title="Що нового">v{BRAND.version} {BRAND.codename}</a></p>
       </nav>
       <TopBar />
       <main id="main" tabIndex={-1}>

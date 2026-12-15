@@ -1,10 +1,11 @@
+import { ROI } from './hints';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { DEPTH_PERCENT, type Analysis } from '../core/analyze';
 import { fmtDateTime, fmtPct, fmtPrice, fmtQty, fmtSigned, plural } from '../core/format';
 import { PERIODS } from '../core/stats';
 import { addToBasket, basketStore, clock, marketStore, sde, settingsStore, toggleWatch, watchStore } from '../state/app';
 import { useStore } from '../state/store';
-import { cx, FlagList, FreshBadge, Isk, ItemLink, LiquidityBadge, RiskBadge, ScoreBar } from './components';
+import { cx, FlagList, FreshBadge, Isk, ItemLink, LiquidityBadge, RiskBadge, ScoreBar, RoiTerm } from './components';
 
 export interface Column {
   id: string;
@@ -152,7 +153,7 @@ export function ResultsTable({ list, initialSort = 'score', extra }: { list: Ana
               <th aria-label="Подробиці" />
               {columns.map((c) => (
                 <th key={c.id} aria-sort={sort.id === c.id ? (sort.desc ? 'descending' : 'ascending') : undefined} title={c.title}>
-                  <button type="button" onClick={() => choose(c.id)}>{c.label}{sort.id === c.id && (sort.desc ? ' ↓' : ' ↑')}</button>
+                  <button type="button" onClick={() => choose(c.id)} title={c.id === 'roi' ? ROI : undefined}>{c.label}{sort.id === c.id && (sort.desc ? ' ↓' : ' ↑')}</button>
                 </th>
               ))}
               <th>Дії</th>
@@ -177,7 +178,7 @@ export function ResultsTable({ list, initialSort = 'score', extra }: { list: Ana
           <li key={a.typeId} className="card">
             <div className="card-head">{get('name', a)}{get('score', a)}</div>
             <dl className="card-grid">
-              <div><dt>Чистий ROI</dt><dd>{get('roi', a)}</dd></div>
+              <div><dt>Чистий <RoiTerm /></dt><dd>{get('roi', a)}</dd></div>
               <div><dt>Прибуток</dt><dd>{get('profit', a)}</dd></div>
               <div><dt>Кількість</dt><dd>{get('qty', a)}</dd></div>
               <div><dt>Рек. купівля</dt><dd>{get('recBuy', a)}</dd></div>

@@ -9,7 +9,7 @@ import {
   adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, skillLevel, typeName, MATERIAL_PRICING_LABELS,
 } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Stat } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm } from '../../components';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields } from './common';
 
 const allIds = (n: ChainNode, into = new Set<number>()): Set<number> => {
@@ -68,7 +68,7 @@ function Result({ r, mode }: { r: JobResult; mode: string }) {
       <Stat label="Собівартість одиниці"><Isk v={r.unitCost} /></Stat>
       <Stat label="Виручка після комісій" note={mode}><Isk v={r.netRevenue} /></Stat>
       <Stat label="Потенційний прибуток" tone={r.profit === null ? undefined : r.profit >= 0 ? 'pos' : 'neg'}><Isk v={r.profit} signed /></Stat>
-      <Stat label="ROI">{fmtPct(r.roi)}</Stat>
+      <Stat label={<RoiTerm />}>{fmtPct(r.roi)}</Stat>
       <Stat label="Тривалість">{durationText(r.seconds)}</Stat>
       <Stat label="За годину роботи"><Isk v={r.profitPerHour} signed /></Stat>
       <Stat label="Беззбиткова ціна" note="за одиницю, з податком">{fmtPrice(r.breakEven)}</Stat>

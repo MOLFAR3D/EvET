@@ -9,7 +9,7 @@ import { fetchRoute, fetchSystemKills } from '../../../data/industry';
 import { clock, esi, market, marketStore, sde, settingsStore } from '../../../state/app';
 import { industryPrefs, setIndustry } from '../../../state/industry';
 import { createStore, persistentStore, useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat, RoiTerm } from '../../components';
 import { DataNote, IndustryPage, Name } from './common';
 
 const cargoText = persistentStore<string>('nexora.cargo', '', (v) => (typeof v === 'string' ? v.slice(0, 100_000) : ''));
@@ -146,7 +146,7 @@ function CargoPanel() {
           {books.size > 0 && (
             <div className="table-scroll">
               <table className="grid">
-                <thead><tr><th>Предмет</th><th>К-сть</th><th>Купити в</th><th>Продати в</th><th>Капітал</th><th>Перевезення</th><th>Потенційно</th><th>ROI</th></tr></thead>
+                <thead><tr><th>Предмет</th><th>К-сть</th><th>Купити в</th><th>Продати в</th><th>Капітал</th><th>Перевезення</th><th>Потенційно</th><th><RoiTerm /></th></tr></thead>
                 <tbody>
                   {items.slice(0, MAX_COMPARE).map((i) => {
                     const x = best(i.type.id, i.qty, i.type.volume);

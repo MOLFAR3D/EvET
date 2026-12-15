@@ -6,7 +6,7 @@ import { clock, operationStore, toast } from '../../state/app';
 import { activeStore, characterStore } from '../../state/capsuleer';
 import { typeName } from '../../state/industry';
 import { useStore } from '../../state/store';
-import { Badge, Confirm, Dialog, Empty, Isk, NumberInput, Panel, Select } from '../components';
+import { Badge, Confirm, Dialog, Empty, Isk, NumberInput, Panel, Select, RoiTerm } from '../components';
 
 const INDUSTRY: ReadonlySet<OperationKind> = new Set(['manufacturing', 'refining', 'planetary', 'research', 'invention', 'reactions', 'logistics']);
 const toLocal = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -55,7 +55,7 @@ export function Operations() {
       <Panel title={`Записи: ${list.length}`} side={<Select label="Діяльність" value={kind} options={[['all', 'Усі'], ...OPERATION_KINDS.map((k) => [k, OPERATION_LABELS[k]] as const)]} onChange={setKind} />}>
         {shown.length ? (
           <div className="table-scroll tall"><table className="grid">
-            <thead><tr><th>Початок</th><th>Діяльність</th><th>Корабель, місце</th><th>Чистий</th><th>ROI</th><th>За годину</th><th /></tr></thead>
+            <thead><tr><th>Початок</th><th>Діяльність</th><th>Корабель, місце</th><th>Чистий</th><th><RoiTerm /></th><th>За годину</th><th /></tr></thead>
             <tbody>{shown.map((o) => {
               const r = operationResult(o);
               const roi = o.capital > 0 ? ratioIsk(r.net, o.capital) : null;

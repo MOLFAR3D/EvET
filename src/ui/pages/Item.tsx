@@ -8,7 +8,7 @@ import type { Level } from '../../core/types';
 import { clock, currentHub, go, loadItem, marketStore, rememberItem, sde, settingsStore, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
 import { DepthChart, HistoryChart } from '../charts';
-import { cx, Empty, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat } from '../components';
+import { cx, Empty, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat, RoiTerm } from '../components';
 import { ActionButtons } from '../ResultsTable';
 
 const LEVEL_NOTES = { high: 'висока', medium: 'середня', low: 'низька', none: 'невідома' };
@@ -90,7 +90,7 @@ function Scenarios({ a }: { a: Analysis }) {
       <p className="dim">Розрахунок на {fmtQty(qty)} од. Миттєві варіанти рахуються за видимим стаканом, середньою ціною всієї кількості.</p>
       <div className="table-scroll">
         <table className="grid">
-          <thead><tr><th>Сценарій</th><th>Купівля</th><th>Продаж</th><th>Витрати</th><th>Чистий прибуток</th><th>ROI</th></tr></thead>
+          <thead><tr><th>Сценарій</th><th>Купівля</th><th>Продаж</th><th>Витрати</th><th>Чистий прибуток</th><th><RoiTerm /></th></tr></thead>
           <tbody>
             {rows.map(({ label, buyPrice, sellPrice, r }) => (
               <tr key={label}>

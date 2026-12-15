@@ -5,7 +5,7 @@ import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { watchStatus, type WatchItem } from '../../core/watch';
 import { addToBasket, batch, cancelBatch, clock, runBatch, settingsStore, toggleWatch, useAnalyses, watchStore } from '../../state/app';
 import { useStore } from '../../state/store';
-import { Badge, download, Empty, fileStamp, FreshBadge, ItemLink, ItemSearch, NumberInput, Panel, Progress, Select } from '../components';
+import { Badge, download, Empty, fileStamp, FreshBadge, ItemLink, ItemSearch, NumberInput, Panel, Progress, Select, RoiTerm } from '../components';
 
 type Sort = 'status' | 'name' | 'roi' | 'score' | 'added';
 const SORTS: [Sort, string][] = [['status', 'Станом'], ['name', 'Назвою'], ['roi', 'ROI'], ['score', 'Оцінкою'], ['added', 'Датою додавання']];
@@ -79,7 +79,7 @@ export function Watchlist() {
             <dl className="card-grid wide">
               <div><dt>Купівля зараз</dt><dd>{fmtPrice(a?.bestBuy)}</dd></div><div><dt>Продаж зараз</dt><dd>{fmtPrice(a?.bestSell)}</dd></div>
               <div><dt>Рек. купівля</dt><dd className="accent">{fmtPrice(a?.rec.buyPrice)}</dd></div><div><dt>Рек. продаж</dt><dd className="accent">{fmtPrice(a?.rec.sellPrice)}</dd></div>
-              <div><dt>Чистий ROI</dt><dd className={(a?.rec.trade?.netRoi ?? 0) > 0 ? 'pos' : 'neg'}>{fmtPct(a?.rec.trade?.netRoi)}</dd></div><div><dt>Обсяг/день</dt><dd>{fmtQty(a?.stats[s.period]?.avgDailyVolume)}</dd></div>
+              <div><dt>Чистий <RoiTerm /></dt><dd className={(a?.rec.trade?.netRoi ?? 0) > 0 ? 'pos' : 'neg'}>{fmtPct(a?.rec.trade?.netRoi)}</dd></div><div><dt>Обсяг/день</dt><dd>{fmtQty(a?.stats[s.period]?.avgDailyVolume)}</dd></div>
             </dl>
             <div className="fields">
               <NumberInput label="Моя ціль купівлі (0 = без)" suffix="ISK" price value={w.targetBuy ?? 0} onChange={(v) => update(w.typeId, { targetBuy: v || null })} />

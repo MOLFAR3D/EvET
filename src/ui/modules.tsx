@@ -16,6 +16,7 @@ const Overview = page(() => import('./pages/Overview'), 'Overview');
 const Scanner = page(() => import('./pages/Scanner'), 'Scanner');
 const Settings = page(() => import('./pages/Settings'), 'Settings');
 const Watchlist = page(() => import('./pages/Watchlist'), 'Watchlist');
+const News = page(() => import('./pages/News'), 'News');
 
 const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Trading' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
 const Neural = lazy(() => import('./pages/Neural').then((m) => ({ default: m.Neural })));
@@ -97,6 +98,7 @@ export const MODULES: ModuleDef[] = [
   { id: 'neural', label: 'Neural Link', pages: [{ page: 'neural', label: 'Neural Link', render: Neural }] },
   { id: 'operations', label: 'Журнал операцій', pages: [{ page: 'operations', label: 'Журнал операцій', render: Operations }] },
   { id: 'settings', label: 'Налаштування', pages: [{ page: 'settings', label: 'Налаштування', render: Settings }] },
+  { id: 'news', label: 'Що нового', pages: [{ page: 'news', label: 'Що нового', render: News }] },
 ];
 
 // The chart library is needed on this page only.

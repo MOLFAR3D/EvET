@@ -4,7 +4,7 @@ import { react, skillGaps, type Industry } from '../../../core/industry';
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
 import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, RoiTerm } from '../../components';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name, SkillFields } from './common';
 
 function Body({ ind }: { ind: Industry }) {
@@ -50,7 +50,7 @@ function Body({ ind }: { ind: Industry }) {
         {priced === 0 ? <Empty>Цін ще немає. Оновіть ціни: потрібні ордери продуктів і сировини, близько {ids.length} запитів.</Empty> : (
           <div className="table-scroll">
             <table className="grid">
-              <thead><tr><th>Продукт</th><th>Вихід</th><th>Сировина</th><th>Робота</th><th>Прибуток</th><th>ROI</th><th>Тривалість</th><th>За годину</th><th /></tr></thead>
+              <thead><tr><th>Продукт</th><th>Вихід</th><th>Сировина</th><th>Робота</th><th>Прибуток</th><th><RoiTerm /></th><th>Тривалість</th><th>За годину</th><th /></tr></thead>
               <tbody>
                 {rows.map(({ r, res, gaps }) => (
                   <tr key={r.id}>

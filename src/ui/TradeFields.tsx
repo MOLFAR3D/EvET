@@ -2,7 +2,7 @@ import { itemBreakEven, itemResult, type BasketItem } from '../core/basket';
 import type { Mode } from '../core/finance';
 import { fmtPct, fmtPrice } from '../core/format';
 import type { Settings } from '../core/settings';
-import { Isk, NumberInput, Select } from './components';
+import { Isk, NumberInput, Select, RoiTerm } from './components';
 
 export const BUY_MODES: [Mode, string][] = [['passive', 'Ордер купівлі'], ['immediate', 'Миттєва купівля']];
 export const SELL_MODES: [Mode, string][] = [['passive', 'Ордер продажу'], ['immediate', 'Миттєвий продаж']];
@@ -53,7 +53,7 @@ export function ResultLines({ item, settings }: { item: BasketItem; settings: Se
       {r.relistCost > 0 && <div><dt>Перевиставлення</dt><dd><Isk v={r.relistCost} /></dd></div>}
       <div className="sum"><dt>Прибуток за одиницю</dt><dd className={r.netProfit < 0 ? 'neg' : 'pos'}>{fmtPrice(Math.round(r.netProfitPerUnit * 100) / 100)}</dd></div>
       <div className="sum"><dt>Потенційний чистий прибуток</dt><dd><Isk v={r.netProfit} signed /></dd></div>
-      <div><dt>Чистий ROI</dt><dd className={r.netRoi < 0 ? 'neg' : 'pos'}>{fmtPct(r.netRoi, 2)}</dd></div>
+      <div><dt>Чистий <RoiTerm /></dt><dd className={r.netRoi < 0 ? 'neg' : 'pos'}>{fmtPct(r.netRoi, 2)}</dd></div>
       <div><dt>Беззбиткова ціна продажу</dt><dd>{fmtPrice(itemBreakEven(item, settings))}</dd></div>
     </dl>
   );

@@ -9,7 +9,7 @@ import { batch, cancelBatch, clock, ensureSnapshot, loadPrices, marketStore, sde
 import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, characterSkills } from '../../../state/industry';
 import { activeStore, characterStore } from '../../../state/capsuleer';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Select } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Select, RoiTerm } from '../../components';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name } from './common';
 
 const CATEGORIES = [6, 7, 8, 18, 87, 32, 4, 17, 20, 22, 23, 39, 65, 66];
@@ -123,7 +123,7 @@ function ScannerBody({ ind }: { ind: Industry }) {
           </p>
           <div className="table-scroll">
             <table className="grid">
-              <thead><tr><th>Продукт</th><th>Капітал</th><th>Прибуток</th><th>ROI</th><th>За годину</th><th>Тривалість</th><th>Попит, од./день</th><th>Позначки</th></tr></thead>
+              <thead><tr><th>Продукт</th><th>Капітал</th><th>Прибуток</th><th><RoiTerm /></th><th>За годину</th><th>Тривалість</th><th>Попит, од./день</th><th>Позначки</th></tr></thead>
               <tbody>
                 {shown.map((r) => {
                   const d = demand(r);

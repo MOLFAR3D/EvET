@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { analyze, type Analysis } from '../core/analyze';
 import { makeBackup, readBackup, readBasket, readJournal, readOperations, readQueue, readWatchlist } from '../core/backup';
-import { STORAGE } from '../core/brand';
+import { BRAND, STORAGE } from '../core/brand';
 import { itemFromAnalysis, type BasketItem } from '../core/basket';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
@@ -166,7 +166,11 @@ export const currentHub = (): Hub => sde().hub(settingsStore.get().stationId);
 
 // ---------- start
 
+/** The version the player last saw; null before the first run. After an update NEXORA points once to «Що нового». */
+export const seenVersion = localStore<string | null>('nexora.seenVersion', (v) => (typeof v === 'string' && v.length < 40 ? v : null));
+
 export async function start(): Promise<void> {
+  if (seenVersion.get() === null) seenVersion.set(BRAND.version);
   const r = await fetch(`${import.meta.env.BASE_URL}sde.json`);
   if (!r.ok) throw new Error(`Не вдалося завантажити довідник предметів (HTTP ${r.status}).`);
   sdeInstance = new Sde((await r.json()) as SdeFile);

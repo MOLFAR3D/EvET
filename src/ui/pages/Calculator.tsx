@@ -3,7 +3,7 @@ import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { plainNumber } from '../../core/orderGen';
 import { settingsStore } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
-import { CopyButton, Isk, NumberInput, Panel, Select } from '../components';
+import { CopyButton, Isk, NumberInput, Panel, Select, RoiTerm } from '../components';
 import { BUY_MODES, SELL_MODES } from '../TradeFields';
 
 const draft = createStore<{ t: TradeInput & { additionalCosts: number; relist: NonNullable<TradeInput['relist']> }; target: number; budget: number } | null>(null);
@@ -55,7 +55,7 @@ export function Calculator() {
             <div className="sum"><dt>Чиста виручка</dt><dd>{fmtPrice(r.netRevenue)}</dd></div>
             <div className="sum"><dt>Чистий прибуток</dt><dd><Isk v={r.netProfit} signed /></dd></div>
             <div><dt>За одиницю</dt><dd>{fmtPrice(Math.round(r.netProfitPerUnit * 100) / 100)}</dd></div>
-            <div className="sum"><dt>Чистий ROI</dt><dd className={r.netRoi < 0 ? 'neg' : 'pos'}>{fmtPct(r.netRoi, 2)}</dd></div>
+            <div className="sum"><dt>Чистий <RoiTerm /></dt><dd className={r.netRoi < 0 ? 'neg' : 'pos'}>{fmtPct(r.netRoi, 2)}</dd></div>
           </dl>
         </Panel>
       </div>

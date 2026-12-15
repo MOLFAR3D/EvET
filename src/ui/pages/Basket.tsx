@@ -5,7 +5,7 @@ import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { experimentFromBasket } from '../../core/journal';
 import { basketStore, batch, cancelBatch, clock, go, journalStore, runBatch, settingsStore, toast, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
-import { Confirm, Dialog, Empty, FlagList, FreshBadge, Isk, ItemLink, NumberInput, Panel, Progress, Stat } from '../components';
+import { Confirm, Dialog, Empty, FlagList, FreshBadge, Isk, ItemLink, NumberInput, Panel, Progress, Stat, RoiTerm } from '../components';
 import { ExportButton, planSource } from '../ExportDialog';
 import { FeeFields, MainFields, ModeFields } from '../TradeFields';
 
@@ -52,7 +52,7 @@ function OptimizerDialog({ proposal, items, onClose }: { proposal: Allocation; i
         <Stat label="Капітал"><Isk v={t.requiredCapital} /></Stat>
         <Stat label="Залишок" tone={over ? 'neg' : undefined}><Isk v={t.remaining} /></Stat>
         <Stat label="Потенційний прибуток"><Isk v={t.netProfit} signed /></Stat>
-        <Stat label="ROI">{fmtPct(t.roi)}</Stat>
+        <Stat label={<RoiTerm />}>{fmtPct(t.roi)}</Stat>
       </dl>
       {over && <p className="notice danger">Кількості перевищують бюджет. Зменште їх, щоб застосувати.</p>}
       {zero > 0 && <label className="check"><input type="checkbox" checked={removeZero} onChange={(e) => setRemoveZero(e.target.checked)} /> Прибрати з кошика предмети з нульовою часткою ({zero}). Без позначки вони лишаться зі старою кількістю.</label>}
@@ -131,7 +131,7 @@ export function Basket() {
                 <dl className="trade-result">
                   <Stat label="Капітал" note={`${fmtPct(s.budget ? (r.requiredCapital / s.budget) * 100 : 0)} бюджету`}><Isk v={r.requiredCapital} /></Stat>
                   <Stat label="Прибуток" note={`беззбитк. ${fmtPrice(itemBreakEven(i, s))}`}><Isk v={r.netProfit} signed /></Stat>
-                  <Stat label="ROI" tone={r.netRoi < 0 ? 'neg' : 'pos'}>{fmtPct(r.netRoi)}</Stat>
+                  <Stat label={<RoiTerm />} tone={r.netRoi < 0 ? 'neg' : 'pos'}>{fmtPct(r.netRoi)}</Stat>
                 </dl>
               </div>
               {open === i.typeId && <div className="fields"><FeeFields item={i} onChange={(p) => update(i.typeId, p)} /></div>}

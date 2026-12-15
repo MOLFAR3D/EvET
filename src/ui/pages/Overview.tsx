@@ -13,7 +13,7 @@ import {
 import { accountsStore, activeStore, characterStore, omegaStore } from '../../state/capsuleer';
 import { localStore, useStore } from '../../state/store';
 import { resourceRows } from './Mining';
-import { Empty, FreshBadge, Isk, ItemLink, Panel, RiskBadge, ScoreBar, Stat } from '../components';
+import { Empty, FreshBadge, Isk, ItemLink, Panel, RiskBadge, ScoreBar, Stat, RoiTerm } from '../components';
 import { ActionButtons } from '../ResultsTable';
 
 const SECTIONS = [
@@ -219,7 +219,7 @@ function Market({ on }: { on: (id: SectionId) => boolean }) {
         {best.length ? (
           <div className="table-scroll">
             <table className="grid">
-              <thead><tr><th>Предмет</th><th>Оцінка</th><th>ROI</th><th>Прибуток</th><th>Капітал</th><th>Ризик</th><th>Дані</th><th /></tr></thead>
+              <thead><tr><th>Предмет</th><th>Оцінка</th><th><RoiTerm /></th><th>Прибуток</th><th>Капітал</th><th>Ризик</th><th>Дані</th><th /></tr></thead>
               <tbody>{best.map((a) => (
                 <tr key={a.typeId}>
                   <td><ItemLink id={a.typeId} name={sde().name(a.typeId)} /></td><td><ScoreBar v={a.score.total} /></td><td className="pos">{fmtPct(a.rec.trade!.netRoi)}</td>
