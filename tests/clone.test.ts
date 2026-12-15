@@ -114,8 +114,8 @@ describe('skill queue', () => {
   it('warns about rows that finish after Omega ends and Omega rows that block Alpha ones', () => {
     const r = analyzeQueue(queue, skills, d, T0 + 20 * H, T0);
     expect(r.rows.map((x) => x.afterOmegaEnds)).toEqual([false, true, true]);
-    expect(r.advice.some((a) => a.includes('1 Omega-рядків черги закінчаться'))).toBe(true);
-    expect(r.advice.some((a) => a.includes('Перед першою Alpha-навичкою стоять 2'))).toBe(true);
+    expect(r.advice.some((a) => a.includes('1 Omega-рядок черги закінчиться'))).toBe(true);
+    expect(r.advice.some((a) => a.includes('Перед першою Alpha-навичкою стоять 2 Omega-рядки'))).toBe(true);
   });
 
   it('says when the entered Omega end date has passed or the queue is empty', () => {
@@ -197,5 +197,24 @@ describe('saved plans', () => {
     expect(plans[2]!.name).toHaveLength(60);
     const many = readPlans([{ name: 'A', targets: Array.from({ length: 100 }, () => ({ kind: 'type', id: VENTURE })) }]);
     expect(many[0]!.targets).toHaveLength(60);
+  });
+});
+
+describe('clone export', () => {
+  it('builds a report with the affected skills, queue and plan', async () => {
+    const { cloneReport } = await import('../src/ui/reports/clone');
+    const { buildReport, reportJson, reportMarkdown } = await import('../src/core/report');
+    const skills = [row(ARCHAEOLOGY, 4), row(MINING_BARGE, 1), row(SCIENCE, 4)];
+    const rows = analyzeSkills(skills, d);
+    const plan = planSp([{ kind: 'type', id: RETRIEVER }], skills, 0, d, ATTRS, nameOf);
+    const built = cloneReport({
+      declared: 'omega', omegaUntil: T0, overview: cloneOverview(rows, 300_000, 0), skills: rows,
+      queue: analyzeQueue([], skills, d, T0, T0), plan: { targets: ['Retriever'], result: plan }, skillsAt: T0, attributesAt: null, dataBuiltAt: d.builtAt,
+    });
+    const r = buildReport({ ...built, character: null }, { now: T0, timezone: 'UTC', anonymize: false });
+    const table = r.sections.find((s) => s.title === 'Що вимкнеться на Alpha')!.tables![0]!;
+    expect(table.rows.map((x) => x[0])).toEqual(['Archaeology', 'Mining Barge']);
+    expect(reportMarkdown(r)).toContain('Перехід клону Omega → Alpha');
+    expect(JSON.parse(reportJson(r)).module.id).toBe('clone');
   });
 });

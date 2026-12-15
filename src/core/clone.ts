@@ -4,6 +4,7 @@
 // Skill points are never lost on the change; skills above the Alpha limit only stop working.
 
 import type { CharAttributes, QueueRow, SkillRow } from './capsuleer';
+import { plural } from './format';
 import type { PilotData, Req, SkillInfo } from './pilotData';
 
 export type SkillStatus = 'full' | 'partial' | 'omega' | 'unknown';
@@ -140,14 +141,14 @@ export function analyzeQueue(queue: readonly QueueRow[], skills: readonly SkillR
   const omegaRows = rows.filter((r) => r.verdict === 'omega' || r.verdict === 'above');
   const alphaRows = rows.filter((r) => r.verdict === 'alpha');
   if (rows.length === 0) advice.push('Черга навчання порожня або не синхронізована.');
-  if (omegaRows.length && omegaUntil === null) advice.push(`${omegaRows.length} з ${rows.length} рядків черги працюватимуть лише на Omega. Вкажіть дату кінця Omega, щоб побачити, що встигне довчитися.`);
+  if (omegaRows.length && omegaUntil === null) advice.push(`${omegaRows.length} з ${rows.length} ${plural(rows.length, 'рядка', 'рядків', 'рядків')} черги працюватимуть лише на Omega. Вкажіть дату кінця Omega, щоб побачити, що встигне довчитися.`);
   if (omegaUntil !== null) {
     const late = rows.filter((r) => r.afterOmegaEnds && r.verdict !== 'alpha');
     if (omegaUntil <= now) advice.push('Дата кінця Omega, яку ви вказали, уже минула. На Alpha черга стає на паузу, доки ви не зайдете в гру.');
-    else if (late.length) advice.push(`${late.length} Omega-рядків черги закінчаться вже після кінця Omega. На Alpha їх довчити не можна, а Alpha вчиться вдвічі повільніше.`);
+    else if (late.length) advice.push(`${late.length} ${plural(late.length, 'Omega-рядок', 'Omega-рядки', 'Omega-рядків')} черги ${late.length === 1 ? 'закінчиться' : 'закінчаться'} вже після кінця Omega. На Alpha їх довчити не можна, а Alpha вчиться вдвічі повільніше.`);
     const firstAlpha = rows.findIndex((r) => r.verdict === 'alpha');
     const omegaBefore = rows.slice(0, Math.max(0, firstAlpha)).filter((r) => r.verdict !== 'alpha');
-    if (firstAlpha > 0 && omegaBefore.length && rows.some((r) => r.afterOmegaEnds)) advice.push(`Перед першою Alpha-навичкою стоять ${omegaBefore.length} Omega-рядків. Якщо Omega не продовжите, вони не допоможуть після переходу, а Alpha-навички, поставлені раніше, лишаться корисними.`);
+    if (firstAlpha > 0 && omegaBefore.length && rows.some((r) => r.afterOmegaEnds)) advice.push(`Перед першою Alpha-навичкою ${omegaBefore.length === 1 ? 'стоїть' : 'стоять'} ${omegaBefore.length} ${plural(omegaBefore.length, 'Omega-рядок', 'Omega-рядки', 'Omega-рядків')}. Якщо Omega не продовжите, вони не допоможуть після переходу, а Alpha-навички, поставлені раніше, лишаться корисними.`);
   }
   if (alphaRows.length && !omegaRows.length && rows.length) advice.push('Уся черга корисна й на Alpha.');
   const trained = new Map(skills.map((s) => [s.skillId, s.level]));

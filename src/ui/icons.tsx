@@ -19,6 +19,7 @@ const PATHS = {
   trading: 'M4 17V9M8 17V5M12 17v-6M16 17V3',
   assets: 'M3 7l7-4 7 4-7 4zM3 7v6l7 4 7-4V7M10 11v6',
   omega: 'M4 16h4v-2a5 5 0 1 1 4 0v2h4',
+  clone: 'M7 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM2 17a5 5 0 0 1 10 0M13 4a3 3 0 0 1 0 6M14 12a5 5 0 0 1 4 5',
   neural: 'M5 5a2 2 0 1 1 0 .01M15 5a2 2 0 1 1 0 .01M10 15a2 2 0 1 1 0 .01M6.5 6.5 9 13M13.5 6.5 11 13M7 5h6',
   'industry-scan': 'M3 17V9l4 3V9l4 3V5h3v12zM15 3l4 4-4 4',
   manufacturing: 'M3 17V9l4 3V9l4 3V5h3v12zM15 7h2v10',
