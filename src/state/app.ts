@@ -8,7 +8,7 @@ import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilter
 import type { Experiment } from '../core/journal';
 import { EMPTY_NOTES, readLedgerNotes, type LedgerNotes } from '../core/ledger';
 import { GAS_SITES } from '../core/intel/gas';
-import { GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
+import { BURSTS, type BoostInput, GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
 import type { Operation } from '../core/operations';
 import type { PlannedOrder } from '../core/orderGen';
 import type { ParseResult } from '../core/parseList';
@@ -78,11 +78,32 @@ export interface MiningPrefs {
   rigs: number[];
   /** Skills and implants of the active character, kept up to date by the automatic sync. */
   fromCharacter: boolean;
+  /** Fleet boost shared by the ore, ice and gas pages. Off: no booster in the fleet. */
+  boost: BoostPrefs;
 }
+
+export interface BoostPrefs extends BoostInput {
+  on: boolean;
+}
+export const DEFAULT_BOOST: BoostPrefs = { on: false, shipId: BURSTS.ships[1]!.id, shipLevel: 0, directorLevel: 0, t2: false, mindlink: false, core: 0, optimization: true, efficiency: false, manualCycle: null };
+const readBoost = (v: unknown): BoostPrefs => {
+  const r = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof BoostPrefs, unknown>>;
+  const lv = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 5 ? (x as number) : 0);
+  const d = DEFAULT_BOOST;
+  return {
+    on: r.on === true,
+    shipId: r.shipId === 0 || BURSTS.ships.some((x) => x.id === r.shipId) ? (r.shipId as number) : d.shipId,
+    shipLevel: lv(r.shipLevel), directorLevel: lv(r.directorLevel),
+    t2: r.t2 === true, mindlink: r.mindlink === true,
+    core: r.core === 1 || r.core === 2 ? r.core : 0,
+    optimization: r.optimization !== false, efficiency: r.efficiency === true,
+    manualCycle: typeof r.manualCycle === 'number' && Number.isFinite(r.manualCycle) && r.manualCycle >= 0 && r.manualCycle <= 90 ? r.manualCycle : null,
+  };
+};
 const DEFAULT_MINING: MiningPrefs = {
   oreKind: 'classic', gasKind: 'mykoserocin', shipId: MINING_SHIPS[0]!.id, moduleId: ORE_MODULES[0]!.id, count: null, upgrades: [], skills: {}, oreId: 0,
   gasShipId: MINING_SHIPS[0]!.id, gasModuleId: GAS_MODULES[0]!.id, gasCount: null, gasSiteId: GAS_SITES[0]!.id, gasFilter: 'all',
-  iceModuleId: ICE_MODULES[0]!.id, iceUpgrades: [], implants: [], rigs: [], fromCharacter: true,
+  iceModuleId: ICE_MODULES[0]!.id, iceUpgrades: [], implants: [], rigs: [], fromCharacter: true, boost: DEFAULT_BOOST,
 };
 const level = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 5;
 /** Choices of the ore and gas pages. Only known values survive a read. */
@@ -107,6 +128,7 @@ export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
     implants: readIds(r.implants).filter((id) => MINING_IMPLANTS.some((x) => x.id === id)).slice(0, 10),
     rigs: readIds(r.rigs).filter((id) => MINING_RIGS.some((x) => x.id === id)).slice(0, 3),
     fromCharacter: r.fromCharacter !== false,
+    boost: readBoost(r.boost),
     gasFilter: r.gasFilter === 'all' || GAS_KINDS.includes(r.gasFilter as GasKind) ? (r.gasFilter as GasKind | 'all') : 'all',
   };
 });

@@ -2,7 +2,7 @@
 
 import { valueOfVolume } from '../../core/finance';
 import { compressedPerRawM3 } from '../../core/resource';
-import { MINING_UPGRADES, ICE_UPGRADES, ALPHA_LIMITS, type Extras, type MiningModule, type MiningShip } from '../../core/mining';
+import { MINING_UPGRADES, ICE_UPGRADES, ALPHA_LIMITS, type Boost, type Extras, type MiningModule, type MiningShip } from '../../core/mining';
 import { fact, isk, num, type DataSource, type Fact, type ReportInput, type ReportTable } from '../../core/report';
 import { currentHub, settingsStore } from '../../state/app';
 import type { PilotValues } from '../SkillSource';
@@ -22,6 +22,15 @@ export function marketFacts(): Fact[] {
 }
 
 /** Skills and implants with the place they came from: the character, the player or the Alpha default. */
+/** The fleet boost as the player described it, or that there is none. */
+export function boostFacts(b: Boost | null): Fact[] {
+  if (!b) return [fact('Бустер флоту', 'немає', 'user')];
+  return [
+    fact('Бустер флоту: цикл коротший на', num(b.cycle, 2), b.manual ? 'user' : 'calculated', '%', b.manual ? 'число введене гравцем' : `Mining Foreman Burst, сила ×${num(b.strength, 3)}`),
+    fact('Бустер флоту: шанс критичного циклу вищий на', num(b.crit, 2), 'calculated', '%'),
+  ];
+}
+
 export function pilotFacts(names: readonly string[], pilot: PilotValues, manual: Record<string, number>, kind: 'ore' | 'ice' | 'gas', extras: Extras | null): Fact[] {
   const skillOrigin = (n: string) => (pilot.skillsFrom ? 'character' : manual[n] !== undefined ? 'user' : 'default') as Fact['origin'];
   const implantOrigin = pilot.implantsFrom ? 'character' : 'user';
@@ -80,9 +89,11 @@ export const MINING_METHOD = [
   'Цикл strip miner = базовий × (1 − роль) × Π(1 − бонус навички корабля × рівень). Лід: один блок 1 000 м³ за цикл, цикл × (1 − роль) × (1 − 5% × Ice Harvesting) × Π(навички корабля) × Π(покращення) × Π(імпланти, ріги).',
   'За годину = модулі × вихід за цикл × 3600 / цикл, для руди з середнім внеском критичних циклів (шанс × бонус).',
   'Атрибути виходу й тривалості в SDE позначені як stackable, тому штраф за стекування не застосовано.',
+  'Бустер флоту (Mining Foreman Burst): сила = (1 + 10% × Mining Director) × (1,25 для Tech II) × (1 + бонус корабля × рівень) × (1 + 25% мозкового імпланта) × (1 + промислове ядро). Цикл × (1 − 15% × сила), шанс критичного циклу × (1 + 50% × сила). Значення з SDE, формула з EVE University Wiki (Command Bursts).',
+  'Mercoxit добувають лише модулі Deep Core: з іншими модулями видобуток Mercoxit нульовий.',
 ];
 
-export const MINING_LIMITS = ['Не враховано: бустери, флотові бонуси, переліт, розвантаження, час пошуку поля, інших гравців.', 'Де шукати кожну руду, SDE не каже, тому в звіті цього немає.'];
+export const MINING_LIMITS = ['Не враховано: бустери-препарати, кристали модулів Modulated (рахуються без кристала), переліт, розвантаження, час пошуку поля, інших гравців.', 'Де шукати руду: за EVE University Wiki «Asteroids and ore»; вікі сама позначає сторінку як таку, що потребує оновлення, склад окремого поясу може відрізнятися.'];
 
 export function missingFromRows(rows: ResourceRow[]): string[] {
   const none = rows.filter((x) => x.best === null).map((x) => x.r.name);

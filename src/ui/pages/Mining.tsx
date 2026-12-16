@@ -2,19 +2,22 @@ import { useEffect, useMemo } from 'react';
 import { valueOfVolume } from '../../core/finance';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import {
-  ALPHA_LIMITS, ICE_SKILL, ICE_UPGRADES, MINING_IMPLANTS, iceModulesFor, iceYield, isBarge, MINING_SHIPS, MINING_UPGRADES, moduleSlots, ORE_KIND_LABELS, ORE_KINDS, oreModulesFor, ORES, oreYield, priceIds, YIELD_SKILLS,
+  ALPHA_LIMITS, ICE_SKILL, ICE_UPGRADES, MINING_IMPLANTS, iceModulesFor, iceYield, isBarge, isDeepCore, minesKind, MINING_SHIPS, MINING_UPGRADES, moduleSlots, ORE_KIND_LABELS, ORE_KINDS, oreModulesFor, ORES, oreYield, priceIds, YIELD_SKILLS,
   type OreKind, type Resource,
 } from '../../core/mining';
 import { compressedPerRawM3, valueResource, type ResourceValue } from '../../core/resource';
 import { batch, cancelBatch, clock, currentHub, loadPrices, marketStore, miningStore, settingsStore, showCached, type MarketInput, type MiningPrefs } from '../../state/app';
 import { PilotFields, usePilot } from '../SkillSource';
+import { BoostFields, useBoost } from '../Boost';
 import { usePageExport } from '../AiExport';
 import { fact, num } from '../../core/report';
-import { fitFacts, marketFacts, marketSources, MINING_LIMITS, MINING_METHOD, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
+import { boostFacts, fitFacts, marketFacts, marketSources, MINING_LIMITS, MINING_METHOD, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { activeShip, characterStore } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { Badge, Empty, ExpertOnly, ItemLink, LiquidityBadge, ModeSwitch, NumberInput, Panel, Progress, Select, Stat, PageHeader } from '../components';
-import { Sources } from '../intel';
+import { RefRow, Sources, spacesText } from '../intel';
+import { ORE_CHECKED, ORE_WHERE } from '../../core/intel/oreLocations';
+import { SOURCES } from '../../core/intel/common';
 
 export interface ResourceRow {
   r: Resource<string>;
@@ -129,7 +132,7 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
           </div>
         )}
         <Sources ids={owner === 'ore' ? ['sde', 'esi', 'ore'] : ['sde', 'esi', 'gas']}>
-          {owner === 'ore' ? 'Склад поясів залежить від частини всесвіту, безпеки системи та класу безпеки нуль-регіонів, тому окремого стовпця «де шукати» тут немає: дивіться таблиці за посиланням.' : 'Де ростуть хмари, описано за посиланням і в розвідці.'}
+          {owner === 'ore' ? 'Де шукати кожну руду, дивіться в блоці «Де шукати» нижче.' : 'Де ростуть хмари, описано за посиланням і в розвідці.'}
         </Sources>
       </Panel>
     </>
@@ -152,14 +155,17 @@ function useFit(ice: boolean) {
   const { ship, module, fits, names } = skillsOf(p, ice);
   const pilot = usePilot(names);
   const count = Math.min(p.count ?? moduleSlots(ship), moduleSlots(ship));
-  const common = { ship, count, skills: pilot.skills, implants: pilot.implants, rigs: p.rigs };
+  const boost = useBoost();
+  const common = { ship, count, skills: pilot.skills, implants: pilot.implants, rigs: p.rigs, boost };
   const ore = module && !ice ? oreYield({ ...common, module, upgrades: p.upgrades }) : null;
   const icy = module && ice ? iceYield({ ...common, module, upgrades: p.iceUpgrades }) : null;
-  return { p, ship, module, fits, names, pilot, count, ore, icy, y: ore ?? icy };
+  // Mercoxit yields nothing to a module that is not a deep core one.
+  const blocked = !ice && module !== null && !minesKind(module, p.oreKind);
+  return { p, ship, module, fits, names, pilot, count, ore, icy, y: ore ?? icy, boost, blocked };
 }
 
 function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }) {
-  const { p, ship, module, fits, names, pilot, count, ore, icy, y } = fit;
+  const { p, ship, module, fits, names, pilot, count, ore, icy, y, boost, blocked } = fit;
   const set = (patch: Partial<MiningPrefs>) => miningStore.set((x) => ({ ...x, ...patch }));
   useStore(characterStore);
   const current = activeShip();
@@ -190,12 +196,15 @@ function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }
         </div>
       </ExpertOnly>
       <PilotFields page="ore" names={names} kind={ice ? 'ice' : 'ore'} ship={ship} pilot={pilot} />
+      <BoostFields />
+      {blocked && <p className="notice warn">Mercoxit добувають лише модулі Deep Core ({oreModulesFor(ship).filter(isDeepCore).map((m) => m.name).join(', ') || 'на цьому кораблі їх немає'}). Потрібна навичка Deep Core Mining, недоступна клонам Alpha. З обраним модулем ISK на годину не рахується.</p>}
       {y && (
         <dl className="stats">
-          {ore && <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(ore.cycle * 10) / 10)} с`}>{fmtQty(Math.round(ore.perCycle * 10) / 10)} м³</Stat>}
+          {ore && <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(ore.cycle * 10) / 10)} с${boost ? ' з бустом' : ''}`}>{fmtQty(Math.round(ore.perCycle * 10) / 10)} м³</Stat>}
+          {ore && boost && boost.crit > 0 && <Stat label="Шанс критичного циклу" note="з бустом">{fmtQty(Math.round(ore.critChance * 100) / 100)}%</Stat>}
           {icy && <Stat label="Цикл" note="один блок 1 000 м³ за цикл">{fmtQty(Math.round(icy.cycle * 10) / 10)} с</Stat>}
           {icy && <Stat label="Блоків за годину">{fmtQty(Math.round(icy.blocksPerHour * 10) / 10)}</Stat>}
-          <Stat label="За годину" tone="accent" note={ore ? 'разом із середнім внеском критичних циклів' : undefined}>{fmtQty(Math.round(y.perHour))} м³</Stat>
+          <Stat label="За годину" tone={blocked ? undefined : 'accent'} note={blocked ? 'інших руд; Mercoxit цим модулем 0' : ore ? 'разом із середнім внеском критичних циклів' : undefined}>{fmtQty(Math.round(y.perHour))} м³</Stat>
           <Stat label="Трюм заповниться" note={`${fmtQty(Math.round(y.hold))} м³`}>{y.fillMinutes === null ? '—' : `${fmtQty(Math.round(y.fillMinutes))} хв`}</Stat>
         </dl>
       )}
@@ -203,17 +212,17 @@ function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }
       {dropped.length > 0 && <p className="notice info">Не діє тут: {dropped.join(', ')}. Зайнятий слот, інший розмір ригу або бракує калібрування.</p>}
       {y && y.missing.length > 0 && <p className="notice warn">Не вистачає навичок: {y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}.{ice && ALPHA_LIMITS[ICE_SKILL] === 0 ? ' Ice Harvesting недоступний клонам Alpha.' : ''}</p>}
       {module && !ice && module.residueChance > 0 && <p className="notice info">{module.name} з імовірністю {module.residueChance}% за цикл знищує додатково {module.residueMultiplier}× видобутого в астероїді. Ваш видобуток від цього не менший, але поле вичерпується швидше.</p>}
-      <p className="dim">Не враховано: бустери, флотові бонуси, переліт і розвантаження. Покращення, імпланти й ріги без штрафу за стекування: у SDE атрибути виходу й тривалості циклу позначені як такі, що складаються без штрафу.</p>
+      <p className="dim">Не враховано: бустери-препарати, кристали модулів Modulated (рахуються без кристала), переліт і розвантаження. Покращення, імпланти й ріги без штрафу за стекування: у SDE атрибути виходу й тривалості циклу позначені як такі, що складаються без штрафу.</p>
     </Panel>
   );
 }
 
 function oreReport(fit: ReturnType<typeof useFit>, ice: boolean, rows: ResourceRow[]): Built {
-  const { p, ship, module, names, pilot, count, ore, icy, y } = fit;
-  const perHour = y && y.perHour > 0 ? y.perHour : null;
+  const { p, ship, module, names, pilot, count, ore, icy, y, boost, blocked } = fit;
+  const perHour = y && y.perHour > 0 && !blocked ? y.perHour : null;
   return {
     module: { id: ice ? 'ice' : 'ore', title: ice ? 'видобуток льоду' : `видобуток руди: ${ORE_KIND_LABELS[p.oreKind]}` },
-    parameters: [...fitFacts(ship, module, count, ice ? p.iceUpgrades : p.upgrades, ice), ...pilotFacts(names, pilot, p.skills, ice ? 'ice' : 'ore', y?.extras ?? null), ...marketFacts()],
+    parameters: [...fitFacts(ship, module, count, ice ? p.iceUpgrades : p.upgrades, ice), ...pilotFacts(names, pilot, p.skills, ice ? 'ice' : 'ore', y?.extras ?? null), ...boostFacts(boost), ...marketFacts()],
     sections: [
       {
         title: 'Вихід корабля',
@@ -226,9 +235,14 @@ function oreReport(fit: ReturnType<typeof useFit>, ice: boolean, rows: ResourceR
         ] : [fact('Вихід', null, 'missing', undefined, `${ship.name} не має місць для цих модулів`)],
       },
       { title: 'Руди за потенційним ISK на годину', tables: [resourceTable(rows, perHour, ORE_KIND_LABELS[p.oreKind])] },
+      ...(ice ? [] : [{
+        title: `Де шукати (EVE University Wiki, звірено ${ORE_CHECKED})`,
+        facts: families(p.oreKind).map((f) => ORE_WHERE[f] ? fact(f, ORE_WHERE[f]!.where.join('; '), 'static') : fact(f, null, 'missing', undefined, 'джерело не каже, де трапляється')),
+      }]),
     ],
-    sources: marketSources(rows),
+    sources: [...marketSources(rows), ...(ice ? [] : [{ name: `${SOURCES.ore.title}, звірено ${ORE_CHECKED}`, url: SOURCES.ore.url }])],
     warnings: [
+      ...(blocked ? ['Mercoxit добувають лише модулі Deep Core: з обраним модулем видобуток нульовий.'] : []),
       ...(y?.missing.length ? [`Бракує навичок: ${y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}. Без них корабель або модуль не працюватиме.`] : []),
       ...(rows.some((x) => x.problem) ? ['Частина цін застаріла або взята з кешу через помилку ESI: дивіться стовпець «Дані ринку».'] : []),
     ],
@@ -236,8 +250,31 @@ function oreReport(fit: ReturnType<typeof useFit>, ice: boolean, rows: ResourceR
     methodology: MINING_METHOD,
     limitations: MINING_LIMITS,
     request: `Проаналізуйте цей звіт NEXORA про ${ice ? 'видобуток льоду' : 'видобуток руди'}. Перевірте розрахунок виходу за годину, чи правильно враховано навички, імпланти, ріги й покращення, і чи немає кращого корабля чи модуля для цього пілота. Порівняйте руди за ISK на годину з урахуванням ліквідності й свіжості цін, назвіть ризики й що варто змінити.`,
-    payload: { fit: { ship: ship.id, module: module?.id ?? null, count, upgrades: ice ? p.iceUpgrades : p.upgrades, implants: pilot.implants, rigs: p.rigs }, yield: y, m3PerHour: perHour },
+    payload: { fit: { ship: ship.id, module: module?.id ?? null, count, upgrades: ice ? p.iceUpgrades : p.upgrades, implants: pilot.implants, rigs: p.rigs }, boost, yield: y, m3PerHour: perHour },
   };
+}
+
+const families = (kind: OreKind) => [...new Set(ORES.filter((r) => r.kind === kind).map((r) => r.family))];
+
+/** Where the ores of the chosen group are met, from EVE University Wiki. */
+function OreWherePanel({ kind }: { kind: OreKind }) {
+  const list = families(kind);
+  const known = list.filter((f) => ORE_WHERE[f]);
+  const unknown = list.filter((f) => !ORE_WHERE[f]);
+  return (
+    <Panel icon="discover" title="Де шукати" side={<span className="dim">{ORE_KIND_LABELS[kind]}</span>}>
+      {kind === 'ice' && <p>Лід росте в окремих аномаліях льоду, склад залежить від регіону. Таблиця розподілу є на сторінці <a href={SOURCES.ice.url} target="_blank" rel="noreferrer">{SOURCES.ice.title}</a>.</p>}
+      {kind.startsWith('moon') && <p>Місячну руду не знайти в поясах: її відколює від місяця структура з Moon Drill, і поле з'являється біля неї за розкладом власника. Подробиці на сторінці <a href={SOURCES.moon.url} target="_blank" rel="noreferrer">{SOURCES.moon.title}</a>.</p>}
+      {known.map((f) => (
+        <RefRow key={f} name={f} open={known.length <= 3} marks={spacesText(ORE_WHERE[f]!.space)}>
+          <ul>{ORE_WHERE[f]!.where.map((w) => <li key={w}>{w}</li>)}</ul>
+        </RefRow>
+      ))}
+      {unknown.length > 0 && kind !== 'ice' && !kind.startsWith('moon') && <p className="dim">Джерело не каже, де трапляються: {unknown.join(', ')}.</p>}
+      {known.length > 0 && <p className="dim">Склад конкретного поясу може відрізнятися: вікі сама просить оновити цю сторінку після Catalyst і згадує винятки. Перевіряйте в грі через Agency або сканер.</p>}
+      <p className="sources">Джерело: <a href={SOURCES.ore.url} target="_blank" rel="noreferrer">{SOURCES.ore.title}</a>. Звірено {ORE_CHECKED}.</p>
+    </Panel>
+  );
 }
 
 export function Ore() {
@@ -249,7 +286,8 @@ export function Ore() {
     <>
       <PageHeader icon="ore" title="Руда й лід" lead="Спершу корабель і навички пілота, далі скільки дає кожна руда за годину саме з цим налаштуванням." actions={<ModeSwitch page="ore" />} />
       <FitPanel fit={fit} ice={ice} />
-      <ResourceTable<OreKind> owner="ore" list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} m3PerHour={fit.y && fit.y.perHour > 0 ? fit.y.perHour : null} />
+      <ResourceTable<OreKind> owner="ore" list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} m3PerHour={fit.y && fit.y.perHour > 0 && !fit.blocked ? fit.y.perHour : null} />
+      <OreWherePanel kind={p.oreKind} />
     </>
   );
 }

@@ -159,7 +159,12 @@ const extrasFactor = (e: Extras, sign: 1 | -1) => [...e.implants, ...e.rigs].red
 export const MINING_SHIPS = gen.ships as unknown as MiningShip[];
 export const LASERS = gen.modules.laser as unknown as MiningModule[];
 export const STRIP_MINERS = gen.modules.strip as unknown as MiningModule[];
-export const ORE_MODULES = [...LASERS, ...STRIP_MINERS];
+/** Deep core modules mine every ore; only they mine Mercoxit. */
+export const DEEP_LASERS = gen.modules.deepLaser as unknown as MiningModule[];
+export const DEEP_STRIP_MINERS = gen.modules.deepStrip as unknown as MiningModule[];
+export const DEEP_MODULES = [...DEEP_LASERS, ...DEEP_STRIP_MINERS];
+export const isDeepCore = (m: MiningModule) => DEEP_MODULES.some((x) => x.id === m.id);
+export const ORE_MODULES = [...LASERS, ...STRIP_MINERS, ...DEEP_MODULES];
 export const ICE_HARVESTERS = gen.modules.iceHarvester as unknown as MiningModule[];
 export const ICE_LASERS = gen.modules.iceLaser as unknown as MiningModule[];
 export const ICE_MODULES = [...ICE_HARVESTERS, ...ICE_LASERS];
@@ -174,7 +179,9 @@ export const ALPHA_LIMITS = gen.alpha as Record<string, number>;
 /** Mining barges and exhumers: strip miners and ice harvesters in high slots, no turrets. */
 export const isBarge = (ship: MiningShip) => ship.required.some(([s]) => s === 'Mining Barge' || s === 'Exhumers');
 /** Ore modules the ship can fit: strip miners on barges, mining lasers on turret hardpoints. */
-export const oreModulesFor = (ship: MiningShip): MiningModule[] => (isBarge(ship) ? STRIP_MINERS : ship.turrets > 0 ? LASERS : []);
+export const oreModulesFor = (ship: MiningShip): MiningModule[] => (isBarge(ship) ? [...STRIP_MINERS, ...DEEP_STRIP_MINERS] : ship.turrets > 0 ? [...LASERS, ...DEEP_LASERS] : []);
+/** Whether the module can mine this kind of ore at all. */
+export const minesKind = (m: MiningModule, kind: OreKind) => kind !== 'mercoxit' || isDeepCore(m);
 export const iceModulesFor = (ship: MiningShip): MiningModule[] => (isBarge(ship) ? ICE_HARVESTERS : ship.turrets > 0 ? ICE_LASERS : []);
 /** Modules of one kind the ship carries at most. */
 export const moduleSlots = (ship: MiningShip) => (isBarge(ship) ? ship.highSlots : ship.turrets);
@@ -182,6 +189,65 @@ export const moduleSlots = (ship: MiningShip) => (isBarge(ship) ? ship.highSlots
 /** Skills with a flat 5% ore yield per level for every ship. */
 export const YIELD_SKILLS = ['Mining', 'Astrogeology'] as const;
 const SKILL_PERCENT = 5;
+
+// ---------- fleet boosts
+
+export interface BurstShip {
+  id: number;
+  name: string;
+  /** Skill that raises the ship's burst bonus. */
+  skill: string;
+  /** Percent of burst strength per level of that skill. */
+  perLevel: number;
+  /** Percent of burst strength of its industrial core, tech I and tech II. */
+  core: [number, number];
+}
+export const BURSTS = gen.bursts as { cycle: number; crit: number; director: number; directorSkill: string; t1: number; t2: number; mindlink: number; ships: BurstShip[] };
+
+export interface BoostInput {
+  /** Id of a booster from BURSTS.ships, or 0 for any other ship that fits the burst without a hull bonus. */
+  shipId: number;
+  shipLevel: number;
+  directorLevel: number;
+  t2: boolean;
+  mindlink: boolean;
+  /** 0 no industrial core, 1 tech I, 2 tech II. */
+  core: 0 | 1 | 2;
+  /** Mining Laser Optimization charge: shorter cycle. */
+  optimization: boolean;
+  /** Mining Laser Efficiency charge: higher critical chance. */
+  efficiency: boolean;
+  /** Percent of cycle reduction typed by the player; replaces the computed one. */
+  manualCycle: number | null;
+}
+
+export interface Boost {
+  /** Multiplier of every bonus of the charges. */
+  strength: number;
+  /** Percent shorter cycle of mining, ice and gas modules. */
+  cycle: number;
+  /** Percent higher critical chance of ore and ice modules (relative, not points). */
+  crit: number;
+  manual: boolean;
+}
+
+const lv5 = (n: number) => Math.max(0, Math.min(5, Math.trunc(n)));
+
+/**
+ * Mining Foreman Burst (EVE University wiki, Command Bursts; values from the SDE). Strength is the product of
+ * Mining Director, tech II module, hull bonus, mindlink and industrial core; each charge bonus is multiplied by it.
+ * The industrial core counts only on the hull it is made for. Several boosters do not add up: the strongest wins.
+ */
+export function burstEffect(x: BoostInput): Boost {
+  const ship = BURSTS.ships.find((s) => s.id === x.shipId);
+  let strength = (1 + (BURSTS.director * lv5(x.directorLevel)) / 100) * (x.t2 ? BURSTS.t2 : BURSTS.t1);
+  if (ship) strength *= 1 + (ship.perLevel * lv5(x.shipLevel)) / 100;
+  if (x.mindlink) strength *= 1 + BURSTS.mindlink / 100;
+  if (ship && x.core > 0) strength *= 1 + (ship.core[x.core - 1] ?? 0) / 100;
+  const manual = x.manualCycle !== null && Number.isFinite(x.manualCycle);
+  const cycle = manual ? Math.max(0, Math.min(90, x.manualCycle!)) : x.optimization ? -BURSTS.cycle * strength : 0;
+  return { strength, cycle, crit: x.efficiency ? BURSTS.crit * strength : 0, manual };
+}
 
 export interface YieldInput {
   ship: MiningShip;
@@ -193,6 +259,7 @@ export interface YieldInput {
   skills: Record<string, number>;
   implants?: number[];
   rigs?: number[];
+  boost?: Boost | null;
 }
 
 export interface YieldResult {
@@ -202,6 +269,8 @@ export interface YieldResult {
   cycle: number;
   /** m³ per hour of all modules, with the average gain of critical cycles. */
   perHour: number;
+  /** Percent chance of a critical cycle, with boosts. */
+  critChance: number;
   /** Minutes to fill the ore hold before hold skills. Null when nothing is mined. */
   fillMinutes: number | null;
   hold: number;
@@ -215,7 +284,7 @@ const level = (skills: Record<string, number>, name: string) => Math.max(0, Math
 /**
  * Bonuses multiply, as in the game's attribute system. miningAmount and duration are stackable attributes in the
  * SDE, so upgrades, implants and rigs have no stacking penalty. Strip miner cycle bonuses of barges and exhumers
- * are counted. Not included: boosters, fleet boosts.
+ * are counted, and the fleet boost when given. Not included: drugs (boosters).
  */
 export function oreYield(x: YieldInput): YieldResult {
   const lv = (n: string) => level(x.skills, n);
@@ -227,15 +296,17 @@ export function oreYield(x: YieldInput): YieldResult {
   factor *= extrasFactor(extras, 1);
   const perCycle = x.module.amount * factor;
   const count = Math.max(0, Math.trunc(x.count));
-  const crit = 1 + (x.module.critChance / 100) * (x.module.critBonus / 100);
-  const strip = STRIP_MINERS.some((m) => m.id === x.module.id);
+  const critChance = Math.min(100, x.module.critChance * (1 + (x.boost?.crit ?? 0) / 100));
+  const crit = 1 + (critChance / 100) * (x.module.critBonus / 100);
+  const strip = isBarge(x.ship);
   let cycle = x.module.cycle * (strip ? 1 - x.ship.oreTimeRole / 100 : 1);
   if (strip) for (const [s, p] of x.ship.oreTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
+  cycle *= 1 - (x.boost?.cycle ?? 0) / 100;
   const perHour = cycle > 0 ? (count * perCycle * crit * 3600) / cycle : 0;
   let hold = x.ship.hold;
   for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
   const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
-  return { perCycle, cycle, perHour, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()], extras };
+  return { perCycle, cycle, perHour, critChance, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()], extras };
 }
 
 // ---------- ice
@@ -249,6 +320,7 @@ export interface IceYieldInput {
   skills: Record<string, number>;
   implants?: number[];
   rigs?: number[];
+  boost?: Boost | null;
 }
 
 export interface IceYieldResult {
@@ -267,7 +339,7 @@ export interface IceYieldResult {
 
 /**
  * Every cycle gives one block of ice (EVE University wiki), so only the cycle counts. Reductions multiply without
- * a stacking penalty (duration is stackable in the SDE). Not included: boosters, fleet boosts.
+ * a stacking penalty (duration is stackable in the SDE). The fleet boost shortens the cycle. Not included: drugs.
  */
 export function iceYield(x: IceYieldInput): IceYieldResult {
   const lv = (n: string) => level(x.skills, n);
@@ -278,6 +350,7 @@ export function iceYield(x: IceYieldInput): IceYieldResult {
   for (const id of x.upgrades) cycle *= 1 - (ICE_UPGRADES.find((u) => u.id === id)?.bonus ?? 0) / 100;
   const extras = fitExtras(x.ship, 'ice', x.implants, x.rigs);
   cycle *= extrasFactor(extras, -1);
+  cycle *= 1 - (x.boost?.cycle ?? 0) / 100;
   const blocksPerHour = cycle > 0 ? (count * 3600) / cycle : 0;
   const perHour = blocksPerHour * x.module.amount;
   let hold = x.ship.hold;
@@ -304,6 +377,7 @@ export interface GasYieldInput {
   skills: Record<string, number>;
   implants?: number[];
   rigs?: number[];
+  boost?: Boost | null;
 }
 
 export interface GasYieldResult {
@@ -329,7 +403,7 @@ export interface GasYieldResult {
 
 /**
  * Gas has no critical cycles and no yield upgrades. Residue is counted as a share of the cycle's own yield;
- * it lowers what the site gives, not what one cycle brings. Gas implants shorten the cycle. Not included: boosts.
+ * it lowers what the site gives, not what one cycle brings. Gas implants and the fleet boost shorten the cycle.
  */
 export function gasYield(x: GasYieldInput): GasYieldResult {
   const lv = (n: string) => level(x.skills, n);
@@ -341,6 +415,7 @@ export function gasYield(x: GasYieldInput): GasYieldResult {
   for (const [s, p] of x.ship.gasTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
   const extras = fitExtras(x.ship, 'gas', x.implants, x.rigs);
   cycle *= extrasFactor(extras, -1);
+  cycle *= 1 - (x.boost?.cycle ?? 0) / 100;
   const perHour = cycle > 0 ? (count * perCycle * 3600) / cycle : 0;
   const residue = (x.module.residueChance / 100) * x.module.residueMultiplier;
   let hold = x.ship.hold;

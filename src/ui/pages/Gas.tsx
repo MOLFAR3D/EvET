@@ -3,12 +3,13 @@ import { sumIsk, valueOfVolume } from '../../core/finance';
 import { fmtPrice, fmtQty } from '../../core/format';
 import type { SourceId } from '../../core/intel/common';
 import { findGasSites, GAS_SITES, GAS_TIER_LABELS, SLEEPER_DELAY_MINUTES, type GasSite } from '../../core/intel/gas';
-import { GAS_KIND_LABELS, GAS_KINDS, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_SHIPS, planSite, priceIds, type GasKind } from '../../core/mining';
+import { GAS_KIND_LABELS, GAS_KINDS, GAS_SKILL, GASES, burstEffect, gasModulesFor, gasYield, MINING_SHIPS, planSite, priceIds, type GasKind } from '../../core/mining';
 import { batch, cancelBatch, clock, gasQuery, go, loadPrices, marketStore, miningStore, type MiningPrefs } from '../../state/app';
 import { PilotFields, pilotValues, usePilot, type PilotValues } from '../SkillSource';
+import { BoostFields } from '../Boost';
 import { usePageExport } from '../AiExport';
 import { fact, isk, num } from '../../core/report';
-import { fitFacts, marketFacts, marketSources, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
+import { boostFacts, fitFacts, marketFacts, marketSources, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { useStore } from '../../state/store';
 import { Badge, Empty, ModeSwitch, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav, PageHeader } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
@@ -127,26 +128,27 @@ const gasSetup = (p: MiningPrefs) => {
 function gasState(p: MiningPrefs, prices: ReadonlyMap<number, number | null>, pilot: PilotValues) {
   const { ship, modules, module, skillNames } = gasSetup(p);
   const site = GAS_SITES.find((s) => s.id === p.gasSiteId) ?? GAS_SITES[0]!;
-  const y = module ? gasYield({ ship, module, count: p.gasCount ?? 8, skills: pilot.skills, implants: pilot.implants, rigs: p.rigs }) : null;
+  const boost = p.boost?.on ? burstEffect(p.boost) : null;
+  const y = module ? gasYield({ ship, module, count: p.gasCount ?? 8, skills: pilot.skills, implants: pilot.implants, rigs: p.rigs, boost }) : null;
   const clouds = cloudsOf(site, prices);
   const wh = site.kind === 'fullerite';
   const plan = y ? planSite(clouds, y, wh ? SLEEPER_DELAY_MINUTES[0] : null) : null;
   const perHourIsk = y && plan && plan.minutes ? valueOfVolume(1, plan.value / (plan.minutes / 60)) : null;
-  return { ship, modules, module, skillNames, pilot, site, y, clouds, wh, plan, perHourIsk };
+  return { ship, modules, module, skillNames, pilot, site, y, clouds, wh, plan, perHourIsk, boost };
 }
 
 function gasCalcReport(p: MiningPrefs): Built {
   const rows = resourceRows(GASES, marketStore.get(), clock.get());
   const prices = new Map(rows.map((r) => [r.r.id, r.best]));
   const st = gasState(p, prices, pilotValues(gasSetup(p).skillNames));
-  const { ship, module, skillNames, pilot, site, y, clouds, wh, plan, perHourIsk } = st;
+  const { ship, module, skillNames, pilot, site, y, clouds, wh, plan, perHourIsk, boost } = st;
   const name = (id: number) => GASES.find((g) => g.id === id)?.name ?? `#${id}`;
   return {
     module: { id: 'gas-calc', title: `збір газу: ${site.name}` },
     parameters: [
       ...fitFacts(ship, module, y?.count ?? 0, [], false).filter((f) => !f.label.startsWith('Покращення')),
       fact('Скільки модулів попросив гравець', p.gasCount, p.gasCount === null ? 'default' : 'user', undefined, p.gasCount === null ? 'не вказано: беремо максимум' : undefined),
-      ...pilotFacts(skillNames, pilot, p.skills, 'gas', y?.extras ?? null), ...marketFacts(),
+      ...pilotFacts(skillNames, pilot, p.skills, 'gas', y?.extras ?? null), ...boostFacts(boost ? { ...boost, crit: 0 } : null), ...marketFacts(),
       fact('Сайт', `${site.name} (${GAS_KIND_LABELS[site.kind]})`, 'user'),
     ],
     sections: [
@@ -212,6 +214,7 @@ function Calculator() {
           <Select label="Сайт" value={site.id} options={GAS_SITES.map((s) => [s.id, `${s.name} (${GAS_KIND_LABELS[s.kind]})`] as const)} onChange={(gasSiteId) => set({ gasSiteId })} />
         </div>
         <PilotFields page="gas" names={skillNames} kind="gas" ship={ship} pilot={pilot} />
+        <BoostFields gas />
         <p className="dim">Один газовий модуль на кожен рівень {GAS_SKILL}. Scoop ставиться в турель, Harvester лише на баржі.</p>
       </Panel>
       {!module || !y ? <Panel><Empty>{ship.name} не має місця для газових модулів.</Empty></Panel> : (
@@ -235,7 +238,7 @@ function Calculator() {
           {site.conflict && <p className="notice warn">{site.conflict}</p>}
           {wh && <p className="notice warn">Sleepers приходять зазвичай через {SLEEPER_DELAY_MINUTES[0]}–{SLEEPER_DELAY_MINUTES[1]} хвилин. Рахуйте на нижню межу й ідіть раніше.</p>}
           <p className="dim">
-            Вартість за найкращою з двох форм, сирою чи стисненою, у ордери купівлі після податку. Хмари з недорогим газом рахуються останніми. Імпланти газу скорочують цикл. Не враховано: бусти,
+            Вартість за найкращою з двох форм, сирою чи стисненою, у ордери купівлі після податку. Хмари з недорогим газом рахуються останніми. Імпланти газу й бустер флоту скорочують цикл. Не враховано: бустери-препарати,
             переліт, розвантаження, інших гравців на сайті. У сайтах із вибухами хмар потрібен танк. Це оцінка за поточними цінами, а не обіцянка доходу.
           </p>
         </Panel>

@@ -84,6 +84,9 @@ const module_ = (name) => {
 const modules = {
   laser: ['Miner I', 'EP-S Gaussian Scoped Mining Laser', 'Particle Bore Compact Mining Laser', 'Miner II', 'ORE Miner'].map(module_),
   strip: ['Strip Miner I', 'Modulated Strip Miner II', 'ORE Strip Miner'].map(module_),
+  // Deep core modules mine every ore and are the only ones that mine Mercoxit.
+  deepLaser: ['Deep Core Mining Laser I', 'ORE Deep Core Mining Laser', 'Modulated Deep Core Miner II'].map(module_),
+  deepStrip: ['Modulated Deep Core Strip Miner II', 'ORE Deep Core Strip Miner'].map(module_),
   scoop: ['Gas Cloud Scoop I', "'Crop' Gas Cloud Scoop", "'Plow' Gas Cloud Scoop", 'Gas Cloud Scoop II', 'Syndicate Gas Cloud Scoop'].map(module_),
   harvester: ['Gas Cloud Harvester I', 'Gas Cloud Harvester II', 'ORE Gas Cloud Harvester'].map(module_),
   iceHarvester: ['Ice Harvester I', 'Ice Harvester II'].map(module_),
@@ -137,13 +140,41 @@ const alpha = Object.fromEntries(SKILLS.map((name) => {
   return [name, Math.min(...clones.map((c) => c.skills.find((s) => s.typeID === id)?.level ?? 0))];
 }));
 
+// ---------- Mining Foreman Burst: charges, module, skills, mindlinks, industrial cores and ship bonuses
+// Strength multiplies every bonus of the charge (EVE University wiki, Command Bursts). Values from the SDE.
+const attr = (name, a) => need(dogma.get(need(published.get(name), name).typeID)[a], `${a} of ${name}`);
+const shipBurst = (name) => {
+  const t = need(published.get(name), name);
+  const b = bonuses.find((x) => x.typeID === t.typeID);
+  for (const { typeID: skill, bonuses: list } of b?.types ?? []) {
+    const hit = list.find((x) => /showinfo:22536>Mining Foreman Burst<\/a> effect strength/.test(x.bonusText?.en ?? ''));
+    if (hit) return { id: t.typeID, name, skill: byId.get(Number(skill)).name.en, perLevel: hit.bonus };
+  }
+  throw new Error(`Mining Foreman Burst bonus of ${name}`);
+};
+const charge = (name, n) => ({ buff: attr(name, `warfareBuff${n}ID`), value: attr(name, `warfareBuff${n}Multiplier`) });
+const opt = charge('Mining Laser Optimization Charge', 1);
+const eff = charge('Mining Laser Efficiency Charge', 1);
+if (opt.buff !== 24 || eff.buff !== 2516) throw new Error('Mining burst charges changed');
+const bursts = {
+  cycle: opt.value, crit: eff.value,
+  director: attr('Mining Director', 'commandStrengthBonus'), directorSkill: 'Mining Director',
+  t2: attr('Mining Foreman Burst II', 'warfareBuff1Value'), t1: attr('Mining Foreman Burst I', 'warfareBuff1Value'),
+  mindlink: attr('Mining Foreman Mindlink', 'mindlinkBonus'),
+  ships: [
+    { ...shipBurst('Porpoise'), core: [attr('Medium Industrial Core I', 'industrialCoreBonusMiningBurstStrength'), attr('Medium Industrial Core II', 'industrialCoreBonusMiningBurstStrength')] },
+    { ...shipBurst('Orca'), core: [attr('Large Industrial Core I', 'industrialCoreBonusMiningBurstStrength'), attr('Large Industrial Core II', 'industrialCoreBonusMiningBurstStrength')] },
+    { ...shipBurst('Rorqual'), core: [attr('Capital Industrial Core I', 'industrialCoreBonusMiningBurstStrength'), attr('Capital Industrial Core II', 'industrialCoreBonusMiningBurstStrength')] },
+  ],
+};
+
 // ---------- names of ore and ice sites, also in Russian for players with that client
 const oreSites = dungeons.filter((d) => [27, 28].includes(d.archetypeID) && d.name?.en && !/OLD|Training|Penalty/.test(d.name.en))
   .map((d) => [d.name.en.trim(), d.name.ru && d.name.ru.trim() !== d.name.en.trim() ? d.name.ru.trim() : null]);
 const uniqueSites = [...new Map(oreSites.map((s) => [s[0], s])).values()].sort((a, b) => a[0].localeCompare(b[0]));
 
 const source = (await fetch(`${BASE}types.jsonl`, { method: 'HEAD', redirect: 'manual' })).headers.get('location');
-const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, ice, implants, rigs, alpha, oreSites: uniqueSites };
+const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, ice, implants, rigs, alpha, bursts, oreSites: uniqueSites };
 await mkdir('src/core/intel', { recursive: true });
 const rows = Object.entries(out).map(([k, v]) => `"${k}": ${Array.isArray(v) ? `[\n${v.map((x) => JSON.stringify(x)).join(',\n')}\n]` : JSON.stringify(v)}`);
 await writeFile('src/core/intel/sde.gen.json', `{\n${rows.join(',\n')}\n}\n`);

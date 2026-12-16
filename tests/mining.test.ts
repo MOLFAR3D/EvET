@@ -87,8 +87,8 @@ describe('barges, exhumers and ice', async () => {
   const m = await import('../src/core/mining');
   const ship = (n: string) => m.MINING_SHIPS.find((s) => s.name === n)!;
   it('fits strip miners and ice harvesters only on barges', () => {
-    expect(m.oreModulesFor(ship('Hulk'))).toEqual(m.STRIP_MINERS);
-    expect(m.oreModulesFor(ship('Venture'))).toEqual(m.LASERS);
+    expect(m.oreModulesFor(ship('Hulk'))).toEqual([...m.STRIP_MINERS, ...m.DEEP_STRIP_MINERS]);
+    expect(m.oreModulesFor(ship('Venture'))).toEqual([...m.LASERS, ...m.DEEP_LASERS]);
     expect(m.iceModulesFor(ship('Covetor'))).toEqual(m.ICE_HARVESTERS);
     expect(m.iceModulesFor(ship('Endurance'))).toEqual(m.ICE_LASERS);
     expect(m.moduleSlots(ship('Hulk'))).toBe(2);
@@ -167,5 +167,80 @@ describe('implants and rigs', async () => {
     const y = m.gasYield({ ship: ship('Venture'), module: scoop, count: 2, skills, implants: [gh5.id] });
     expect(y.cycle / base.cycle).toBeCloseTo(0.95, 10);
     expect(y.perHour / base.perHour).toBeCloseTo(1 / 0.95, 10);
+  });
+});
+
+describe('fleet boosts and deep core', async () => {
+  const m = await import('../src/core/mining');
+  const none = { shipId: 0, shipLevel: 0, directorLevel: 0, t2: false, mindlink: false, core: 0 as const, optimization: true, efficiency: true, manualCycle: null };
+  const rorqual = m.BURSTS.ships.find((s) => s.name === 'Rorqual')!;
+
+  it('reads burst values from the SDE', () => {
+    expect(m.BURSTS.cycle).toBe(-15);
+    expect(m.BURSTS.crit).toBe(50);
+    expect(m.BURSTS.ships.map((s) => [s.name, s.perLevel])).toEqual([['Porpoise', 2], ['Orca', 3], ['Rorqual', 5]]);
+  });
+
+  it('gives the wiki maximum of 61.52% for a max Rorqual', () => {
+    const b = m.burstEffect({ ...none, shipId: rorqual.id, shipLevel: 5, directorLevel: 5, t2: true, mindlink: true, core: 2 });
+    expect(b.cycle).toBeCloseTo(61.52, 2);
+    expect(b.crit).toBeCloseTo(50 * b.strength, 9);
+  });
+
+  it('gives the bare charge on a ship without hull bonus, and ignores a core there', () => {
+    expect(m.burstEffect(none).cycle).toBeCloseTo(15, 9);
+    expect(m.burstEffect({ ...none, core: 2 }).strength).toBe(1);
+  });
+
+  it('uses the typed bonus instead of the computed one', () => {
+    const b = m.burstEffect({ ...none, manualCycle: 20 });
+    expect(b.cycle).toBe(20);
+    expect(b.manual).toBe(true);
+    expect(m.burstEffect({ ...none, optimization: false }).cycle).toBe(0);
+  });
+
+  it('shortens the ore cycle and raises the critical chance', () => {
+    const ship = m.MINING_SHIPS.find((s) => s.name === 'Venture')!;
+    const module = m.LASERS.find((x) => x.name === 'Miner I')!;
+    const base = m.oreYield({ ship, module, count: 2, upgrades: [], skills: {} });
+    const boost = m.burstEffect(none);
+    const boosted = m.oreYield({ ship, module, count: 2, upgrades: [], skills: {}, boost });
+    expect(boosted.cycle).toBeCloseTo(base.cycle * 0.85, 9);
+    expect(boosted.critChance).toBeCloseTo(module.critChance * 1.5, 9);
+    expect(boosted.perHour).toBeGreaterThan(base.perHour / 0.85);
+  });
+
+  it('shortens ice and gas cycles too', () => {
+    const boost = m.burstEffect(none);
+    const ship = m.MINING_SHIPS.find((s) => s.name === 'Venture')!;
+    const gas = m.gasModulesFor(ship)[0]!;
+    expect(m.gasYield({ ship, module: gas, count: 1, skills: {}, boost }).cycle).toBeCloseTo(m.gasYield({ ship, module: gas, count: 1, skills: {} }).cycle * 0.85, 9);
+    const barge = m.MINING_SHIPS.find((s) => s.name === 'Procurer')!;
+    const ice = m.iceModulesFor(barge)[0]!;
+    expect(m.iceYield({ ship: barge, module: ice, count: 1, upgrades: [], skills: {}, boost }).cycle).toBeCloseTo(m.iceYield({ ship: barge, module: ice, count: 1, upgrades: [], skills: {} }).cycle * 0.85, 9);
+  });
+
+  it('lets only deep core modules mine Mercoxit, on the right hulls', () => {
+    const venture = m.MINING_SHIPS.find((s) => s.name === 'Venture')!;
+    const hulk = m.MINING_SHIPS.find((s) => s.name === 'Hulk')!;
+    expect(m.oreModulesFor(venture).some((x) => x.name === 'Deep Core Mining Laser I')).toBe(true);
+    expect(m.oreModulesFor(hulk).some((x) => x.name === 'ORE Deep Core Strip Miner')).toBe(true);
+    expect(m.oreModulesFor(hulk).some((x) => x.name === 'Deep Core Mining Laser I')).toBe(false);
+    for (const x of m.DEEP_MODULES) {
+      expect(m.minesKind(x, 'mercoxit')).toBe(true);
+      expect(x.required.some(([s]) => s === 'Deep Core Mining')).toBe(true);
+    }
+    expect(m.minesKind(m.LASERS[0]!, 'mercoxit')).toBe(false);
+    expect(m.minesKind(m.LASERS[0]!, 'classic')).toBe(true);
+  });
+});
+
+describe('where to find ore', async () => {
+  const { ORE_WHERE } = await import('../src/core/intel/oreLocations');
+  const m = await import('../src/core/mining');
+  it('places every belt, Pochven, border and Equinox ore and names no unknown ore', () => {
+    const families = new Set(m.ORES.filter((r) => ['classic', 'mercoxit', 'pochven', 'border', 'equinox'].includes(r.kind)).map((r) => r.family));
+    for (const f of families) expect(ORE_WHERE[f]?.where.length, f).toBeGreaterThan(0);
+    for (const f of Object.keys(ORE_WHERE)) expect(families.has(f), f).toBe(true);
   });
 });
