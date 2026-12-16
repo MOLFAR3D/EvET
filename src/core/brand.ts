@@ -8,9 +8,9 @@ export const BRAND = {
   /**
    * Public Client ID of the shared EVE SSO application of the published site (callback
    * https://molfar3d.github.io/EvET/). Public by design: the browser sends it in every login address.
-   * Never put a Client Secret anywhere in this project. Empty until the owner provides the ID.
+   * Never put a Client Secret anywhere in this project.
    */
-  eveClientId: '' as string,
+  eveClientId: '34ab650682dd4da19b28a71d3bb8cee1' as string,
 } as const;
 
 /** Start of every exported file name. */
