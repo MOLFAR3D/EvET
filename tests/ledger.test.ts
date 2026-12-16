@@ -127,13 +127,13 @@ describe('STATION TRADING #001', () => {
     expect(c.classification).toMatchObject({ activity: 'trading', provenance: 'experiment', confidence: 'confirmed' });
     expect(c.orderIds.sort()).toEqual([1, 2]);
   });
-  it('keeps the five older units apart, as their own cycle', () => {
+  it('keeps the five older units apart: bought outside the experiment, they are a general purchase', () => {
     const l = buildLedger(input());
-    const h = l.cycles.find((x) => x.source === 'history' && x.typeId === ITEM)!;
-    expect(h.buyTransactionIds).toEqual([old.id]);
-    expect(h.remainingQty).toBe(5);
-    expect(h.remainingCost).toBe(1_558_500);
-    expect(h.classification.activity).toBe('unknown');
+    expect(l.cycles).toHaveLength(1);
+    const f = l.flows.find((x) => x.transactionId === old.id)!;
+    expect(f).toMatchObject({ side: 'purchase', qty: 5, gross: 1_558_500 });
+    expect(f.classification).toMatchObject({ activity: 'personal', provenance: 'default' });
+    expect(l.purchases.map((p) => p.transactionId).sort()).toEqual([b1.id, b2.id, b3.id].sort());
   });
   it('a missing tax is INCOMPLETE, with the estimate shown apart', () => {
     const l = buildLedger(input({ journal: journal.filter((e) => e.refType !== 'transaction_tax') }));
@@ -150,15 +150,21 @@ describe('STATION TRADING #001', () => {
     expect(l.conflicts).toEqual([{ transactionId: b1.id, kept: 'STATION TRADING #001 / Small Core Defense Field Extender I', ignored: 'Copy / Small Core Defense Field Extender I' }]);
     expect(l.cycles.filter((c) => c.buyTransactionIds.includes(b1.id))).toHaveLength(1);
   });
-  it('without links the same trades are an unconfirmed cycle, not trading profit', () => {
+  it('without registration the same trades are general sales and purchases, never trading profit', () => {
     const l = buildLedger(input({ experiments: [] }));
-    const c = l.cycles.find((x) => x.typeId === ITEM && x.soldQty > 0)!;
-    expect(c.classification).toMatchObject({ activity: 'unknown', suggested: 'trading' });
+    expect(l.cycles).toEqual([]);
+    expect(l.flows.filter((f) => f.side === 'sale').every((f) => f.classification.activity === 'liquidation')).toBe(true);
+    expect(l.flows.filter((f) => f.side === 'purchase').every((f) => f.classification.activity === 'personal')).toBe(true);
     const r = resultsByActivity(l, journal, EMPTY_NOTES, T0, T0 + 10 * DAY, T0 - DAY);
     expect(r.lines.find((x) => x.activity === 'trading')).toBeUndefined();
-    expect(r.unclassified.cycles).toBe(1);
+    expect(r.unclassified).toEqual({ cycles: 0, flows: 0, entries: 0 });
+    const loot = r.lines.find((x) => x.activity === 'liquidation')!;
+    expect(loot.isProfit).toBe(false);
+    expect(loot.income).toBe(16_101_000);
+    // Marking the item as trading (old notes keep working) turns its history into trade cycles again.
     const confirmed = buildLedger(input({ experiments: [], notes: { ...EMPTY_NOTES, typeRules: { [ITEM]: 'trading' } } }));
     expect(confirmed.cycles.find((x) => x.typeId === ITEM)!.classification.provenance).toBe('player');
+    expect(confirmed.flows).toEqual([]);
   });
 });
 
@@ -180,36 +186,40 @@ describe('activities and inventory', () => {
   const item = (t: number) => (t === ORE ? { group: 'Veldspar', category: 'Asteroid' } : t === INJ ? { group: 'Skill Injectors', category: 'Accessories' } : null);
   const base = (notes: LedgerNotes = EMPTY_NOTES): LedgerInput => ({ transactions: local.t, journal: local.j, orders: [], experiments: [], notes, method: 'fifo', salesTaxRate: RATE, item, now: T0 + DAY });
 
-  it('classifies by evidence: ore without a purchase, bounties, injectors left open', () => {
+  it('classifies by evidence: ore sale estimated by item, bounties by journal type, purchases as expenses', () => {
     const l = buildLedger(base());
-    expect(l.acquired[0]!.classification).toMatchObject({ activity: 'ore', provenance: 'itemType', confidence: 'estimated' });
+    expect(l.flows.find((f) => f.typeId === ORE)!.classification).toMatchObject({ activity: 'ore', provenance: 'itemType', confidence: 'estimated' });
     const r = resultsByActivity(l, local.j, EMPTY_NOTES, T0, T0 + DAY, T0);
     expect(r.lines.find((x) => x.activity === 'pve')!.income).toBe(1_500_000);
     expect(r.lines.find((x) => x.activity === 'ore')!.net).toBe(diffIsk(100_000, taxOn(100_000, RATE)));
-    expect(r.purchasesHeld).toBe(5_040_000_000);
-    expect(l.cycles.find((c) => c.typeId === INJ)!.classification).toMatchObject({ activity: 'unknown', suggested: 'personal' });
+    expect(r.lines.find((x) => x.activity === 'personal')!.expenses).toBe(5_040_000_000);
+    expect(r.purchasesHeld).toBe(0);
+    expect(l.cycles).toEqual([]);
+    expect(reconcileInventory(l, [], [], EMPTY_NOTES)).toEqual([]);
   });
-  it('finds phantom inventory and never decides its fate alone', () => {
-    const l = buildLedger(base());
+  const asTrading = (n: LedgerNotes = EMPTY_NOTES): LedgerNotes => ({ ...n, typeRules: { ...n.typeRules, [INJ]: 'trading' } });
+  it('finds phantom inventory of trading goods and never decides its fate alone', () => {
+    const l = buildLedger(base(asTrading()));
+    expect(resultsByActivity(l, local.j, asTrading(), T0, T0 + DAY, T0).purchasesHeld).toBe(5_040_000_000);
     const rows = reconcileInventory(l, [], [], EMPTY_NOTES);
     expect(rows[0]).toMatchObject({ typeId: INJ, accountingQty: 7, physicalQty: 0, unexplainedQty: 7, phantomCost: 5_040_000_000, backedCost: 0, status: 'phantom' });
     expect(reconcileInventory(l, null, [], EMPTY_NOTES)[0]!.status).toBe('nodata');
   });
   it('a disposition from the player explains the gap and becomes an expense', () => {
-    const notes = readLedgerNotes({ dispositions: { [INJ]: [{ qty: 7, kind: 'consumed', at: T0 + 3 * H, note: '' }] } });
+    const notes = readLedgerNotes({ typeRules: { [INJ]: 'trading' }, dispositions: { [INJ]: [{ qty: 7, kind: 'consumed', at: T0 + 3 * H, note: '' }] } });
     const l = buildLedger(base(notes));
     expect(reconcileInventory(l, [], [], notes)[0]).toMatchObject({ unexplainedQty: 0, status: 'ok' });
     const r = resultsByActivity(l, local.j, notes, T0, T0 + DAY, T0);
     expect(r.lines.find((x) => x.activity === 'personal')!.expenses).toBe(5_040_000_000);
   });
   it('counts assets by where they are, and listed units', () => {
-    const l = buildLedger(base());
+    const l = buildLedger(base(asTrading()));
     const a = (flag: string, qty: number, type: 'station' | 'item' = 'station'): Asset => ({ itemId: id++, typeId: INJ, qty, locationId: 1, locationType: type, locationFlag: flag, isSingleton: false, isBpc: false });
     const rows = reconcileInventory(l, [a('Hangar', 2), a('Cargo', 1, 'item')], [{ ...order(9, false, T0, 1, 3, INJ), volumeRemain: 3, state: 'open' }], EMPTY_NOTES);
     expect(rows[0]).toMatchObject({ physical: { available: 2, cargo: 1, listed: 3 }, physicalQty: 6, unexplainedQty: 1 });
   });
   it('reads player notes defensively', () => {
-    expect(readLedgerNotes({ typeRules: { 1: 'trading', x: 'trading', 2: 'bogus' }, cycles: { 'hist:1:2': 'pve', 'bad key': 'pve' }, dispositions: { 3: [{ qty: -1, kind: 'consumed', at: 1 }] } })).toEqual({ typeRules: { 1: 'trading' }, cycles: { 'hist:1:2': 'pve' }, entries: {}, dispositions: {} });
+    expect(readLedgerNotes({ typeRules: { 1: 'trading', x: 'trading', 2: 'bogus' }, cycles: { 'hist:1:2': 'pve', 'bad key': 'pve' }, dispositions: { 3: [{ qty: -1, kind: 'consumed', at: 1 }] }, transactions: { 5: 'liquidation', 6: 'bogus' }, matches: { 7: 'st1:tr1', 8: '-', 9: 'no colon here' } })).toEqual({ typeRules: { 1: 'trading' }, cycles: { 'hist:1:2': 'pve' }, entries: {}, transactions: { 5: 'liquidation' }, matches: { 7: 'st1:tr1', 8: '-' }, dispositions: {} });
   });
 });
 

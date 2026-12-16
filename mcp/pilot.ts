@@ -3,7 +3,7 @@
 // public/capsuleer.json. Read-only like the rest of the server.
 import type { z as Z } from 'zod';
 import { capitalBreakdown, effectiveBudget } from '../src/core/capital';
-import { ACTIVITY_LABELS, buildLedger, CONFIDENCE_LABELS, DISPOSITION_LABELS, ledgerCapital, PROVENANCE_LABELS, reconcileInventory, resultsByActivity, type TradeCycle } from '../src/core/ledger';
+import { ACTIVITY_LABELS, ACTIVITY_NOTES, buildLedger, CONFIDENCE_LABELS, DISPOSITION_LABELS, ledgerCapital, MOVE_LABELS, PROVENANCE_LABELS, reconcileInventory, resultsByActivity, TRADE_STATUS_LABELS, type TradeCycle } from '../src/core/ledger';
 import { FEE_LINK_LABELS } from '../src/core/fees';
 import { itemClassOf } from '../src/core/pilotData';
 import { periodRange } from '../src/core/wallet';
@@ -69,6 +69,7 @@ export function registerPilot(d: PilotDeps): void {
     const ledger = buildLedger({
       transactions: x.transactions.value, journal: x.journal.value, orders: [...(x.orders?.value ?? []), ...(x.orderHistory?.value ?? [])], experiments: s.experiments, notes: s.ledgerNotes,
       method: s.costMethod, salesTaxRate: s.settings.fees.salesTax, item: itemClassOf(d.pilot), now: d.now(),
+      operations: s.operations, assets: x.assets?.value ?? null,
     });
     return { ledger, inventory: reconcileInventory(ledger, x.assets?.value ?? null, x.orders?.value ?? [], s.ledgerNotes) };
   };
@@ -78,7 +79,7 @@ export function registerPilot(d: PilotDeps): void {
     return b;
   };
   const cycleJson = (c: TradeCycle) => ({
-    key: c.key, item: name(c.typeId), typeId: c.typeId, source: c.source, experiment: c.experiment, start: d.iso(c.start), end: d.iso(c.end), durationHours: Math.round(c.durationMs / 36e5 * 10) / 10,
+    key: c.key, item: name(c.typeId), typeId: c.typeId, source: c.source, link: c.link, experiment: c.experiment, start: d.iso(c.start), end: d.iso(c.end), durationHours: Math.round(c.durationMs / 36e5 * 10) / 10,
     activity: ACTIVITY_LABELS[c.classification.activity], classifiedBy: PROVENANCE_LABELS[c.classification.provenance], classificationReason: c.classification.reason, suggestedActivity: c.classification.suggested && ACTIVITY_LABELS[c.classification.suggested],
     boughtQty: c.boughtQty, acquisitionCost: c.acquisitionCost, soldQty: c.soldQty, matchedQty: c.matchedQty, unmatchedQty: c.unmatchedQty, grossRevenue: c.grossRevenue, matchedCost: c.matchedCost,
     salesTax: c.salesTax, brokerFees: c.brokerFees, totalTradingCosts: c.totalTradingCosts, expensesIncurred: c.expensesIncurred,
@@ -94,7 +95,7 @@ export function registerPilot(d: PilotDeps): void {
     links: 'Transactions linked to a trading experiment belong to it alone; FIFO never moves them.',
   };
 
-  tool('get_trade_cycles', 'Trade cycles of the character from the NEXORA financial engine: per item from first purchase until nothing is held, or exactly the transactions linked to a trading experiment. Realized net with confidence (CONFIRMED / ESTIMATED / INCOMPLETE), fees, taxes and what is missing.', {
+  tool('get_trade_cycles', 'Station trading cycles from the NEXORA financial engine: trades the player registered in NEXORA (wallet transactions tied by the player or matched automatically) and items the player marked as trading. Each registered trade has a lifecycle status. Realized net with confidence (CONFIRMED / ESTIMATED / INCOMPLETE), fees, taxes and what is missing. Ordinary market sales and purchases are not trading and are not here.', {
     character: who, item: z.string().max(120).optional(), experimentOnly: z.boolean().default(false), limit: z.number().int().min(1).max(200).default(30),
   }, ({ character: c, item, experimentOnly, limit }) => {
     const ch = d.character(c);
@@ -102,8 +103,10 @@ export function registerPilot(d: PilotDeps): void {
     const q = item?.toLowerCase();
     const list = ledger.cycles.filter((x) => (!experimentOnly || x.source === 'experiment') && (!q || name(x.typeId).toLowerCase().includes(q)));
     return {
-      meta: d.snapMeta({ method: METHOD, costMethod: ledger.method, transactionsFetchedAt: d.iso(ch.data.transactions?.fetchedAt), note: 'Realized means sold. A cycle classified "Невідомо" is not trading profit until the player confirms it.' }),
-      total: list.length, cycles: list.slice(0, limit).map(cycleJson), warnings: ledger.warnings, unallocatedBrokerFees: ledger.unallocatedFees, itemFeesOutsideCycles: ledger.itemFees,
+      meta: d.snapMeta({ method: METHOD, costMethod: ledger.method, transactionsFetchedAt: d.iso(ch.data.transactions?.fetchedAt), note: 'Realized means sold. Only registered trading is here; other market sales are «Продаж луту та майна», other purchases «Загальні витрати» (see get_activity_results).' }),
+      total: list.length, cycles: list.slice(0, limit).map(cycleJson), warnings: ledger.warnings,
+      trades: ledger.trades.map((t) => ({ ...t, statusLabel: TRADE_STATUS_LABELS[t.status], stageLabel: TRADE_STATUS_LABELS[t.stage], item: name(t.typeId) })),
+      awaitingConfirmation: ledger.ambiguous.map((a) => ({ ...a, date: d.iso(a.date), item: name(a.typeId) })),
     };
   });
 
@@ -116,7 +119,9 @@ export function registerPilot(d: PilotDeps): void {
     const j = ch.data.journal!.value;
     const oldest = j.length ? Math.min(...j.map((e) => e.date)) : null;
     const res = resultsByActivity(ledger, j, d.snapshot().ledgerNotes, r.from, r.to, oldest);
-    return { meta: d.snapMeta({ period, from: d.iso(r.from), to: d.iso(r.to), partial: res.partial, note: 'Market purchases are capital put into goods, not expenses; their cost counts when the goods are sold or used up.' }), ...res, lines: res.lines.map((l) => ({ ...l, activity: ACTIVITY_LABELS[l.activity], confidence: CONFIDENCE_LABELS[l.confidence] })), confidence: CONFIDENCE_LABELS[res.confidence] };
+    return { meta: d.snapMeta({ period, from: d.iso(r.from), to: d.iso(r.to), partial: res.partial, note: 'Only station trading (registered in NEXORA) has a realized profit: isProfit true. Other lines are money in and out by activity: «Продаж луту та майна» is revenue minus taxes and fees with an unknown cost of goods, not profit; «Загальні витрати» are purchases outside registered trading. Purchases of registered trading are capital put into goods (purchasesHeld), not expenses. capitalMoves (transfers, corporation payments, contracts) are not income.' }), ...res,
+      lines: res.lines.map((l) => ({ ...l, activity: ACTIVITY_LABELS[l.activity], meaning: ACTIVITY_NOTES[l.activity] ?? null, confidence: CONFIDENCE_LABELS[l.confidence] })),
+      capitalMoves: { ...res.capitalMoves, kinds: res.capitalMoves.kinds.map((k) => ({ ...k, label: MOVE_LABELS[k.kind] })) }, confidence: CONFIDENCE_LABELS[res.confidence] };
   });
 
   tool('get_inventory_reconciliation', 'Goods the wallet history says are held, compared with the real ESI assets and sell orders: where they are, and units that are missing (phantom inventory). NEXORA never decides where missing units went; only the player can.', { character: who }, ({ character: c }) => {

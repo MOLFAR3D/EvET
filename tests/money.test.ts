@@ -106,7 +106,8 @@ const orders: CharOrder[] = [
   { orderId: 1, typeId: ITEM, isBuy: true, price: BIG, volumeTotal: 13, volumeRemain: 0, minVolume: 1, locationId: 60003760, regionId: 10000002, range: 'station', issued: buyFee.date, durationDays: 90, escrow: null, state: 'expired', isCorporation: false },
   { orderId: 2, typeId: ITEM, isBuy: false, price: 23_100_000.37, volumeTotal: 13, volumeRemain: 1, minVolume: 1, locationId: 60003760, regionId: 10000002, range: 'station', issued: sellFee.date, durationDays: 90, escrow: null, state: 'open', isCorporation: false },
 ];
-const ledgerInput = { transactions, journal, orders, experiments: [], notes: EMPTY_NOTES, method: 'fifo' as const, salesTaxRate: 3.37, item: () => null, now: T0 + 5 * DAY };
+// The player marked this item as trading, so its history forms one trade cycle (the migration path).
+const ledgerInput = { transactions, journal, orders, experiments: [], notes: { ...EMPTY_NOTES, typeRules: { [ITEM]: 'trading' as const } }, method: 'fifo' as const, salesTaxRate: 3.37, item: () => null, now: T0 + 5 * DAY };
 
 /** The same sums done by hand in cents, independently of the engine. */
 const cents = (x: number) => Math.round(x * 100);
@@ -154,7 +155,10 @@ describe('fractional ESI amounts through the financial engine', () => {
     const cap = ledgerCapital(l, inv, ledgerInput.now);
     expect(cap.inventoryAtCost).toBe(21_351_980.24);
     const r = resultsByActivity(l, journal, EMPTY_NOTES, T0 - DAY, T0 + 5 * DAY, T0 - 2 * DAY);
-    expect(r.unclassified.cycles).toBe(1);
+    expect(r.unclassified).toEqual({ cycles: 0, flows: 0, entries: 0 });
+    const t = r.lines.find((x) => x.activity === 'trading')!;
+    expect(t.isProfit).toBe(true);
+    expect(t.net).toBe(l.cycles[0]!.realizedNet);
   });
   it('AI export carries the engine numbers unchanged and serializes them as plain numbers', () => {
     const l = buildLedger(ledgerInput);

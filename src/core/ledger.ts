@@ -3,27 +3,35 @@
 // the money did and reconciles bookkeeping with what the character really owns.
 //
 // Rules it keeps:
-// - A transaction the player linked to a trading experiment belongs to that experiment only. FIFO or
-//   the average cost are used for the rest and never override such a link.
-// - A fee or tax is counted once. What cannot be tied to an item stays visible as unattributed.
-// - Missing data is never zero: a sale without a tax record is INCOMPLETE, and an estimate (with its
-//   rate and reason) is shown beside the confirmed part, not mixed into it.
-// - How a trade was executed (order or instant) says nothing about why: activities come from evidence
-//   (wallet reference type, item category, an experiment link) or from the player.
+// - Station trading is what the player registered in NEXORA (a trade of a trading experiment). Wallet
+//   transactions are tied to it by the player or, when exactly one registered trade fits, automatically.
+//   A transaction belongs to one trade at most.
+// - Every other market sale is «Продаж луту та майна» and every other purchase «Загальні витрати», unless
+//   stronger evidence (the player, the operations journal, the item category) says otherwise. Revenue of
+//   such sales is not profit: what the item cost is not known.
+// - A fee or tax is counted once. Missing data is never zero: a sale without a tax record is INCOMPLETE,
+//   and an estimate (with its rate and reason) is shown beside the confirmed part, not mixed into it.
 // Pure functions: time comes in as a parameter.
 
 import { attributeBrokerFees, attributeTaxes, type BrokerFee, type TaxOfSale } from './fees';
 import type { Asset, CharOrder, WalletEntry, WalletTransaction } from './capsuleer';
 import { allocateIsk, diffIsk, lineValue, prorate, ratioIsk, sumIsk, taxOn } from './finance';
 import type { Experiment } from './journal';
+import type { Operation } from './operations';
 import type { CostMethod } from './reconcile';
 
 // ---------- activities
 
-export type Activity = 'trading' | 'pve' | 'exploration' | 'ore' | 'ice' | 'gas' | 'manufacturing' | 'planetary' | 'reactions' | 'liquidation' | 'personal' | 'plex' | 'other' | 'unknown';
+export type Activity =
+  | 'trading' | 'liquidation' | 'personal' | 'pve' | 'missions' | 'insurance' | 'exploration' | 'ore' | 'ice' | 'gas'
+  | 'manufacturing' | 'planetary' | 'reactions' | 'plex' | 'other' | 'unknown';
 export const ACTIVITY_LABELS: Record<Activity, string> = {
   trading: 'Станційна торгівля',
-  pve: 'PvE',
+  liquidation: 'Продаж луту та майна',
+  personal: 'Загальні витрати',
+  pve: 'PvE: баунті',
+  missions: 'Місії',
+  insurance: 'Страховка',
   exploration: 'Дослідження космосу',
   ore: 'Видобуток руди',
   ice: 'Видобуток льоду',
@@ -31,36 +39,53 @@ export const ACTIVITY_LABELS: Record<Activity, string> = {
   manufacturing: 'Виробництво',
   planetary: 'Планетарна індустрія',
   reactions: 'Реакції',
-  liquidation: 'Розпродаж майна',
-  personal: 'Особисті витрати',
   plex: 'Операції з PLEX',
   other: 'Інше',
   unknown: 'Невідомо',
 };
 export const ACTIVITIES = Object.keys(ACTIVITY_LABELS) as Activity[];
 
+/** What the total of a line means. Only registered trading has a known cost of the goods sold. */
+export const ACTIVITY_NOTES: Partial<Record<Activity, string>> = {
+  trading: 'Реалізований прибуток зареєстрованих торгових угод: виручка мінус собівартість, податки й комісії.',
+  liquidation: 'Продажі поза зареєстрованою торгівлею. Облікова категорія, а не доказ, що це лут. Собівартість невідома, тому це виручка мінус податки й комісії, а не прибуток.',
+  personal: 'Купівлі поза зареєстрованою торгівлею та інші витрати (навички, клони, док). Купівля не стає торговим товаром лише тому, що вона є в гаманці.',
+  ore: 'Виручка від продажу руди мінус податки. Походження визначено за категорією предмета, тобто оцінкою.',
+  ice: 'Виручка від продажу льоду мінус податки. Походження визначено за категорією предмета.',
+  gas: 'Виручка від продажу газу мінус податки. Походження визначено за категорією предмета.',
+  planetary: 'Продажі продукції PI і податки митниць.',
+  exploration: 'Продажі здобичі дослідження. Походження за категорією предмета або журналом операцій.',
+  pve: 'Баунті NPC, ESS і податки з них.',
+  missions: 'Нагороди й бонуси за час місій агентів, податки з них.',
+};
+/** Activities whose sales are revenue with an unknown or zero cost of goods, not profit. */
+export const REVENUE_ONLY: ReadonlySet<Activity> = new Set(['liquidation', 'ore', 'ice', 'gas', 'planetary', 'exploration', 'other', 'unknown']);
+
 export type Confidence = 'confirmed' | 'estimated' | 'incomplete';
 export const CONFIDENCE_LABELS: Record<Confidence, string> = { confirmed: 'CONFIRMED', estimated: 'ESTIMATED', incomplete: 'INCOMPLETE' };
 export const CONFIDENCE_HINTS: Record<Confidence, string> = {
   confirmed: 'З записів гаманця, усе зіставлено однозначно.',
-  estimated: 'Частина сум розподілена або зіставлена непрямо; метод указано.',
+  estimated: 'Частина сум розподілена, оцінена або походження визначено непрямо; метод указано.',
   incomplete: 'Бракує важливих даних: результат неповний.',
 };
 const worst = (...c: Confidence[]): Confidence => (c.includes('incomplete') ? 'incomplete' : c.includes('estimated') ? 'estimated' : 'confirmed');
 
-export type Provenance = 'player' | 'experiment' | 'walletType' | 'itemType' | 'none';
+export type Provenance = 'player' | 'experiment' | 'auto' | 'operation' | 'walletType' | 'itemType' | 'default' | 'none';
 export const PROVENANCE_LABELS: Record<Provenance, string> = {
   player: 'вказав гравець',
-  experiment: 'угоди прив\'язані до торгового експерименту',
+  experiment: 'угоди прив\'язав гравець до торгової угоди NEXORA',
+  auto: 'угоди автоматично зіставлено з торговою угодою NEXORA',
+  operation: 'за журналом операцій',
   walletType: 'за типом запису гаманця ESI',
   itemType: 'за категорією предмета (SDE)',
+  default: 'типова облікова категорія',
   none: 'доказів немає',
 };
 
 export interface Classification {
   activity: Activity;
   provenance: Provenance;
-  /** How sure the classification is; manual and experiment links are confirmed. */
+  /** How sure the classification is; the player and registered trades are confirmed, inferences estimated. */
   confidence: Confidence;
   reason: string;
   /** What the evidence suggests when it is not enough to decide. Never counted as decided. */
@@ -76,31 +101,55 @@ export const NES_ITEM_TYPE_IDS: ReadonlySet<number> = new Set([40520, 45635, 405
 
 const EXPLORATION_GROUPS = new Set(['Decryptors', 'Datacores', 'Ancient Salvage', 'Sleeper Components']);
 
-/** What a sale of an item with no known purchase most likely came from. */
-export function classifyAcquired(typeId: number, item: ItemClass): Classification {
+/** What the item category says about the origin of a sold item; null when it says nothing. */
+export function classifyByItem(typeId: number, item: ItemClass): Classification | null {
   if (PLEX_TYPE_IDS.has(typeId)) return { activity: 'plex', provenance: 'itemType', confidence: 'confirmed', reason: 'PLEX', suggested: null };
   const c = item(typeId);
-  if (!c) return { activity: 'unknown', provenance: 'none', confidence: 'incomplete', reason: 'Предмета немає в статичних даних.', suggested: null };
+  if (!c) return null;
   const by = (activity: Activity, reason: string): Classification => ({ activity, provenance: 'itemType', confidence: 'estimated', reason, suggested: null });
-  if (c.category === 'Asteroid') return c.group === 'Ice' ? by('ice', 'Лід без відомої купівлі') : by('ore', 'Руда без відомої купівлі');
-  if (c.group === 'Harvestable Cloud' || c.group === 'Compressed Gas') return by('gas', 'Газ без відомої купівлі');
-  if (c.category === 'Planetary Commodities' || c.category === 'Planetary Resources') return by('planetary', 'Планетарна продукція без відомої купівлі');
+  if (c.category === 'Asteroid') return c.group === 'Ice' ? by('ice', 'Лід') : by('ore', 'Руда');
+  if (c.group === 'Harvestable Cloud' || c.group === 'Compressed Gas') return by('gas', 'Газ');
+  if (c.category === 'Planetary Commodities' || c.category === 'Planetary Resources') return by('planetary', 'Продукція PI');
   if (EXPLORATION_GROUPS.has(c.group)) return by('exploration', `${c.group}: здобич дослідження`);
-  return { activity: 'unknown', provenance: 'none', confidence: 'incomplete', reason: 'Купівлі в історії гаманця немає: походження невідоме.', suggested: 'liquidation' };
+  return null;
 }
 
-/** Wallet entries other than market trades and their fees. Capital moves get null: they are neither income nor cost. */
+/** Kinds of money moved between owners: neither earned nor spent. */
+export type MoveKind = 'players' | 'corporation' | 'trade' | 'contracts' | 'other';
+export const MOVE_LABELS: Record<MoveKind, string> = {
+  players: 'Перекази гравців і власних персонажів',
+  corporation: 'Виплати з рахунку корпорації',
+  trade: 'Прямий обмін між гравцями',
+  contracts: 'Контракти й застави',
+  other: 'Інші переміщення',
+};
+
+/** Capital moves: transfers, contracts, collateral. They change the wallet but are neither income nor cost. */
+export function moveKindOf(refType: string): MoveKind | null {
+  if (/fee|tax/.test(refType)) return null;
+  if (refType === 'player_donation' || refType === 'agent_donation' || refType === 'gm_cash_transfer') return 'players';
+  if (refType === 'corporation_account_withdrawal') return 'corporation';
+  if (refType === 'player_trading') return 'trade';
+  if (/^contract_|collateral|courier_mission_escrow/.test(refType)) return 'contracts';
+  if (/account_withdrawal|cash_out|escrow_release/.test(refType)) return 'other';
+  return null;
+}
+
+/** Wallet entries other than market trades, their fees and capital moves. Null for those. */
 export function classifyEntry(e: WalletEntry): Classification | null {
   const r = e.refType;
-  const w = (activity: Activity, reason: string): Classification => ({ activity, provenance: 'walletType', confidence: 'confirmed', reason, suggested: null });
   if (r === 'market_transaction' || r === 'market_escrow' || r === 'brokers_fee' || r === 'transaction_tax') return null;
-  if (/^contract_|donation|player_trading|corporation_account_withdrawal|account_withdrawal|cash_out/.test(r) && !/fee|tax/.test(r)) return null;
-  if (/bounty|ess_|agent_mission|mission_reward|incursion|corporate_reward/.test(r)) return w('pve', r);
+  if (moveKindOf(r)) return null;
+  const w = (activity: Activity, reason: string): Classification => ({ activity, provenance: 'walletType', confidence: 'confirmed', reason, suggested: null });
+  if (/agent_mission_reward|agent_mission_time_bonus|^mission_|agent_mission_security_tax/.test(r)) return w('missions', r);
+  if (/bounty|^ess_/.test(r)) return w('pve', r);
+  if (/incursion|resource_wars|insurgency|campaign_objective|operation_bonus/.test(r)) return w('pve', r);
+  if (/insurance/.test(r)) return w('insurance', r);
   if (/reaction/.test(r)) return w('reactions', r);
   if (/industry|manufactur|reprocessing|copying|researching|invention|reverse_engineering/.test(r)) return w('manufacturing', r);
   if (/^planetary_/.test(r)) return w('planetary', r);
-  if (/insurance/.test(r)) return w('other', r);
-  return { activity: 'other', provenance: 'walletType', confidence: 'confirmed', reason: r, suggested: null };
+  if (/skill_purchase|clone|docking_fee|kill_right_fee|security_processing_fee|lp_store|medical|asset_safety|structure_gate/.test(r)) return w('personal', r);
+  return w('other', r);
 }
 
 // ---------- player notes
@@ -121,28 +170,38 @@ export const DISPOSITION_LABELS: Record<DispositionKind | 'available' | 'fitted'
 };
 export interface Disposition { qty: number; kind: DispositionKind; at: number; note: string }
 
+/** Key of a trade of a trading experiment: `${experimentId}:${tradeId}`. */
+export const tradeKey = (experimentId: string, tradeId: string): string => `${experimentId}:${tradeId}`;
+/** Player decision for an ambiguous transaction: belongs to no registered trade. */
+export const NO_TRADE = '-';
+
 /** What the player confirmed. Stored apart from synchronized data, which stays untouched. */
 export interface LedgerNotes {
-  /** Activity of every trade cycle of an item, by type id. */
+  /** Activity of every transaction of an item, by type id (bulk correction). */
   typeRules: Record<string, Activity>;
-  /** Activity of one cycle, by cycle key. Wins over a type rule. */
+  /** Activity of one group of transactions of an item, by cycle key. Wins over a type rule. */
   cycles: Record<string, Activity>;
   /** Activity of one wallet journal entry, by entry id. */
   entries: Record<string, Activity>;
+  /** Activity of one wallet transaction, by transaction id. Wins over everything else. */
+  transactions: Record<string, Activity>;
+  /** Which registered trade an ambiguous transaction belongs to (tradeKey) or NO_TRADE, by transaction id. */
+  matches: Record<string, string>;
   /** Where units missing from the assets went, by type id. */
   dispositions: Record<string, Disposition[]>;
 }
-export const EMPTY_NOTES: LedgerNotes = { typeRules: {}, cycles: {}, entries: {}, dispositions: {} };
+export const EMPTY_NOTES: LedgerNotes = { typeRules: {}, cycles: {}, entries: {}, transactions: {}, matches: {}, dispositions: {} };
 
 const isAct = (v: unknown): v is Activity => typeof v === 'string' && Object.hasOwn(ACTIVITY_LABELS, v);
 const DISP = new Set<DispositionKind>(['consumed', 'transferred', 'lost', 'personal', 'sold']);
 export function readLedgerNotes(v: unknown): LedgerNotes {
   const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  const obj = (x: unknown) => Object.entries(x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
   const map = (x: unknown, key: (k: string) => boolean) =>
-    Object.fromEntries(Object.entries(x && typeof x === 'object' ? (x as Record<string, unknown>) : {}).filter(([k, a]) => key(k) && isAct(a)).slice(0, 5000)) as Record<string, Activity>;
+    Object.fromEntries(obj(x).filter(([k, a]) => key(k) && isAct(a)).slice(0, 20000)) as Record<string, Activity>;
   const id = (k: string) => /^\d{1,19}$/.test(k);
   const dispositions: Record<string, Disposition[]> = {};
-  for (const [k, list] of Object.entries(r.dispositions && typeof r.dispositions === 'object' ? (r.dispositions as Record<string, unknown>) : {})) {
+  for (const [k, list] of obj(r.dispositions)) {
     if (!id(k) || !Array.isArray(list)) continue;
     const ok = list.flatMap((d): Disposition[] => {
       const x = d && typeof d === 'object' ? (d as Record<string, unknown>) : {};
@@ -152,7 +211,11 @@ export function readLedgerNotes(v: unknown): LedgerNotes {
     });
     if (ok.length) dispositions[k] = ok.slice(0, 100);
   }
-  return { typeRules: map(r.typeRules, id), cycles: map(r.cycles, (k) => /^(exp|hist):[\w:-]{1,200}$/.test(k)), entries: map(r.entries, id), dispositions };
+  const matches = Object.fromEntries(obj(r.matches).filter(([k, m]) => id(k) && typeof m === 'string' && (m === NO_TRADE || /^[\w-]{1,80}:[\w-]{1,80}$/.test(m))).slice(0, 20000)) as Record<string, string>;
+  return {
+    typeRules: map(r.typeRules, id), cycles: map(r.cycles, (k) => /^(exp|hist):[\w:-]{1,200}$/.test(k)), entries: map(r.entries, id),
+    transactions: map(r.transactions, id), matches, dispositions,
+  };
 }
 
 // ---------- trade cycles
@@ -176,8 +239,11 @@ export interface CycleSale {
 export interface TradeCycle {
   key: string;
   typeId: number;
+  /** experiment: a registered NEXORA trade; history: transactions the player marked as trading. */
   source: 'experiment' | 'history';
   experiment: { id: string; name: string; tradeId: string; tradeName: string } | null;
+  /** Who tied the transactions: the player (explicit links or a trading mark) or NEXORA automatically. */
+  link: 'player' | 'auto';
   start: number;
   /** Null while units of the cycle are still held. */
   end: number | null;
@@ -227,14 +293,85 @@ export interface TradeCycle {
   classification: Classification;
 }
 
-export interface AcquiredSale {
+/** A market transaction outside registered trading: revenue of a sale or cost of a purchase. */
+export interface Flow {
   transactionId: number;
   typeId: number;
   date: number;
+  side: 'sale' | 'purchase';
   qty: number;
+  /** Proceeds of a sale or price paid for a purchase. */
   gross: number;
+  /** Sale tax from the journal (sales only); null when the record is missing. */
   tax: TaxOfSale | null;
+  /** Tax counted: the record, or an estimate at the settings rate when it is missing (labelled). */
+  taxAmount: number;
+  taxEstimated: boolean;
+  /** Group of transactions of the item (from the first purchase until nothing is held), for bulk corrections. */
+  groupKey: string;
   classification: Classification;
+}
+
+/** A broker fee outside registered trading, with the activity it is counted in. */
+export interface FlowFee {
+  entryId: number | null;
+  date: number;
+  amount: number;
+  activity: Activity;
+  label: string;
+  /** Split by the day's turnover instead of tied to an order. */
+  estimated: boolean;
+}
+
+export type TradeStatus = 'planned' | 'buyActive' | 'partAcquired' | 'acquired' | 'readyToSell' | 'sellActive' | 'partSold' | 'completed' | 'cancelled' | 'attention';
+export const TRADE_STATUS_LABELS: Record<TradeStatus, string> = {
+  planned: 'PLANNED', buyActive: 'BUY ORDER ACTIVE', partAcquired: 'PARTIALLY ACQUIRED', acquired: 'ACQUIRED', readyToSell: 'READY TO SELL',
+  sellActive: 'SELL ORDER ACTIVE', partSold: 'PARTIALLY SOLD', completed: 'COMPLETED', cancelled: 'CANCELLED', attention: 'REQUIRES ATTENTION',
+};
+export const TRADE_STATUS_HINTS: Record<TradeStatus, string> = {
+  planned: 'Заплановано, купівель і ордера купівлі ще немає.',
+  buyActive: 'Ордер купівлі виставлено, купівель ще немає.',
+  partAcquired: 'Куплено частину запланованої кількості.',
+  acquired: 'Куплено все. Майно ESI не синхронізовано, тож не видно, де товар.',
+  readyToSell: 'Куплено все, товар є в майні: можна виставляти на продаж.',
+  sellActive: 'Ордер продажу виставлено, продажів ще немає.',
+  partSold: 'Продано частину купленого.',
+  completed: 'Усе куплене продано: результат реалізовано.',
+  cancelled: 'Угоду скасував гравець.',
+  attention: 'Потрібне ваше рішення: див. причину.',
+};
+
+/** Where a registered trade stands, derived from wallet transactions, orders and assets. */
+export interface TradeLifecycle {
+  key: string;
+  experimentId: string;
+  experimentName: string;
+  tradeId: string;
+  tradeName: string;
+  typeId: number;
+  plannedQty: number;
+  boughtQty: number;
+  soldQty: number;
+  status: TradeStatus;
+  /** The status the evidence gives before any attention reason. */
+  stage: TradeStatus;
+  link: 'player' | 'auto' | 'none';
+  cycleKey: string | null;
+  buyOrderOpen: boolean;
+  sellOrderOpen: boolean;
+  attention: string[];
+}
+
+/** A transaction that could belong to more than one registered trade, or does not fit the one that would take it. */
+export interface AmbiguousMatch {
+  transactionId: number;
+  typeId: number;
+  date: number;
+  isBuy: boolean;
+  qty: number;
+  unitPrice: number;
+  reason: string;
+  candidates: { key: string; label: string }[];
 }
 
 export interface LedgerInput {
@@ -249,22 +386,28 @@ export interface LedgerInput {
   salesTaxRate: number;
   item: ItemClass;
   now: number;
+  /** Player's operations journal: an exploration, ratting or mining operation dates sales of matching items. */
+  operations?: readonly Operation[];
+  /** Assets, to tell an acquired trade ready to sell; null or missing when not synchronized. */
+  assets?: readonly Asset[] | null;
 }
 
 export interface Ledger {
   method: CostMethod;
+  /** Trade cycles of registered trading (and of items the player marked as trading). */
   cycles: TradeCycle[];
-  acquired: AcquiredSale[];
+  /** Every other market transaction, classified. */
+  flows: Flow[];
+  /** Status of every registered trade. */
+  trades: TradeLifecycle[];
+  /** Transactions waiting for the player's choice; nothing else needs one. */
+  ambiguous: AmbiguousMatch[];
   brokerFees: BrokerFee[];
-  /** Broker fees tied to an item but to none of its cycles (for example an order of units bought before the history). */
-  itemFees: { typeId: number; amount: number; entryIds: number[] }[];
-  /** Broker fees that could not be tied to anything and fell on a day without trades. */
-  unallocatedFees: number;
-  /** Fees of `itemFees` and `unallocatedFees`, each once, for results by period. */
-  looseFees: BrokerFee[];
-  /** Every personal market purchase: capital put into goods, by date. */
+  /** Broker fees outside registered trading, each counted once in one activity. */
+  flowFees: FlowFee[];
+  /** Purchases of registered trading: capital put into goods, by date. */
   purchases: { transactionId: number; typeId: number; date: number; value: number }[];
-  /** Transactions linked to more than one experiment trade: only the first link counts. */
+  /** Transactions linked to more than one trade: only the first link counts. */
   conflicts: { transactionId: number; kept: string; ignored: string }[];
   /** Links to transactions the wallet no longer has (ESI keeps about 30 days). */
   staleLinks: number;
@@ -278,25 +421,37 @@ type Tx = WalletTransaction & { fullQty?: number };
 
 const DAY = 86_400_000;
 const dayOf = (t: number) => Math.floor(t / DAY);
+/** Clock difference between the game and the device that registered the trade. */
+const CLOCK_SLACK = 10 * 60_000;
 
-export function buildLedger(x: LedgerInput): Ledger {
-  const taxes = attributeTaxes(x.transactions, x.journal);
-  const fees = attributeBrokerFees(x.journal, x.orders);
-  const personal = x.transactions.filter((t) => t.isPersonal);
-  const skippedCorporate = x.transactions.length - personal.length;
+const player = (activity: Activity, reason: string): Classification => ({ activity, provenance: 'player', confidence: 'confirmed', reason, suggested: null });
+
+// ---------- matching wallet transactions to registered trades
+
+interface RegTrade {
+  key: string;
+  label: string;
+  e: Experiment;
+  tr: Experiment['trades'][number];
+  start: number;
+  link: 'player' | 'auto';
+  txs: WalletTransaction[];
+  bought: number;
+  sold: number;
+}
+
+function matchTrades(x: LedgerInput, personal: readonly WalletTransaction[]) {
   const byId = new Map(personal.map((t) => [t.id, t]));
   const used = new Map<number, string>();
   const conflicts: Ledger['conflicts'] = [];
-  let staleLinks = 0;
-  const cycles: TradeCycle[] = [];
-  const acquired: AcquiredSale[] = [];
   const warnings: string[] = [];
-
-  // 1. Cycles of trading experiments: exactly the transactions the player linked.
+  let staleLinks = 0;
+  const regs: RegTrade[] = [];
+  // 1. Explicit links of the player: exactly these transactions.
   for (const e of x.experiments) {
     for (const tr of e.trades) {
-      const label = `${e.name} / ${tr.name}`;
-      const own: WalletTransaction[] = [];
+      const reg: RegTrade = { key: tradeKey(e.id, tr.id), label: `${e.name} / ${tr.name}`, e, tr, start: e.createdAt - CLOCK_SLACK, link: tr.txIds.length ? 'player' : 'auto', txs: [], bought: 0, sold: 0 };
+      regs.push(reg);
       for (const id of tr.txIds) {
         const t = byId.get(id);
         if (!t) {
@@ -305,32 +460,93 @@ export function buildLedger(x: LedgerInput): Ledger {
         }
         const prev = used.get(id);
         if (prev) {
-          conflicts.push({ transactionId: id, kept: prev, ignored: label });
+          conflicts.push({ transactionId: id, kept: prev, ignored: reg.label });
           continue;
         }
         if (t.typeId !== tr.typeId) {
-          warnings.push(`Угода ${id} іншого предмета, ніж «${tr.name}», і в експеримент не зарахована.`);
+          warnings.push(`Угода ${id} іншого предмета, ніж «${tr.name}», і в угоду не зарахована.`);
           continue;
         }
-        used.set(id, label);
-        own.push(t);
+        used.set(id, reg.label);
+        reg.txs.push(t);
       }
-      if (!own.length) continue;
-      const c = runCycle(`exp:${e.id}:${tr.id}`, tr.typeId, own, taxes, x, 'experiment');
-      c.experiment = { id: e.id, name: e.name, tradeId: tr.id, tradeName: tr.name };
-      cycles.push(c);
     }
   }
+  // 2. Trades without explicit links take what fits: same item, after registration, within the planned
+  // quantity for purchases and within the units bought for sales. A transaction two trades could take,
+  // or one that does not fit, waits for the player; their answers (notes.matches) are applied here.
+  const auto = regs.filter((r) => r.link === 'auto' && !r.tr.cancelled);
+  const byKey = new Map(auto.map((r) => [r.key, r]));
+  const ambiguous: AmbiguousMatch[] = [];
+  const take = (r: RegTrade, t: WalletTransaction) => {
+    r.txs.push(t);
+    if (t.isBuy) r.bought += t.qty;
+    else r.sold += t.qty;
+    used.set(t.id, r.label);
+  };
+  const candidates = [...personal].filter((t) => !used.has(t.id)).sort((a, b) => a.date - b.date || a.id - b.id);
+  for (const t of candidates) {
+    const forced = x.notes.matches[t.id];
+    if (forced === NO_TRADE) continue;
+    if (forced) {
+      const r = byKey.get(forced);
+      if (r && r.tr.typeId === t.typeId) {
+        take(r, t);
+        continue;
+      }
+    }
+    const open = auto.filter((r) => r.tr.typeId === t.typeId && t.date >= r.start && (t.isBuy ? r.bought < r.tr.plannedQty : r.bought - r.sold > 0));
+    if (!open.length) continue;
+    const fits = open.filter((r) => (t.isBuy ? r.bought + t.qty <= r.tr.plannedQty : r.sold + t.qty <= r.bought));
+    if (fits.length === 1) {
+      take(fits[0]!, t);
+      continue;
+    }
+    ambiguous.push({
+      transactionId: t.id, typeId: t.typeId, date: t.date, isBuy: t.isBuy, qty: t.qty, unitPrice: t.unitPrice,
+      reason: fits.length > 1
+        ? 'Підходить кільком зареєстрованим угодам.'
+        : t.isBuy ? 'Кількість більша, ніж лишилося купити за планом угоди.' : 'Продано більше, ніж угода має купленого товару.',
+      candidates: (fits.length > 1 ? fits : open).map((r) => ({ key: r.key, label: r.label })),
+    });
+  }
+  return { regs, used, conflicts, staleLinks, warnings, ambiguous };
+}
 
-  // 2. Everything else, item by item: a cycle runs from the first purchase until nothing is held.
+export function buildLedger(x: LedgerInput): Ledger {
+  const taxes = attributeTaxes(x.transactions, x.journal);
+  const fees = attributeBrokerFees(x.journal, x.orders);
+  const personal = x.transactions.filter((t) => t.isPersonal);
+  const skippedCorporate = x.transactions.length - personal.length;
+  const byId = new Map(personal.map((t) => [t.id, t]));
+  const m = matchTrades(x, personal);
+  const cycles: TradeCycle[] = [];
+  const flows: Flow[] = [];
+  const warnings = [...m.warnings];
+
+  // 1. Cycles of registered trades.
+  const cycleOf = new Map<string, TradeCycle>();
+  for (const r of m.regs) {
+    if (!r.txs.length) continue;
+    const c = runCycle(`exp:${r.e.id}:${r.tr.id}`, r.tr.typeId, r.txs, taxes, x, 'experiment');
+    c.experiment = { id: r.e.id, name: r.e.name, tradeId: r.tr.id, tradeName: r.tr.name };
+    c.link = r.link;
+    cycles.push(c);
+    cycleOf.set(r.key, c);
+  }
+
+  // 2. Everything else, item by item, grouped from the first purchase until nothing is held. A group the
+  // player marked as trading becomes a trade cycle; the rest are flows of their own activity.
   const rest = new Map<number, WalletTransaction[]>();
-  for (const t of personal) if (!used.has(t.id)) rest.set(t.typeId, [...(rest.get(t.typeId) ?? []), t]);
+  for (const t of personal) if (!m.used.has(t.id)) rest.set(t.typeId, [...(rest.get(t.typeId) ?? []), t]);
   for (const [typeId, list] of rest) {
     list.sort((a, b) => a.date - b.date || a.id - b.id);
+    const groups: { key: string; txs: Tx[] }[] = [];
+    const loose: { t: WalletTransaction; qty: number }[] = [];
     let open: Tx[] = [];
     let held = 0;
     const close = () => {
-      if (open.length) cycles.push(runCycle(`hist:${typeId}:${open[0]!.id}`, typeId, open, taxes, x, 'history'));
+      if (open.length) groups.push({ key: `hist:${typeId}:${open[0]!.id}`, txs: open });
       open = [];
     };
     for (const t of list) {
@@ -340,24 +556,36 @@ export function buildLedger(x: LedgerInput): Ledger {
         continue;
       }
       if (held === 0) {
-        acquired.push(acquiredSale(t, t.qty, taxes, x));
+        loose.push({ t, qty: t.qty });
         continue;
       }
-      const take = Math.min(held, t.qty);
+      const part = Math.min(held, t.qty);
       // The part beyond what is held came from elsewhere; split the sale so each part is counted once.
-      if (take < t.qty) {
-        open.push({ ...t, qty: take, fullQty: t.qty });
-        acquired.push(acquiredSale(t, t.qty - take, taxes, x));
+      if (part < t.qty) {
+        open.push({ ...t, qty: part, fullQty: t.qty });
+        loose.push({ t, qty: t.qty - part });
       } else open.push(t);
-      held -= take;
+      held -= part;
       if (held === 0) close();
     }
     close();
+    for (const g of groups) {
+      const groupNote = x.notes.cycles[g.key];
+      // A trading mark on any transaction of the group, on the group or on the item makes it a trade cycle.
+      if ((groupNote ?? x.notes.typeRules[typeId]) === 'trading' || g.txs.some((t) => x.notes.transactions[t.id] === 'trading')) {
+        const c = runCycle(g.key, typeId, g.txs, taxes, x, 'history');
+        c.link = 'player';
+        cycles.push(c);
+        continue;
+      }
+      for (const t of g.txs) flows.push(flowOf(t, t.qty, t.fullQty ?? t.qty, g.key, groupNote, taxes, x));
+    }
+    for (const s of loose) flows.push(flowOf(s.t, s.qty, s.t.qty, `sale:${s.t.id}`, undefined, taxes, x));
   }
 
-  // 3. Broker fees: tied ones go to a cycle of their item, the rest are split by the day's turnover.
-  const itemFees = new Map<number, { amount: number[]; ids: number[] }>();
-  const loose: BrokerFee[] = [];
+  // 3. Broker fees: tied ones go to a cycle of their item or to the activity of the item's flows; the
+  // rest are split by the day's turnover over cycles and flows.
+  const flowFees: FlowFee[] = [];
   const byType = new Map<number, TradeCycle[]>();
   for (const c of cycles) byType.set(c.typeId, [...(byType.get(c.typeId) ?? []), c]);
   for (const list of byType.values()) list.sort((a, b) => Number(b.source === 'experiment') - Number(a.source === 'experiment') || a.start - b.start);
@@ -367,6 +595,9 @@ export function buildLedger(x: LedgerInput): Ledger {
     if (!b) pending.set(c, (b = { buy: [], sell: [], allocated: [] }));
     return b;
   };
+  const flowsOfType = new Map<number, Flow[]>();
+  for (const f of flows) flowsOfType.set(f.typeId, [...(flowsOfType.get(f.typeId) ?? []), f]);
+  const loose: BrokerFee[] = [];
   for (const f of fees) {
     if (f.typeId === null) {
       loose.push(f);
@@ -377,67 +608,155 @@ export function buildLedger(x: LedgerInput): Ledger {
     const hit = f.isBuy
       ? list.find((c) => until(c) >= f.date && c.buyTransactionIds.some((id) => (byId.get(id)?.date ?? 0) >= f.date - 1000))
       : list.find((c) => c.start <= f.date + 1000 && until(c) >= f.date) ?? [...list].reverse().find((c) => c.start <= f.date);
-    if (!hit) {
-      const g = itemFees.get(f.typeId) ?? { amount: [], ids: [] };
-      g.amount.push(f.amount);
-      g.ids.push(f.entryId);
-      itemFees.set(f.typeId, g);
+    if (hit) {
+      (f.isBuy ? bucket(hit).buy : bucket(hit).sell).push(f.amount);
+      if (f.orderId !== null && !hit.orderIds.includes(f.orderId)) hit.orderIds.push(f.orderId);
       continue;
     }
-    (f.isBuy ? bucket(hit).buy : bucket(hit).sell).push(f.amount);
-    if (f.orderId !== null && !hit.orderIds.includes(f.orderId)) hit.orderIds.push(f.orderId);
+    // The order's own transactions come after its fee; their activity is the fee's.
+    const side = f.isBuy ? 'purchase' : 'sale';
+    const own = (flowsOfType.get(f.typeId) ?? []).filter((x2) => x2.side === side && x2.date >= f.date - 1000).sort((a, b) => a.date - b.date)[0];
+    const rule = x.notes.typeRules[f.typeId];
+    const activity = own?.classification.activity ?? (rule && rule !== 'trading' ? rule : f.isBuy ? 'personal' : 'liquidation');
+    flowFees.push({ entryId: f.entryId, date: f.date, amount: f.amount, activity, label: `Брокерська комісія ордера ${f.isBuy ? 'купівлі' : 'продажу'}`, estimated: false });
   }
-  let unallocated: number[] = [];
-  const looseFees: BrokerFee[] = fees.filter((f) => f.typeId !== null && itemFees.get(f.typeId)?.ids.includes(f.entryId));
-  const turnover = new Map<number, Map<TradeCycle, number[]>>();
+  const turnover = new Map<number, { cycles: Map<TradeCycle, number[]>; flows: Map<Activity, number[]> }>();
+  const day = (t: number) => {
+    let d = turnover.get(dayOf(t));
+    if (!d) turnover.set(dayOf(t), (d = { cycles: new Map(), flows: new Map() }));
+    return d;
+  };
   for (const c of cycles) {
     for (const id of [...c.buyTransactionIds, ...c.sellTransactionIds]) {
       const t = byId.get(id);
       if (!t) continue;
-      const d = turnover.get(dayOf(t.date)) ?? new Map<TradeCycle, number[]>();
-      d.set(c, [...(d.get(c) ?? []), lineValue(t.unitPrice, t.qty)]);
-      turnover.set(dayOf(t.date), d);
+      const d = day(t.date);
+      d.cycles.set(c, [...(d.cycles.get(c) ?? []), lineValue(t.unitPrice, t.qty)]);
     }
   }
-  const looseByDay = new Map<number, number[]>();
-  for (const f of loose) looseByDay.set(dayOf(f.date), [...(looseByDay.get(dayOf(f.date)) ?? []), f.amount]);
-  for (const [day, amounts] of looseByDay) {
-    const d = turnover.get(day);
-    if (!d || !d.size) {
-      unallocated = [...unallocated, ...amounts];
-      looseFees.push(...loose.filter((f) => dayOf(f.date) === day));
+  for (const f of flows) {
+    const d = day(f.date);
+    d.flows.set(f.classification.activity, [...(d.flows.get(f.classification.activity) ?? []), f.gross]);
+  }
+  const looseByDay = new Map<number, BrokerFee[]>();
+  for (const f of loose) looseByDay.set(dayOf(f.date), [...(looseByDay.get(dayOf(f.date)) ?? []), f]);
+  for (const [d0, list] of looseByDay) {
+    const d = turnover.get(d0);
+    const date = Math.min(...list.map((f) => f.date));
+    const cs = d ? [...d.cycles.keys()] : [];
+    const as = d ? [...d.flows.keys()] : [];
+    if (!cs.length && !as.length) {
+      for (const f of list) flowFees.push({ entryId: f.entryId, date: f.date, amount: f.amount, activity: 'other', label: 'Брокерська комісія без прив\'язки, того дня угод не було', estimated: false });
       continue;
     }
-    const list = [...d.keys()];
-    const parts = allocateIsk(sumIsk(amounts), list.map((c) => sumIsk(d.get(c)!)));
-    list.forEach((c, i) => bucket(c).allocated.push(parts[i]!));
+    const parts = allocateIsk(sumIsk(list.map((f) => f.amount)), [...cs.map((c) => sumIsk(d!.cycles.get(c)!)), ...as.map((a) => sumIsk(d!.flows.get(a)!))]);
+    cs.forEach((c, i) => bucket(c).allocated.push(parts[i]!));
+    as.forEach((a, i) => {
+      const amount = parts[cs.length + i]!;
+      if (amount) flowFees.push({ entryId: null, date, amount, activity: a, label: 'Частка брокерських комісій без прив\'язки, за оборотом дня', estimated: true });
+    });
   }
   for (const c of cycles) finishCycle(c, pending.get(c) ?? { buy: [], sell: [], allocated: [] }, x);
 
-  // 4. Classification of every cycle.
+  // 4. Classification of cycles and the status of every registered trade.
   for (const c of cycles) c.classification = classifyCycle(c, x.notes);
-  for (const a of acquired) {
-    const manual = x.notes.typeRules[a.typeId];
-    if (manual) a.classification = { activity: manual, provenance: 'player', confidence: 'confirmed', reason: 'Правило гравця для предмета', suggested: null };
-  }
-  if (conflicts.length) warnings.push(`${conflicts.length} угод прив'язано до кількох експериментів; враховано лише перший зв'язок.`);
-  if (staleLinks) warnings.push(`${staleLinks} прив'язаних угод уже немає в гаманці ESI (він зберігає близько 30 днів): ці експерименти рахуються без них.`);
+  const trades = m.regs.map((r) => lifecycleOf(r, cycleOf.get(r.key) ?? null, m.ambiguous, x));
+  if (m.conflicts.length) warnings.push(`${m.conflicts.length} угод прив'язано до кількох торгових угод; враховано лише перший зв'язок.`);
+  if (m.staleLinks) warnings.push(`${m.staleLinks} прив'язаних угод уже немає в гаманці ESI (він зберігає близько 30 днів): ці угоди рахуються без них.`);
   cycles.sort((a, b) => b.start - a.start);
   return {
-    method: x.method, cycles, acquired: acquired.sort((a, b) => b.date - a.date), brokerFees: fees,
-    itemFees: [...itemFees.entries()].map(([typeId, g]) => ({ typeId, amount: sumIsk(g.amount), entryIds: g.ids })),
-    unallocatedFees: sumIsk(unallocated), looseFees,
-    purchases: personal.filter((t) => t.isBuy).map((t) => ({ transactionId: t.id, typeId: t.typeId, date: t.date, value: lineValue(t.unitPrice, t.qty) })), conflicts, staleLinks, skippedCorporate, warnings,
+    method: x.method, cycles, flows: flows.sort((a, b) => b.date - a.date), trades, ambiguous: m.ambiguous, brokerFees: fees, flowFees,
+    purchases: cycles.flatMap((c) => c.buyTransactionIds.map((id) => byId.get(id)!).filter(Boolean).map((t) => ({ transactionId: t.id, typeId: t.typeId, date: t.date, value: lineValue(t.unitPrice, t.qty) }))),
+    conflicts: m.conflicts, staleLinks: m.staleLinks, skippedCorporate, warnings,
   };
 }
 
-function acquiredSale(t: WalletTransaction, qty: number, taxes: Map<number, TaxOfSale>, x: LedgerInput): AcquiredSale {
-  const whole = lineValue(t.unitPrice, t.qty);
-  const tax = taxes.get(t.id) ?? null;
+/** The operation of the player that a sale falls in, as an activity; only for items it could have produced. */
+function operationOf(t: WalletTransaction, x: LedgerInput, byItem: Classification | null): Classification | null {
+  for (const o of x.operations ?? []) {
+    if (o.syncKey) continue; // made from the wallet itself, not evidence
+    const end = (o.end ?? x.now) + DAY;
+    if (t.date < o.start || t.date > end) continue;
+    const label = `Операція ${new Date(o.start).toISOString().slice(0, 10)}`;
+    const op = (activity: Activity): Classification => ({ activity, provenance: 'operation', confidence: 'estimated', reason: `${label}: продаж під час операції або впродовж доби після неї`, suggested: null });
+    if (o.kind === 'exploration' && (!byItem || byItem.activity === 'exploration')) return op('exploration');
+    if (o.kind === 'ratting' && !byItem) return op('pve');
+    if (o.kind === 'ore' && (byItem?.activity === 'ore' || byItem?.activity === 'ice')) return op(byItem.activity);
+    if (o.kind === 'gas' && byItem?.activity === 'gas') return op('gas');
+    if (o.kind === 'planetary' && byItem?.activity === 'planetary') return op('planetary');
+  }
+  return null;
+}
+
+/** Classification of a market transaction outside registered trading, by the priority of the evidence. */
+function classifyFlow(t: WalletTransaction, groupNote: Activity | undefined, x: LedgerInput): Classification {
+  // Trading needs a purchase to match: a trading mark that reaches a flow (a sale with no known purchase)
+  // cannot give a trading profit, so it waits for the player instead of inflating trading.
+  const noCost = (why: string): Classification => ({ activity: 'unknown', provenance: 'player', confidence: 'incomplete', reason: `${why} позначено як торгівлю, але купівлі в гаманці не знайдено`, suggested: 'trading' });
+  const own = x.notes.transactions[t.id];
+  if (own) return own === 'trading' ? noCost('Угоду') : player(own, 'Гравець позначив цю угоду');
+  if (groupNote) return groupNote === 'trading' ? noCost('Угоди') : player(groupNote, 'Гравець позначив ці угоди предмета');
+  const rule = x.notes.typeRules[t.typeId];
+  if (rule) return rule === 'trading' ? noCost('Предмет') : player(rule, 'Правило гравця для предмета');
+  const byItem = classifyByItem(t.typeId, x.item);
+  if (byItem?.activity === 'plex') return byItem;
+  if (!t.isBuy) {
+    const op = operationOf(t, x, byItem);
+    if (op) return op;
+    if (byItem) return byItem;
+    return { activity: 'liquidation', provenance: 'default', confidence: 'confirmed', reason: 'Продаж поза зареєстрованою торгівлею', suggested: null };
+  }
+  return { activity: 'personal', provenance: 'default', confidence: 'confirmed', reason: 'Купівля поза зареєстрованою торгівлею', suggested: null };
+}
+
+function flowOf(t: WalletTransaction, qty: number, fullQty: number, groupKey: string, groupNote: Activity | undefined, taxes: Map<number, TaxOfSale>, x: LedgerInput): Flow {
+  const whole = lineValue(t.unitPrice, fullQty);
+  const gross = qty === fullQty ? whole : prorate(whole, qty, fullQty);
+  const record = t.isBuy ? null : taxes.get(t.id) ?? null;
+  const tax = record && qty < fullQty ? { ...record, amount: prorate(record.amount, qty, fullQty) } : record;
   return {
-    transactionId: t.id, typeId: t.typeId, date: t.date, qty, gross: prorate(whole, qty, t.qty),
-    tax: tax && qty < t.qty ? { ...tax, amount: prorate(tax.amount, qty, t.qty) } : tax,
-    classification: classifyAcquired(t.typeId, x.item),
+    transactionId: t.id, typeId: t.typeId, date: t.date, side: t.isBuy ? 'purchase' : 'sale', qty, gross, tax,
+    taxAmount: t.isBuy ? 0 : tax ? tax.amount : taxOn(gross, x.salesTaxRate), taxEstimated: !t.isBuy && !tax,
+    groupKey, classification: classifyFlow(t, groupNote, x),
+  };
+}
+
+const FITTED_SLOT = /^(HiSlot|MedSlot|LoSlot|RigSlot|SubSystemSlot)/;
+
+function lifecycleOf(r: RegTrade, c: TradeCycle | null, ambiguous: readonly AmbiguousMatch[], x: LedgerInput): TradeLifecycle {
+  const bought = c?.boughtQty ?? 0;
+  const sold = c?.soldQty ?? 0;
+  const planned = r.tr.plannedQty;
+  const orders = x.orders.filter((o) => !o.isCorporation && o.typeId === r.tr.typeId && o.issued >= r.start);
+  const openOf = (buy: boolean) => orders.some((o) => o.isBuy === buy && o.state === 'open');
+  const closedUnfilled = (buy: boolean) => orders.some((o) => o.isBuy === buy && o.state !== 'open' && o.volumeRemain > 0);
+  const buyOrderOpen = openOf(true);
+  const sellOrderOpen = openOf(false);
+  const allBought = bought > 0 && (bought >= planned || r.tr.closed);
+  const held = bought - sold;
+  let stage: TradeStatus;
+  if (r.tr.cancelled) stage = 'cancelled';
+  else if (bought === 0) stage = buyOrderOpen ? 'buyActive' : 'planned';
+  else if (sold > 0) stage = sold >= bought && allBought ? 'completed' : 'partSold';
+  else if (!allBought) stage = 'partAcquired';
+  else if (sellOrderOpen) stage = 'sellActive';
+  else if (x.assets) {
+    const inHangar = x.assets.filter((a) => a.typeId === r.tr.typeId && !FITTED_SLOT.test(a.locationFlag)).reduce((s, a) => s + a.qty, 0);
+    stage = inHangar >= held ? 'readyToSell' : 'acquired';
+  } else stage = 'acquired';
+  const attention: string[] = [];
+  if (!r.tr.cancelled) {
+    const waiting = ambiguous.filter((a) => a.candidates.some((k) => k.key === r.key)).length;
+    if (waiting) attention.push(`${waiting} угод гаманця можуть належати цій угоді: підтвердьте.`);
+    if (!allBought && !buyOrderOpen && closedUnfilled(true)) attention.push(`Ордер купівлі закінчився або скасований, куплено ${bought} з ${planned}. Виставте знову або закрийте закупівлю.`);
+    if (held > 0 && allBought && !sellOrderOpen && closedUnfilled(false)) attention.push(`Ордер продажу закінчився або скасований, лишилося ${held} од.`);
+    if (c?.unmatchedQty) attention.push(`${c.unmatchedQty} од. продано понад куплене в цій угоді: їхня собівартість невідома.`);
+    if (c?.missing.some((s) => s.includes('податку'))) attention.push('Для частини продажів немає запису податку в журналі гаманця.');
+  }
+  return {
+    key: r.key, experimentId: r.e.id, experimentName: r.e.name, tradeId: r.tr.id, tradeName: r.tr.name, typeId: r.tr.typeId,
+    plannedQty: planned, boughtQty: bought, soldQty: sold, status: attention.length ? 'attention' : stage, stage,
+    link: c ? r.link : 'none', cycleKey: c?.key ?? null, buyOrderOpen, sellOrderOpen, attention,
   };
 }
 
@@ -485,7 +804,7 @@ function runCycle(key: string, typeId: number, txs: readonly Tx[], taxes: Map<nu
   const start = list[0]!.date;
   const end = remainingQty === 0 ? list.at(-1)!.date : null;
   return {
-    key, typeId, source, experiment: null, start, end, durationMs: Math.max(0, (end ?? x.now) - start),
+    key, typeId, source, experiment: null, link: 'player', start, end, durationMs: Math.max(0, (end ?? x.now) - start),
     buyTransactionIds: buys.map((t) => t.id), sellTransactionIds: sells.map((t) => t.id), orderIds: [],
     boughtQty, acquisitionCost: sumIsk(buys.map((t) => lineValue(t.unitPrice, t.qty))), soldQty, matchedQty: soldQty - unmatched, unmatchedQty: unmatched, sales,
     grossRevenue: sumIsk(sales.map((s) => s.gross)), matchedCost: sumIsk(sales.map((s) => s.cost)),
@@ -534,13 +853,11 @@ function finishCycle(c: TradeCycle, f: { buy: number[]; sell: number[]; allocate
 }
 
 function classifyCycle(c: TradeCycle, notes: LedgerNotes): Classification {
-  const manual = notes.cycles[c.key] ?? notes.typeRules[c.typeId];
-  if (manual) return { activity: manual, provenance: 'player', confidence: 'confirmed', reason: notes.cycles[c.key] ? 'Гравець позначив цей цикл' : 'Правило гравця для предмета', suggested: null };
-  if (c.source === 'experiment') return { activity: 'trading', provenance: 'experiment', confidence: 'confirmed', reason: `Експеримент «${c.experiment?.name ?? ''}»`, suggested: null };
-  if (PLEX_TYPE_IDS.has(c.typeId)) return { activity: 'plex', provenance: 'itemType', confidence: 'confirmed', reason: 'PLEX', suggested: null };
-  if (NES_ITEM_TYPE_IDS.has(c.typeId)) return { activity: 'unknown', provenance: 'itemType', confidence: 'incomplete', reason: 'Інжектор або екстрактор навичок: купують і для себе, і на перепродаж.', suggested: c.soldQty ? 'trading' : 'personal' };
-  if (c.soldQty === 0) return { activity: 'unknown', provenance: 'none', confidence: 'incomplete', reason: 'Куплено, ще не продано.', suggested: null };
-  return { activity: 'unknown', provenance: 'none', confidence: 'incomplete', reason: 'Куплено й продано на ринку. Це ще не доказ торгівлі: підтвердьте.', suggested: 'trading' };
+  const manual = notes.cycles[c.key] ?? (c.source === 'history' ? notes.typeRules[c.typeId] : undefined);
+  if (manual) return player(manual, notes.cycles[c.key] ? 'Гравець позначив цей цикл' : 'Правило гравця для предмета');
+  return c.link === 'auto'
+    ? { activity: 'trading', provenance: 'auto', confidence: 'confirmed', reason: `Угода «${c.experiment?.name ?? ''} / ${c.experiment?.tradeName ?? ''}» зареєстрована в NEXORA; угоди гаманця зіставлено за предметом, часом і кількістю`, suggested: null }
+    : { activity: 'trading', provenance: 'experiment', confidence: 'confirmed', reason: `Угода «${c.experiment?.name ?? ''}» зареєстрована в NEXORA`, suggested: null };
 }
 
 // ---------- inventory reconciliation
@@ -617,6 +934,8 @@ export interface ActivityLine {
   income: number;
   expenses: number;
   net: number;
+  /** True only for trading: its net is realized profit. Other lines are money in and out, not profit. */
+  isProfit: boolean;
   confidence: Confidence;
   /** What the line is made of, for the player and the AI export. */
   parts: { label: string; amount: number; confidence: Confidence }[];
@@ -626,11 +945,11 @@ export interface PeriodResult {
   from: number;
   to: number;
   lines: ActivityLine[];
-  /** Results whose activity is not decided; never added to trading. */
-  unclassified: { cycles: number; acquiredSales: number; entries: number };
-  /** Contracts, transfers, donations: money moved, nothing earned or spent. */
-  capitalMoves: { in: number; out: number; count: number };
-  /** Market purchases made in the period: capital put into goods, not an expense. Their cost counts when sold or used up. */
+  /** Results no evidence or default could place; never added to trading. */
+  unclassified: { cycles: number; flows: number; entries: number };
+  /** Transfers, corporation payments, contracts: money moved, nothing earned or spent. */
+  capitalMoves: { in: number; out: number; count: number; kinds: { kind: MoveKind; in: number; out: number; count: number }[] };
+  /** Purchases of registered trading in the period: capital put into goods, not an expense. Their cost counts when sold or used up. */
   purchasesHeld: number;
   net: number;
   confidence: Confidence;
@@ -649,7 +968,7 @@ export function resultsByActivity(l: Ledger, journal: readonly WalletEntry[], no
     return v;
   };
   const inside = (t: number) => t >= from && t < to;
-  const unclassified = { cycles: 0, acquiredSales: 0, entries: 0 };
+  const unclassified = { cycles: 0, flows: 0, entries: 0 };
   for (const c of l.cycles) {
     const r = cycleResultBetween(c, from, to);
     if (!r) continue;
@@ -658,49 +977,51 @@ export function resultsByActivity(l: Ledger, journal: readonly WalletEntry[], no
     const v = line(a);
     v.inc.push(r.gross);
     v.exp.push(r.cost, r.tax, r.fees);
-    const conf = worst(c.confidence, c.classification.confidence === 'confirmed' ? 'confirmed' : 'estimated');
-    v.parts.push({ label: `Цикл ${c.key}`, amount: r.net, confidence: conf });
-    v.conf.push(conf);
+    v.parts.push({ label: `Цикл ${c.key}`, amount: r.net, confidence: c.confidence });
+    v.conf.push(c.confidence);
   }
-  for (const s of l.acquired.filter((x) => inside(x.date))) {
-    const a = s.classification.activity;
-    if (a === 'unknown' || a === 'liquidation') unclassified.acquiredSales += a === 'unknown' ? 1 : 0;
+  for (const f of l.flows.filter((x) => inside(x.date))) {
+    const a = f.classification.activity;
+    if (a === 'unknown') unclassified.flows++;
     const v = line(a);
-    const tax = s.tax?.amount ?? null;
-    v.inc.push(s.gross);
-    if (tax !== null) v.exp.push(tax);
-    // Mined, harvested or looted goods cost nothing in ISK; for anything else the cost is unknown.
-    const free = ['ore', 'ice', 'gas', 'exploration', 'pve', 'planetary'].includes(a);
-    const conf = worst(tax === null ? 'incomplete' : 'confirmed', free ? s.classification.confidence : 'incomplete');
-    v.parts.push({ label: `Продаж ${s.transactionId} без відомої купівлі`, amount: diffIsk(s.gross, tax ?? 0), confidence: conf });
-    v.conf.push(conf);
-  }
-  const capitalMoves = { in: [] as number[], out: [] as number[], count: 0 };
-  for (const e of journal.filter((x) => inside(x.date))) {
-    const manual = notes.entries[e.id];
-    const c = manual ? { activity: manual, provenance: 'player' as const, confidence: 'confirmed' as const, reason: '', suggested: null } : classifyEntry(e);
-    if (!c) {
-      if (e.refType !== 'market_transaction' && e.refType !== 'market_escrow' && e.refType !== 'brokers_fee' && e.refType !== 'transaction_tax') {
-        (e.amount >= 0 ? capitalMoves.in : capitalMoves.out).push(Math.abs(e.amount));
-        capitalMoves.count++;
-      }
+    if (f.side === 'purchase') {
+      v.exp.push(f.gross);
+      v.parts.push({ label: `Купівля ${f.transactionId}`, amount: -f.gross, confidence: 'confirmed' });
+      v.conf.push('confirmed');
       continue;
     }
-    if (c.activity === 'other' && !manual) unclassified.entries++;
+    v.inc.push(f.gross);
+    v.exp.push(f.taxAmount);
+    const conf = worst(f.taxEstimated ? 'incomplete' : 'confirmed', f.classification.confidence);
+    v.parts.push({ label: `Продаж ${f.transactionId}${f.taxEstimated ? ', податок оцінено' : ''}`, amount: diffIsk(f.gross, f.taxAmount), confidence: conf });
+    v.conf.push(conf);
+  }
+  const moves = new Map<MoveKind, { in: number[]; out: number[]; count: number }>();
+  for (const e of journal.filter((x) => inside(x.date))) {
+    const manual = notes.entries[e.id];
+    const kind = manual ? null : moveKindOf(e.refType);
+    if (kind) {
+      const mv = moves.get(kind) ?? { in: [], out: [], count: 0 };
+      (e.amount >= 0 ? mv.in : mv.out).push(Math.abs(e.amount));
+      mv.count++;
+      moves.set(kind, mv);
+      continue;
+    }
+    const c = manual ? player(manual, '') : classifyEntry(e);
+    if (!c) continue;
+    if (c.activity === 'unknown') unclassified.entries++;
     const v = line(c.activity);
     (e.amount >= 0 ? v.inc : v.exp).push(Math.abs(e.amount));
     v.parts.push({ label: e.refType, amount: e.amount, confidence: 'confirmed' });
     v.conf.push('confirmed');
   }
-  // Broker fees that fit no cycle: a market cost, but of no known activity unless the item has a rule.
-  for (const f of l.looseFees.filter((x) => inside(x.date))) {
-    const rule = f.typeId === null ? undefined : notes.typeRules[f.typeId];
-    const v = line(rule ?? 'unknown');
+  for (const f of l.flowFees.filter((x) => inside(x.date))) {
+    const v = line(f.activity);
     v.exp.push(f.amount);
-    v.parts.push({ label: f.typeId === null ? 'Брокерська комісія без прив\'язки' : `Брокерська комісія ордера типу ${f.typeId} поза циклами`, amount: -f.amount, confidence: 'estimated' });
-    v.conf.push('estimated');
+    v.parts.push({ label: f.label, amount: -f.amount, confidence: f.estimated ? 'estimated' : 'confirmed' });
+    v.conf.push(f.estimated ? 'estimated' : 'confirmed');
   }
-  // Units the player marked as used up are an expense of the day they were marked.
+  // Units of registered trading the player marked as used up are an expense of the day they were marked.
   for (const [typeId, list] of Object.entries(notes.dispositions)) {
     for (const d of list.filter((x) => inside(x.at) && (x.kind === 'consumed' || x.kind === 'lost'))) {
       const cost = unitCostOf(l, Number(typeId), d.qty);
@@ -722,12 +1043,14 @@ export function resultsByActivity(l: Ledger, journal: readonly WalletEntry[], no
     if (!v) return [];
     const income = sumIsk(v.inc);
     const expenses = sumIsk(v.exp);
-    return [{ activity: a, income, expenses, net: diffIsk(income, expenses), confidence: worst(...v.conf), parts: v.parts }];
+    return [{ activity: a, income, expenses, net: diffIsk(income, expenses), isProfit: a === 'trading', confidence: worst(...v.conf), parts: v.parts }];
   });
   const partial = oldestKnown === null || oldestKnown > from;
+  const kinds = [...moves.entries()].map(([kind, mv]) => ({ kind, in: sumIsk(mv.in), out: sumIsk(mv.out), count: mv.count }));
   return {
-    from, to, lines: out, unclassified, capitalMoves: { in: sumIsk(capitalMoves.in), out: sumIsk(capitalMoves.out), count: capitalMoves.count }, purchasesHeld,
-    net: sumIsk(out.map((x) => x.net)), confidence: worst(...out.map((x) => x.confidence), partial ? 'incomplete' : 'confirmed'), partial,
+    from, to, lines: out, unclassified,
+    capitalMoves: { in: sumIsk(kinds.map((k) => k.in)), out: sumIsk(kinds.map((k) => k.out)), count: kinds.reduce((s, k) => s + k.count, 0), kinds },
+    purchasesHeld, net: sumIsk(out.map((x) => x.net)), confidence: worst(...out.map((x) => x.confidence), partial ? 'incomplete' : 'confirmed'), partial,
   };
 }
 

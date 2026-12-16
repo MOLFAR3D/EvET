@@ -208,12 +208,17 @@ describe('IMMORTALITY tools', () => {
   it('financial engine tools share the same ledger', async () => {
     const { call } = await connect(full());
     const c = (await call('get_trade_cycles')).json();
-    expect(c.cycles[0]).toMatchObject({ item: 'Tritanium', boughtQty: 100, soldQty: 100, grossRevenue: 1500, matchedCost: 1000, confidence: 'INCOMPLETE', activity: 'Невідомо' });
-    expect(c.cycles[0].missing.join(' ')).toMatch(/податку/);
+    // Nothing was registered as trading: the buy is a general expense, the sale general item revenue.
+    expect(c.cycles).toEqual([]);
+    expect(c.trades).toEqual([]);
     expect(c.meta.method.realizedNet).toMatch(/Gross revenue/);
     const r = (await call('get_activity_results', { period: '30d' })).json();
-    expect(r.unclassified.cycles).toBe(1);
+    expect(r.unclassified).toEqual({ cycles: 0, flows: 0, entries: 0 });
     expect(r.lines.find((l: { activity: string }) => l.activity === 'Станційна торгівля')).toBeUndefined();
+    const sale = r.lines.find((l: { activity: string }) => l.activity === 'Продаж луту та майна');
+    expect(sale).toMatchObject({ income: 1500, isProfit: false, confidence: 'INCOMPLETE' });
+    expect(sale.meaning).toMatch(/не прибуток/);
+    expect(r.lines.find((l: { activity: string }) => l.activity === 'Загальні витрати')).toMatchObject({ expenses: 1000, isProfit: false });
     const inv = (await call('get_inventory_reconciliation')).json();
     expect(inv.rows).toEqual([]);
   });
@@ -234,19 +239,24 @@ describe('IMMORTALITY tools', () => {
       ], fetchedAt: T },
       orders: { value: [], fetchedAt: T },
     };
-    const input = { ...snapInput(), characters: { [account.characterId]: frac } };
-    const snap = buildSnapshot(input, ['profile', 'wallet', 'orders'], false, T);
+    // Registered in NEXORA before the purchase, with no transactions picked: matched automatically.
+    const reg = { id: 'e2', name: 'STATION TRADING frac', createdAt: T - 4 * DAY, startingCapital: 300_000_000, notes: '', trades: [{ id: 't1', typeId: 31788, name: 'Small Core Defense Field Extender I', plannedBuy: 21_351_980.25, plannedSell: 23_100_000.37, plannedQty: 10, plannedProfit: 0, buyMode: 'passive' as const, sellMode: 'passive' as const, fees: { salesTax: 3.37, buyBroker: 1.5, sellBroker: 1.5 }, fills: [], txIds: [], cancelled: false, closed: false, notes: '' }] };
+    const input = { ...snapInput(), characters: { [account.characterId]: frac }, experiments: [reg] };
+    const snap = buildSnapshot(input, ['profile', 'wallet', 'orders', 'experiments'], false, T);
     const text = JSON.stringify(snap);
     expect(readSnapshot(JSON.parse(text))).not.toBeNull();
     const dir = mkdtempSync(join(tmpdir(), 'nexora-'));
     writeFileSync(join(dir, 'snap.json'), text);
-    const engine = buildLedger({ transactions: frac.transactions!.value, journal: frac.journal!.value, orders: [], experiments: [], notes: EMPTY_NOTES, method: 'fifo', salesTaxRate: DEFAULT_SETTINGS.fees.salesTax, item: () => null, now: T }).cycles[0]!;
+    const engine = buildLedger({ transactions: frac.transactions!.value, journal: frac.journal!.value, orders: [], experiments: [reg], notes: EMPTY_NOTES, method: 'fifo', salesTaxRate: DEFAULT_SETTINGS.fees.salesTax, item: () => null, now: T }).cycles[0]!;
+    expect(engine.link).toBe('auto');
     // 231,000,003.70 − 213,519,802.50 − 7,785,000.12
     expect(engine.realizedNet).toBe(9_695_201.08);
     const { call } = await connect(join(dir, 'snap.json'));
     const c = (await call('get_trade_cycles')).json().cycles[0];
     expect(c).toMatchObject({ grossRevenue: engine.grossRevenue, matchedCost: engine.matchedCost, realizedNet: engine.realizedNet, totalTradingCosts: engine.totalTradingCosts });
     expect(c.salesTax.recorded).toBe(7_785_000.12);
+    const trades = (await call('get_trade_cycles')).json().trades;
+    expect(trades[0]).toMatchObject({ status: 'completed', boughtQty: 10, soldQty: 10, link: 'auto' });
     const cap = (await call('get_capital_breakdown')).json();
     expect(JSON.stringify(cap)).not.toMatch(/BigInt|NaN/);
   });

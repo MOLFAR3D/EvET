@@ -7,7 +7,10 @@ import {
 import { basketStore, go, journalStore, settingsStore, toast } from '../../state/app';
 import { useStore } from '../../state/store';
 import { accountsStore, activeStore, characterStore } from '../../state/capsuleer';
-import { lineValue } from '../../core/finance';
+import { useLedger } from '../../state/ledger';
+import { CONFIDENCE_LABELS, TRADE_STATUS_HINTS, TRADE_STATUS_LABELS as LIFE_LABELS, tradeKey } from '../../core/ledger';
+import { lineValue, perUnit, sumIsk } from '../../core/finance';
+import type { TradeCycle } from '../../core/ledger';
 import { Badge, Confirm, Dialog, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat } from '../components';
 import { journalSource, legacySpec } from '../ExportDialog';
 import { usePageExport } from '../AiExport';
@@ -97,7 +100,43 @@ function PlanDialog({ exp, trade, onClose }: { exp: string; trade: Trade; onClos
 }
 
 /** Links wallet transactions of the active character to a trade, so the finance engine counts them here and only here. */
+/** Status and wallet result of a trade from the financial engine, for the active character. */
+function useLife(exp: string, trade: Trade) {
+  const accounts = useStore(accountsStore);
+  const active = useStore(activeStore);
+  const chars = useStore(characterStore);
+  const acc = accounts.find((a) => a.characterId === active) ?? null;
+  const built = useLedger(acc ? chars[acc.characterId] : null);
+  if (!built) return null;
+  const t = built.ledger.trades.find((x) => x.key === tradeKey(exp, trade.id)) ?? null;
+  const c = t?.cycleKey ? built.ledger.cycles.find((x) => x.key === t.cycleKey) ?? null : null;
+  return { t, c };
+}
+
+/** Wallet cycles of registered trades for the active character, by trade key (one engine for every page). */
+function useWalletCycles(): Map<string, TradeCycle> | null {
+  const accounts = useStore(accountsStore);
+  const active = useStore(activeStore);
+  const chars = useStore(characterStore);
+  const acc = accounts.find((a) => a.characterId === active) ?? null;
+  const built = useLedger(acc ? chars[acc.characterId] : null);
+  return useMemo(() => {
+    if (!built) return null;
+    const m = new Map<string, TradeCycle>();
+    for (const c of built.ledger.cycles) if (c.experiment) m.set(tradeKey(c.experiment.id, c.experiment.tradeId), c);
+    return m;
+  }, [built]);
+}
+
+/** Realized result of experiments from the wallet: only trades without manual records, so nothing counts twice. */
+function walletRealized(list: Experiment[], cycles: Map<string, TradeCycle> | null) {
+  if (!cycles) return null;
+  const parts = list.flatMap((e) => e.trades.filter((t) => t.fills.length === 0).map((t) => cycles.get(tradeKey(e.id, t.id))).filter((c): c is TradeCycle => !!c && c.matchedQty > 0));
+  return parts.length ? { net: sumIsk(parts.map((c) => c.realizedNet)), count: parts.length, estimated: parts.some((c) => c.confidence !== 'confirmed') } : null;
+}
+
 function LinkDialog({ exp, trade, onClose }: { exp: string; trade: Trade; onClose: () => void }) {
+  const life = useLife(exp, trade);
   const accounts = useStore(accountsStore);
   const active = useStore(activeStore);
   const chars = useStore(characterStore);
@@ -106,7 +145,8 @@ function LinkDialog({ exp, trade, onClose }: { exp: string; trade: Trade; onClos
   const txs = (acc ? chars[acc.characterId]?.transactions?.value ?? [] : []).filter((t) => t.typeId === trade.typeId && t.isPersonal).sort((a, b) => b.date - a.date);
   const elsewhere = new Map<number, string>();
   for (const e of all) for (const t of e.trades) if (!(e.id === exp && t.id === trade.id)) for (const id of t.txIds) elsewhere.set(id, `${e.name} / ${t.name}`);
-  const [picked, setPicked] = useState<Set<number>>(() => new Set(trade.txIds));
+  const auto = trade.txIds.length === 0 && life?.c ? [...life.c.buyTransactionIds, ...life.c.sellTransactionIds] : [];
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(trade.txIds.length ? trade.txIds : auto));
   const toggle = (id: number) => setPicked((p) => {
     const n = new Set(p);
     if (n.has(id)) n.delete(id);
@@ -120,7 +160,9 @@ function LinkDialog({ exp, trade, onClose }: { exp: string; trade: Trade; onClos
   const missing = trade.txIds.filter((id) => !txs.some((t) => t.id === id)).length;
   return (
     <Dialog wide title={`Угоди з гаманця: ${trade.name}`} onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Скасувати</button><button type="button" className="btn primary" onClick={save}>Зберегти</button></>}>
-      <p className="dim">Позначте купівлі й продажі, що належать цій угоді. На сторінці «Фінанси» вони утворять окремий цикл і не потраплять у FIFO інших купівель цього предмета. Одна угода гаманця може належати лише одному експерименту.</p>
+      <p className="dim">{trade.txIds.length
+        ? 'Ви прив\'язали угоди вручну: рахуються рівно вони. Зніміть усі позначки й збережіть, щоб NEXORA знову зіставляла сама.'
+        : `NEXORA зіставляє угоди сама за предметом, часом і кількістю${auto.length ? `: зараз ${auto.length}, вони позначені` : ''}. Нічого робити не треба. Якщо збережете тут, рахуватимуться рівно позначені угоди, а нові вже не додаватимуться самі.`} Одна угода гаманця належить лише одній торговій угоді.</p>
       {!acc && <Empty>Підключіть персонажа на сторінці <a href="#/pilot">Пілот</a>.</Empty>}
       {missing > 0 && <p className="warn">{missing} прив'язаних угод немає в гаманці активного персонажа (інший персонаж або старші за 30 днів). Вони лишаться прив'язаними.</p>}
       {acc && (txs.length ? (
@@ -146,29 +188,50 @@ function TradeCard({ exp, trade }: { exp: string; trade: Trade }) {
   const [dialog, setDialog] = useState<'plan' | 'new' | 'link' | Fill | null>(null);
   const [remove, setRemove] = useState(false);
   const s = summarizeTrade(trade);
+  const life = useLife(exp, trade);
   const set = (p: Partial<Trade>) => editTrade(exp, trade.id, p);
+  // Without manual records the facts come from the wallet (the same engine as the Finance page).
+  const w = trade.fills.length === 0 && life?.c ? life.c : null;
   return (
     <li className="panel trade">
       <div className="trade-head">
         <ItemLink id={trade.typeId} name={trade.name} />
-        <Badge tone={TONE[s.status]}>{TRADE_STATUS_LABELS[s.status]}</Badge>
-        {s.status === 'active' && <span className="dim">куплено {fmtQty(s.boughtQty)} з {fmtQty(trade.plannedQty)}, продано {fmtQty(s.soldQty)}</span>}
+        {!(w && life?.t) && <Badge tone={TONE[s.status]}>{TRADE_STATUS_LABELS[s.status]}</Badge>}
+        {!w && s.status === 'active' && <span className="dim">куплено {fmtQty(s.boughtQty)} з {fmtQty(trade.plannedQty)}, продано {fmtQty(s.soldQty)}</span>}
+        {life?.t && <Badge tone={life.t.status === 'attention' ? 'bad' : life.t.status === 'completed' ? 'ok' : 'info'} title={`З гаманця ESI: ${TRADE_STATUS_HINTS[life.t.status]}`}>{LIFE_LABELS[life.t.status]}</Badge>}
       </div>
+      {life?.t && (life.t.boughtQty > 0 || life.t.attention.length > 0) && (
+        <p className="dim">
+          З гаманця{life.t.link === 'auto' ? ' (зіставлено автоматично)' : ''}: куплено {fmtQty(life.t.boughtQty)} з {fmtQty(life.t.plannedQty)}, продано {fmtQty(life.t.soldQty)}
+          {life.c && life.c.matchedQty > 0 && <>, реалізовано <Isk v={life.c.realizedNet} signed /> ({CONFIDENCE_LABELS[life.c.confidence]})</>}.
+          {life.t.attention.length > 0 && <span className="warn"> {life.t.attention.join(' ')}</span>} Деталі на сторінці <a href="#/trading">Фінанси</a>.
+        </p>
+      )}
       <div className="table-scroll">
         <table className="grid">
           <thead><tr><th /><th>Купівля</th><th>Продаж</th><th>Кількість</th><th>Комісії</th><th>Прибуток</th></tr></thead>
           <tbody>
             <tr><th>План</th><td>{fmtPrice(trade.plannedBuy)}</td><td>{fmtPrice(trade.plannedSell)}</td><td>{fmtQty(trade.plannedQty)}</td><td><Isk v={cents(suggestedFees(trade, 'buy', trade.plannedQty, trade.plannedBuy) + suggestedFees(trade, 'sell', trade.plannedQty, trade.plannedSell))} /></td><td className="dim"><Isk v={trade.plannedProfit} /></td></tr>
-            <tr><th>Факт</th><td>{fmtPrice(s.avgBuy === null ? null : cents(s.avgBuy))}</td><td>{fmtPrice(s.avgSell === null ? null : cents(s.avgSell))}</td><td>{fmtQty(s.boughtQty)} / {fmtQty(s.soldQty)}</td><td><Isk v={s.totalFees} /></td><td><Isk v={s.realized} signed /></td></tr>
+            {w ? (
+              <tr><th title="З гаманця ESI">Факт, гаманець</th><td>{fmtPrice(w.boughtQty ? perUnit(w.acquisitionCost, w.boughtQty) : null)}</td><td>{fmtPrice(w.soldQty ? perUnit(w.grossRevenue, w.soldQty) : null)}</td><td>{fmtQty(w.boughtQty)} / {fmtQty(w.soldQty)}</td><td><Isk v={sumIsk([w.salesTax.recorded, w.salesTax.estimated, w.brokerFees.buy, w.brokerFees.sell, w.brokerFees.allocated])} /></td><td><Isk v={w.realizedNet} signed /></td></tr>
+            ) : <tr><th>Факт</th><td>{fmtPrice(s.avgBuy === null ? null : cents(s.avgBuy))}</td><td>{fmtPrice(s.avgSell === null ? null : cents(s.avgSell))}</td><td>{fmtQty(s.boughtQty)} / {fmtQty(s.soldQty)}</td><td><Isk v={s.totalFees} /></td><td><Isk v={s.realized} signed /></td></tr>}
           </tbody>
         </table>
       </div>
+      {w ? (
+        <p className="trade-sum">
+          <span>Реалізовано <Isk v={w.realizedNet} signed />{w.roi !== null && ` (ROI ${fmtPct(w.roi)})`} <Badge tone={w.confidence === 'confirmed' ? 'ok' : 'warn'}>{CONFIDENCE_LABELS[w.confidence]}</Badge></span>
+          {w.remainingQty > 0 && <span>Залишок {fmtQty(w.remainingQty)} од. на <Isk v={w.remainingCost} /></span>}
+          {w.end !== null && <span>Тривалість {fmtDuration(w.durationMs)}</span>}
+        </p>
+      ) : (
       <p className="trade-sum">
         <span>Реалізовано <Isk v={s.realized} signed />{s.roi !== null && ` (ROI ${fmtPct(s.roi)})`}</span>
         {s.inventory > 0 && <span>Залишок {fmtQty(s.inventory)} од. на <Isk v={s.inventoryCost} /></span>}
         {s.inventory > 0 && <span title="Якщо продати залишок за плановою ціною. Це ще не дохід.">Нереалізовано ≈ <Isk v={s.unrealized} signed /></span>}
         {s.holdingMs !== null && <span>Утримання {fmtDuration(s.holdingMs)}</span>}
       </p>
+      )}
       {trade.notes && <p className="note">{trade.notes}</p>}
       {trade.fills.length > 0 && (
         <details>
@@ -189,7 +252,7 @@ function TradeCard({ exp, trade }: { exp: string; trade: Trade }) {
       <div className="row wrap">
         <button type="button" className="btn small primary" onClick={() => setDialog('new')}>Додати запис</button>
         <button type="button" className="btn small" onClick={() => setDialog('plan')}>План і нотатки</button>
-        <button type="button" className="btn small" title="Прив'язані угоди рахуються лише в цьому експерименті на сторінці «Фінанси»" onClick={() => setDialog('link')}>Угоди з гаманця{trade.txIds.length ? `: ${trade.txIds.length}` : ''}</button>
+        <button type="button" className="btn small" title="Прив'язані угоди рахуються лише в цьому експерименті на сторінці «Фінанси»" onClick={() => setDialog('link')}>Угоди з гаманця{trade.txIds.length ? `: ${trade.txIds.length}` : life?.t?.link === 'auto' ? ': авто' : ''}</button>
         {s.boughtQty > 0 && s.boughtQty < trade.plannedQty && <button type="button" className="btn small" aria-pressed={trade.closed} onClick={() => set({ closed: !trade.closed })}>{trade.closed ? 'Продовжити купівлю' : 'Купівлю завершено'}</button>}
         {s.boughtQty === 0 && <button type="button" className="btn small" onClick={() => set({ cancelled: !trade.cancelled })}>{trade.cancelled ? 'Відновити' : 'Скасувати угоду'}</button>}
         <button type="button" className="btn small ghost" onClick={() => setRemove(true)}>Видалити</button>
@@ -204,13 +267,15 @@ function TradeCard({ exp, trade }: { exp: string; trade: Trade }) {
 
 function Summary({ list }: { list: Experiment[] }) {
   const j = useMemo(() => summarizeJournal(list), [list]);
+  const wr = walletRealized(list, useWalletCycles());
   return (
     <>
       <dl className="stats">
-        <Stat label="Реалізований прибуток" note={j.roi === null ? 'продажів ще немає' : `ROI ${fmtPct(j.roi)}`}><Isk v={j.realized} signed /></Stat>
+        {wr && <Stat label="Реалізовано з гаманця" note={`${wr.count} угод без ручних записів${wr.estimated ? ', є оцінки' : ''}; деталі на сторінці «Фінанси»`}><Isk v={wr.net} signed /></Stat>}
+        <Stat label={wr ? 'Реалізовано за записами' : 'Реалізований прибуток'} note={j.roi === null ? 'ручних записів продажу немає' : `ROI ${fmtPct(j.roi)}`}><Isk v={j.realized} signed /></Stat>
         <Stat label="Нереалізований" note="залишок за плановою ціною, не дохід"><Isk v={j.unrealized} signed /></Stat>
         <Stat label="Вкладено"><Isk v={j.invested} /></Stat>
-        <Stat label="Угоди" note={`завершено ${j.counts.completed}, активних ${j.counts.active}`}>{j.counts.planned + j.counts.active + j.counts.completed}</Stat>
+        <Stat label="Угоди" note={`${wr ? "за записами: " : ""}завершено ${j.counts.completed}, активних ${j.counts.active}`}>{j.counts.planned + j.counts.active + j.counts.completed}</Stat>
         <Stat label="Прибуткові / збиткові">{j.profitable} / {j.unprofitable}</Stat>
         <Stat label="Середнє утримання">{j.avgHoldingMs === null ? '—' : fmtDuration(j.avgHoldingMs)}</Stat>
       </dl>
@@ -248,6 +313,7 @@ function ExperimentView({ e }: { e: Experiment }) {
 export function Journal({ arg }: { arg: string }) {
   const list = useStore(journalStore);
   const basket = useStore(basketStore);
+  const cycles = useWalletCycles();
   const s = useStore(settingsStore);
   const e = list.find((x) => x.id === arg);
   const shown = e ? [e] : list;
@@ -267,11 +333,12 @@ export function Journal({ arg }: { arg: string }) {
           <ul className="experiments">
             {list.map((x) => {
               const j = summarizeJournal([x]);
+              const wr = walletRealized([x], cycles);
               return (
                 <li key={x.id}>
                   <a href={`#/journal/${x.id}`}>
                     <b>{x.name}</b><span className="dim">{fmtDateTime(x.createdAt)}, угод {x.trades.length}, активних {j.counts.active}</span>
-                    <span>Реалізовано <Isk v={j.realized} signed /></span><span className="dim">План <Isk v={x.trades.reduce((a, t) => a + t.plannedProfit, 0)} /></span>
+                    <span>Реалізовано <Isk v={wr ? sumIsk([wr.net, j.realized]) : j.realized} signed />{wr && <small className="dim"> з гаманця</small>}</span><span className="dim">План <Isk v={x.trades.reduce((a, t) => a + t.plannedProfit, 0)} /></span>
                   </a>
                 </li>
               );
