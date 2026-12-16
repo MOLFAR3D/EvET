@@ -9,7 +9,7 @@ import { Empty, Isk, NumberInput, Panel, Progress, Select, Stat, ExpertOnly } fr
 import { RegisterExport } from '../../AiExport';
 import { facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, marketAge, skillFacts } from '../../reports/industry';
 import { fact, isk, num, type Fact, type Section } from '../../../core/report';
-import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields } from './common';
+import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields, StartSearch } from './common';
 
 function InventionPanel({ ind }: { ind: Industry }) {
   const prefs = useStore(industryPrefs);
@@ -29,10 +29,9 @@ function InventionPanel({ ind }: { ind: Industry }) {
   if (!t2 || !row || !product) {
     parts.invention = null;
     return (
-      <Panel title="Винахід T2">
-        <ProductSearch ids={t2Products} placeholder="T2 предмет: назва" onPick={(id) => setIndustry({ invention: { ...prefs.invention, blueprintId: ind.byProduct.get(id)!.id } })} />
-        <Empty>Знайдіть предмет Tech II: {t2Products.length} варіантів у SDE.</Empty>
-      </Panel>
+      <StartSearch icon="invention" title="Який предмет Tech II?" search={<ProductSearch ids={t2Products} placeholder="Назва T2 предмета" onPick={(id) => setIndustry({ invention: { ...prefs.invention, blueprintId: ind.byProduct.get(id)!.id } })} />}>
+        <p>{t2Products.length} варіантів у SDE. NEXORA порахує очікувану вартість копії T2 і вплив декрипторів.</p>
+      </StartSearch>
     );
   }
   const roles = inventionSkillRoles(row, typeName);
@@ -149,9 +148,9 @@ function ResearchPanel({ ind }: { ind: Industry }) {
     ],
   } : null;
   return (
-    <Panel title="Дослідження ME і TE, копіювання">
+    <Panel icon="invention" title="Дослідження ME і TE, копіювання">
       <ProductSearch ids={t1} placeholder="Креслення T1: назва предмета" onPick={(id) => setBp(ind.byProduct.get(id)!.id)} />
-      {!bp ? <Empty>Оберіть креслення, щоб порахувати час досліджень і копій.</Empty> : (
+      {!bp ? <Empty icon="invention">Оберіть креслення, щоб порахувати час досліджень і копій.</Empty> : (
         <>
           <p><Name id={bp.id} /></p>
           <div className="fields">

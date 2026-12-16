@@ -127,7 +127,7 @@ function ScannerBody({ ind }: { ind: Industry }) {
   return (
     <>
       <RegisterExport spec={{ file: 'industry-scan', build: report }} />
-      <Panel title="Що шукати">
+      <Panel icon="search" title="Що шукати">
         <div className="chips" role="group" aria-label="Категорії">
           {CATEGORIES.map((c) => (
             <button key={c} type="button" aria-pressed={prefs.scanCategories.includes(c)}
@@ -157,8 +157,8 @@ function ScannerBody({ ind }: { ind: Industry }) {
           {character ? ` Навички ${character.who} перевіряються.` : ' Навички не перевіряються: персонаж не підключений.'} {owned ? ` Креслення персонажа звірено (${owned.value.length}).` : ' Наявність креслень невідома: підключіть персонажа з дозволом «Промисловість».'}
         </p>
       </Panel>
-      {!snap ? <Empty>Натисніть «Сканувати ринок». Перший раз це кілька сотень запитів ордерів, далі знімок береться з кешу, доки він свіжий.</Empty> : (
-        <Panel title={`Потенційно прибуткові: ${positive.length}`} side={<span className="dim">ринок від {fmtAge(now - snap.fetchedAt)}</span>}>
+      {!snap ? <Empty icon="scanner">Натисніть «Сканувати ринок». Перший раз це кілька сотень запитів ордерів, далі знімок береться з кешу, доки він свіжий.</Empty> : (
+        <Panel icon="income" title={`Потенційно прибуткові: ${positive.length}`} side={<span className="dim">ринок від {fmtAge(now - snap.fetchedAt)}</span>}>
           <p className="dim">
             Пропущено: інша категорія {result?.skipped.category}, мало ордерів {result?.skipped.noTrade}, немає цін {result?.skipped.noPrice}.
             {!adjustedStore.get() && ' Немає цін CCP: вартість роботи невідома, тому список порожній.'}

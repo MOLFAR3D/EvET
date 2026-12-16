@@ -105,7 +105,7 @@ function Body({ ind }: { ind: Industry }) {
   return (
     <>
       <RegisterExport spec={{ file: 'planetary', build: report }} />
-      <Panel title="Ціни й податки">
+      <Panel icon="trading" title="Ціни й податки">
         <div className="fields">
           <NumberInput label="Податок митниці на вивіз, %" min={0} max={100} value={pi.exportRate} onChange={(exportRate) => setPi({ exportRate })} />
           <NumberInput label="Податок митниці на ввезення, %" min={0} max={100} value={pi.importRate} onChange={(importRate) => setPi({ importRate })} />
@@ -127,7 +127,7 @@ function Body({ ind }: { ind: Industry }) {
           {(ind.alpha.get(ind.skills['Interplanetary Consolidation']) ?? 0) === 0 && ' Для Alpha ці навички за SDE недоступні: колоній буде менше.'}
         </p>
       </Panel>
-      <Panel title="Фабрика: доба на одному товарі">
+      <Panel icon="manufacturing" title="Фабрика: доба на одному товарі">
         <Segmented label="Рівень" value={tier} options={[[1, 'P1'], [2, 'P2'], [3, 'P3'], [4, 'P4']]} onChange={setTier} />
         <div className="table-scroll">
           <table className="grid">
@@ -149,10 +149,10 @@ function Body({ ind }: { ind: Industry }) {
         </div>
         <p className="dim">Різниця = виручка після комісій − сировина за ринком − мито. Це потенційна різниця для фабрики, що працює без перерв, без витрат часу на логістику.</p>
       </Panel>
-      <Panel title="Ланцюг товару">
+      <Panel icon="net" title="Ланцюг товару">
         <Select label="Товар" value={target ?? 0} options={[[0, 'оберіть'] as const, ...all.map((id) => [id, `${TIER_LABELS[ind.pi.tier.get(id) ?? 0]} ${typeName(id)}`] as const)]}
           onChange={(outputId) => setPi({ outputId })} />
-        {!chain ? <Empty>Оберіть товар або натисніть на назву в таблиці.</Empty> : (
+        {!chain ? <Empty icon="planetary">Оберіть товар або натисніть на назву в таблиці.</Empty> : (
           <>
             <ul className="chain root"><ChainView n={chain} /></ul>
             <h3>Потрібні планети</h3>
@@ -160,12 +160,12 @@ function Body({ ind }: { ind: Industry }) {
           </>
         )}
       </Panel>
-      <Panel title="Що дає одна планета">
+      <Panel icon="planetary" title="Що дає одна планета">
         <Select label="Тип планети" value={planet} options={PLANETS.map((p) => [p, PLANET_LABELS[p]] as const)} onChange={setPlanet} />
         <ul className="plain">{planetProducts(ind, planet).map(([id]) => <li key={id}><Name id={id} /></li>)}</ul>
         <p className="dim">P1 із сировини, яка трапляється на цьому типі планет. Склад конкретної планети різний, дивіться сканер у грі.</p>
       </Panel>
-      <Panel title="Мої колонії"><Colonies /></Panel>
+      <Panel icon="pilot" title="Мої колонії"><Colonies /></Panel>
       <DataNote sources={['sde', 'esi', 'pi', 'piCommodities']}>Відповідність сировини й типів планет узято з вікі, бо в SDE її немає.</DataNote>
     </>
   );

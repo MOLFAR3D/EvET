@@ -10,7 +10,7 @@ import { usePageExport } from '../AiExport';
 import { fact, isk, num } from '../../core/report';
 import { fitFacts, marketFacts, marketSources, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { useStore } from '../../state/store';
-import { Badge, Empty, ModeSwitch, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav } from '../components';
+import { Badge, Empty, ModeSwitch, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav, PageHeader } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
 import { resourceRows, ResourceTable } from './Mining';
 
@@ -56,10 +56,7 @@ export function Gas({ arg }: { arg: string }) {
   usePageExport(tab === 'sites' ? null : { file: tab === 'calc' ? 'gas-calc' : 'gas-prices', build: () => (tab === 'calc' ? gasCalcReport(p) : gasPricesReport(p)) });
   return (
     <>
-      <div className="page-head">
-        <div><h1>Газ</h1><p>Туманності k-space і резервуари червоточин: що в них, чим небезпечні, скільки дадуть за поточними цінами.</p></div>
-        {tab === 'calc' && <ModeSwitch page="gas" />}
-      </div>
+      <PageHeader icon="gas" title="Газ" lead="Туманності k-space і резервуари червоточин: що в них, чим небезпечні, скільки дадуть за поточними цінами." actions={tab === 'calc' ? <ModeSwitch page="gas" /> : undefined} />
       <SubNav label="Розділи газу" items={TABS.map(([t, l]) => [`gas/${t}`, l] as const)} current={`gas/${tab}`} />
       {tab === 'sites' && <Sites />}
       {tab === 'prices' && <ResourceTable<GasKind> owner="gas" list={GASES} kinds={GAS_KINDS} labels={GAS_KIND_LABELS} kind={p.gasKind} setKind={(gasKind) => set({ gasKind })} />}
@@ -77,7 +74,7 @@ function Sites() {
   const list = useMemo(() => (q.trim().length > 1 ? findGasSites(q) : GAS_SITES).filter((s) => p.gasFilter === 'all' || s.kind === p.gasFilter), [q, p.gasFilter]);
   const priced = [...prices.values()].some((v) => v !== null);
   return (
-    <Panel title="Газові сайти" side={<span className="dim">{list.length} з {GAS_SITES.length}</span>}>
+    <Panel icon="gas" title="Газові сайти" side={<span className="dim">{list.length} з {GAS_SITES.length}</span>}>
       <div className="toolbar">
         <Segmented label="Газ" value={p.gasFilter} options={[['all', 'Усі'], ...GAS_KINDS.map((k) => [k, GAS_KIND_LABELS[k]] as const)]} onChange={(gasFilter) => set({ gasFilter })} />
         <input type="search" className="ref-search" aria-label="Пошук газового сайту" placeholder="Назва зі сканера, регіон або газ" autoComplete="off" value={q} onChange={(e) => gasQuery.set(e.target.value)} />
@@ -207,7 +204,7 @@ function Calculator() {
   const { ship, modules, module, skillNames, site, y, clouds, wh, plan, perHourIsk } = gasState(p, prices, pilot);
   return (
     <>
-      <Panel title="Корабель і пілот">
+      <Panel icon="fleet" title="Корабель і пілот">
         <div className="fields">
           <Select label="Корабель" value={ship.id} options={MINING_SHIPS.map((s) => [s.id, s.name] as const)} onChange={(gasShipId) => set({ gasShipId, gasCount: null })} />
           <Select label="Модуль" value={module?.id ?? 0} options={modules.length ? modules.map((m) => [m.id, m.name] as const) : [[0, 'немає придатних'] as const]} onChange={(gasModuleId) => set({ gasModuleId })} />
@@ -218,7 +215,7 @@ function Calculator() {
         <p className="dim">Один газовий модуль на кожен рівень {GAS_SKILL}. Scoop ставиться в турель, Harvester лише на баржі.</p>
       </Panel>
       {!module || !y ? <Panel><Empty>{ship.name} не має місця для газових модулів.</Empty></Panel> : (
-        <Panel title="Збір" side={<PriceButton />}>
+        <Panel icon="gas" title="Збір" side={<PriceButton />}>
           <dl className="stats">
             <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(y.cycle * 10) / 10)} с`}>{fmtQty(Math.round(y.perCycle * 10) / 10)} м³</Stat>
             <Stat label="За годину" note={`${y.count} ${y.count === 1 ? 'модуль' : 'модулі'}`}>{fmtQty(Math.round(y.perHour))} м³</Stat>

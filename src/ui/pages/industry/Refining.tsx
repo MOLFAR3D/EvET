@@ -6,11 +6,11 @@ import { compareRefining, REFINERY_LABELS, refine, yieldFor, type RefineryKind, 
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
 import { adjustedOf, adjustedStore, industryPrefs, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat, ExpertOnly } from '../../components';
+import { Badge, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { industrySources, INDUSTRY_REQUEST_TAIL, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
 import { fact, isk, num } from '../../../core/report';
-import { DataNote, IndustryPage, Name, ProductSearch, SkillFields } from './common';
+import { DataNote, IndustryPage, Name, ProductSearch, SkillFields, StartSearch } from './common';
 
 const RAW_OF = new Map(ORES.filter((o) => o.compressedId).map((o) => [o.compressedId!, o.id]));
 const COMPRESSED_OF = new Map(ORES.filter((o) => o.compressedId).map((o) => [o.id, o.compressedId!]));
@@ -30,10 +30,9 @@ function Body({ ind }: { ind: Industry }) {
   useEffect(() => void showCached(ids), [ids.join()]);
   if (!item) {
     return (
-      <Panel title="Що переробляти">
-        <ProductSearch ids={list} placeholder="Руда, лід, модуль: назва" onPick={(refineTypeId) => setIndustry({ refineTypeId })} />
-        <Empty>Знайдіть предмет: у SDE {list.length} предметів, що розбираються на матеріали.</Empty>
-      </Panel>
+      <StartSearch icon="refining" title="Що переробляти?" search={<ProductSearch ids={list} placeholder="Руда, лід або модуль, наприклад Veldspar" onPick={(refineTypeId) => setIndustry({ refineTypeId })} />}>
+        <p>У SDE {list.length} предметів, що розбираються на матеріали. NEXORA покаже вихід з вашими навичками і що вигідніше: продати сирим, стиснутим чи переробленим.</p>
+      </StartSearch>
     );
   }
   const lvl = (id: number) => skillLevel(ind, prefs, id);
@@ -124,7 +123,7 @@ function Body({ ind }: { ind: Industry }) {
           : <p className="dim">Оновіть ціни, щоб порівняти.</p>}
         {c.missing.length > 0 && <p className="notice warn">Немає ціни для {c.missing.length} матеріалів: перероблений варіант не порахований.</p>}
       </Panel>
-      <Panel title="Вихід матеріалів">
+      <Panel icon="refining" title="Вихід матеріалів">
         <table className="grid">
           <thead><tr><th>Матеріал</th><th>Кількість</th><th>Ціна од.</th><th>Після комісій</th></tr></thead>
           <tbody>{c.refinedLines.map((l) => <tr key={l.typeId}><th scope="row"><Name id={l.typeId} /></th><td>{fmtQty(l.qty)}</td><td>{fmtPrice(l.unit)}</td><td><Isk v={l.net} /></td></tr>)}</tbody>

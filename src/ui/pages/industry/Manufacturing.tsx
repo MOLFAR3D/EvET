@@ -9,11 +9,11 @@ import {
   adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, skillLevel, typeName, MATERIAL_PRICING_LABELS,
 } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm, ExpertOnly } from '../../components';
+import { Badge, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { chainTable, facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, jobFacts, marketFeeFacts, materialsTable, skillFacts } from '../../reports/industry';
 import { fact, isk, num } from '../../../core/report';
-import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields } from './common';
+import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields, StartSearch } from './common';
 
 const allIds = (n: ChainNode, into = new Set<number>()): Set<number> => {
   into.add(n.typeId);
@@ -102,10 +102,9 @@ function Calculator({ ind }: { ind: Industry }) {
   useEffect(() => void showCached(ids), [ids.join()]);
   if (!bp || !tree) {
     return (
-      <Panel title="Креслення">
-        <ProductSearch ids={products} placeholder="Що виробляти: назва предмета" onPick={(id) => setIndustry({ blueprintId: ind.byProduct.get(id)!.id })} />
-        <Empty>Знайдіть предмет: {ind.blueprints.size} креслень з SDE. Російські назви теж працюють.</Empty>
-      </Panel>
+      <StartSearch icon="manufacturing" title="Що будемо виробляти?" search={<ProductSearch ids={products} placeholder="Назва предмета, наприклад Venture" onPick={(id) => setIndustry({ blueprintId: ind.byProduct.get(id)!.id })} />}>
+        <p>Почніть вводити назву предмета: {ind.blueprints.size} креслень з SDE, російські назви теж працюють. NEXORA порахує матеріали, вартість роботи й потенційний прибуток.</p>
+      </StartSearch>
     );
   }
   const bpShare = blueprintShare(prefs.bpCost, prefs.runs, prefs.bpCostRuns);
@@ -231,7 +230,7 @@ function Calculator({ ind }: { ind: Industry }) {
         {problems.length > 0 && <p className="notice warn">Частина цін збережена раніше: {problems[0]}</p>}
         {Number.isFinite(oldest) && <p className="dim">Найстаріші ордери: {fmtAge(now - oldest)} ({fmtDateTime(oldest)}). Усе це оцінка, а не обіцяний прибуток.</p>}
       </Panel>
-      <Panel title="Матеріали однієї роботи">
+      <Panel icon="ore" title="Матеріали однієї роботи">
         <div className="table-scroll">
           <table className="grid">
             <thead><tr><th>Матеріал</th><th>Кількість</th><th>Ціна од.</th><th>Разом</th><th>Ціна з</th><th /></tr></thead>
@@ -250,7 +249,7 @@ function Calculator({ ind }: { ind: Industry }) {
           </table>
         </div>
       </Panel>
-      <Panel title="Ланцюг виробництва" side={<span className="dim">робити чи купити на кожному рівні</span>}>
+      <Panel icon="manufacturing" title="Ланцюг виробництва" side={<span className="dim">робити чи купити на кожному рівні</span>}>
         <p className="dim">Кожен компонент порівнюється двічі: купити готовий чи зробити з його матеріалів разом із вартістю роботи. Обирається дешевше, якщо відомі обидві ціни. Зайві одиниці з цілих прогонів у вартість входять повністю.</p>
         <ul className="chain root"><ChainRow n={tree} depth={0} /></ul>
         <dl className="stats">

@@ -13,7 +13,7 @@ import { fact, num } from '../../core/report';
 import { fitFacts, marketFacts, marketSources, MINING_LIMITS, MINING_METHOD, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { activeShip, characterStore } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
-import { Badge, Empty, ExpertOnly, ItemLink, LiquidityBadge, ModeSwitch, NumberInput, Panel, Progress, Select, Stat } from '../components';
+import { Badge, Empty, ExpertOnly, ItemLink, LiquidityBadge, ModeSwitch, NumberInput, Panel, Progress, Select, Stat, PageHeader } from '../components';
 import { Sources } from '../intel';
 
 export interface ResourceRow {
@@ -86,11 +86,9 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
   return (
     <>
       {title && (
-        <div className="page-head">
-          <div><h1>{title}</h1><p>{lead}</p></div>
-        </div>
+        <PageHeader icon={owner === 'gas' ? 'gas' : 'ore'} title={title} lead={lead} />
       )}
-      <Panel title="Вартість за м³" side={<span className="dim">ринок {currentHub().short}</span>}>
+      <Panel icon="trading" title="Вартість за м³" side={<span className="dim">ринок {currentHub().short}</span>}>
         <div className="toolbar">
           <Select label="Група" value={kind} options={kinds.map((k) => [k, labels[k]] as const)} onChange={setKind} />
           <button type="button" className="btn primary" onClick={() => (running ? cancelBatch() : void loadPrices(ids, owner))}>{running ? 'Зупинити' : `Оновити ціни (${ids.length})`}</button>
@@ -102,7 +100,7 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
           «Зараз» це продаж у найкращий ордер купівлі після податку {settings.fees.salesTax}%. Стиснена руда перерахована на м³ сирої: одиниця зберігає кількість, змінюється лише об'єм.
           «Через ордер» враховує ще брокера {settings.fees.sellBroker}% і не гарантує продажу. Усе це потенційна вартість, а не прибуток.
         </p>
-        {loaded === 0 ? <Empty>Цін ще немає. Натисніть «Оновити ціни»: ордери з'являться за кілька секунд, історія для тренду й ліквідності довантажується повільніше.</Empty> : (
+        {loaded === 0 ? <Empty icon={owner === 'gas' ? 'gas' : 'ore'}>Цін ще немає. Натисніть «Оновити ціни»: ордери з'являться за кілька секунд, історія для тренду й ліквідності довантажується повільніше.</Empty> : (
           <div className="table-scroll">
             <table className="grid">
               <thead>
@@ -177,7 +175,7 @@ function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }
   const kind = ice ? 'ice' : 'ore';
   const dropped = (extras?.dropped ?? []).filter((n) => (MINING_IMPLANTS.find((x) => x.name === n)?.kind ?? kind) === kind);
   return (
-    <Panel title="Корабель і пілот" side={<span className="dim">{ice ? 'лід' : 'руда'}</span>}>
+    <Panel icon="fleet" title="Корабель і пілот" side={<span className="dim">{ice ? 'лід' : 'руда'}</span>}>
       <div className="fields">
         <Select label="Корабель" value={ship.id} options={MINING_SHIPS.map((s) => [s.id, s.name] as const)} onChange={(shipId) => set({ shipId, count: null })} />
         {module && <Select label="Модуль" value={module.id} options={fits.map((m) => [m.id, m.name] as const)} onChange={(id) => set(ice ? { iceModuleId: id } : { moduleId: id })} />}
@@ -249,10 +247,7 @@ export function Ore() {
   usePageExport({ file: ice ? 'ice' : 'ore', build: () => oreReport(fit, ice, resourceRows(ORES.filter((r) => r.kind === p.oreKind), marketStore.get(), clock.get())) });
   return (
     <>
-      <div className="page-head">
-        <div><h1>Руда</h1><p>Спершу корабель і навички пілота, далі скільки дає кожна руда за годину саме з цим налаштуванням.</p></div>
-        <ModeSwitch page="ore" />
-      </div>
+      <PageHeader icon="ore" title="Руда й лід" lead="Спершу корабель і навички пілота, далі скільки дає кожна руда за годину саме з цим налаштуванням." actions={<ModeSwitch page="ore" />} />
       <FitPanel fit={fit} ice={ice} />
       <ResourceTable<OreKind> owner="ore" list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} m3PerHour={fit.y && fit.y.perHour > 0 ? fit.y.perHour : null} />
     </>

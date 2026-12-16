@@ -8,8 +8,9 @@ import {
 } from '../../../state/industry';
 import { characterStore } from '../../../state/capsuleer';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, ExpertOnly, ItemIcon, ModeSwitch, NumberInput, Select, useExpert } from '../../components';
+import { Badge, Empty, ExpertOnly, ItemIcon, ModeSwitch, NumberInput, Select, useExpert, PageHeader, Panel } from '../../components';
 import { Sources } from '../../intel';
+import type { IconName } from '../../icons';
 import type { SourceId } from '../../../core/intel/common';
 import type { CostActivity } from '../../../data/industry';
 
@@ -23,14 +24,26 @@ export function useIndustry(): Industry | null {
   return ind;
 }
 
-export function IndustryPage({ title, lead, children }: { page?: string; title: string; lead: string; children: (ind: Industry) => ReactNode }) {
+const PAGE_ICONS: Record<string, IconName> = { 'industry-scan': 'scanner', manufacturing: 'manufacturing', invention: 'invention', reactions: 'reactions', refining: 'refining', planetary: 'planetary', logistics: 'logistics' };
+
+export function IndustryPage({ page, title, lead, children }: { page?: string; title: string; lead: string; children: (ind: Industry) => ReactNode }) {
   const ind = useIndustry();
   const error = useStore(industryError);
   return (
     <>
-      <div className="page-head"><div><h1>{title}</h1><p>{lead}</p></div><ModeSwitch page="industry" /></div>
-      {error ? <p className="notice bad">{error}</p> : !ind ? <Empty>Завантаження промислових даних (близько 260 КБ)…</Empty> : children(ind)}
+      <PageHeader icon={PAGE_ICONS[page ?? ''] ?? 'manufacturing'} title={title} lead={lead} actions={<ModeSwitch page="industry" />} />
+      {error ? <p className="notice danger">{error}</p> : !ind ? <Panel><Empty icon={PAGE_ICONS[page ?? ''] ?? 'manufacturing'}>Завантажуємо промислові дані (близько 260 КБ)…</Empty></Panel> : children(ind)}
     </>
+  );
+}
+
+/** First screen of a calculator that starts from one item: a large search with a short explanation. */
+export function StartSearch({ icon, title, children, search }: { icon: IconName; title: ReactNode; children: ReactNode; search: ReactNode }) {
+  return (
+    <Panel className="start">
+      <Empty icon={icon} title={title}>{children}</Empty>
+      <div className="start-search">{search}</div>
+    </Panel>
   );
 }
 

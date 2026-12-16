@@ -63,7 +63,7 @@ function Body({ ind }: { ind: Industry }) {
   return (
     <>
       <RegisterExport spec={{ file: 'reactions', build: report }} />
-      <Panel title="Умови">
+      <Panel icon="settings" title="Умови">
         <p className="notice info">
           Реакції потребують навички Reactions, рафінерії Upwell з реактором і системи з безпекою 0.4 або нижче (Lowsec, Nullsec, W-space). У Highsec їх не запустити.
           Альфа-клони не мають доступу до частини навичок: позначено в таблиці.
@@ -79,8 +79,8 @@ function Body({ ind }: { ind: Industry }) {
         <FacilityFields ind={ind} value={prefs.reaction} onChange={(reaction) => setIndustry({ reaction })} activity="reaction" kind="reaction" />
         <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[...new Set([ind.skills.Reactions, ...list.flatMap((r) => r.skills.map(([id]) => id))])]} /></details></ExpertOnly>
       </Panel>
-      <Panel title={`Реакції: ${list.length}, з цінами ${priced}`}>
-        {priced === 0 ? <Empty>Цін ще немає. Оновіть ціни: потрібні ордери продуктів і сировини, близько {ids.length} запитів.</Empty> : (
+      <Panel icon="reactions" title={`Реакції: ${list.length}, з цінами ${priced}`}>
+        {priced === 0 ? <Empty icon="reactions">Цін ще немає. Оновіть ціни: потрібні ордери продуктів і сировини, близько {ids.length} запитів.</Empty> : (
           <div className="table-scroll">
             <table className="grid">
               <thead><tr><th>Продукт</th><th>Вихід</th><th>Сировина</th><th>Робота</th><th>Прибуток</th><th><RoiTerm /></th><th>Тривалість</th><th>За годину</th><th /></tr></thead>

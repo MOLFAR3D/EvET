@@ -1012,3 +1012,9 @@ p.small, .small { font-size: 13px; }
   .or-price, .or-fill, .or-state { grid-column: 1 / -1; }
 }
 .panel.attention { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+
+/* ---------- industry: start from one item */
+.panel.start { padding-bottom: 30px; }
+.panel.start .empty.rich { padding-bottom: 14px; }
+.start-search { max-width: 620px; margin: 0 auto; width: 100%; }
+.start-search .search input { min-height: 52px; font-size: 17px; padding-inline: 16px; border-color: var(--accent-line); }

@@ -62,7 +62,7 @@ function RoutePanel({ ind }: { ind: Industry }) {
     text: [`Системи: ${route.systems.map((x) => `${x.name} ${shownSecurity(x.security).toFixed(1)}`).join(' → ')}`, ROUTE_WARNING],
   } : null;
   return (
-    <Panel title="Маршрут між хабами">
+    <Panel icon="logistics" title="Маршрут між хабами">
       <div className="fields">
         <Select label="Звідки" value={from.stationId} options={hubs.map((h) => [h.stationId, h.short] as const)} onChange={(v) => { setFreight({ from: v }); setRoute(null); }} />
         <Select label="Куди" value={to.stationId} options={hubs.map((h) => [h.stationId, h.short] as const)} onChange={(v) => { setFreight({ to: v }); setRoute(null); }} />
@@ -163,7 +163,7 @@ function CargoPanel() {
     },
   } : null;
   return (
-    <Panel title="Вантаж і різниця цін між хабами">
+    <Panel icon="assets" title="Вантаж і різниця цін між хабами">
       <textarea className="paste" rows={6} placeholder="Вставте список із вікна предметів або «назва кількість» у рядку" value={text} onChange={(e) => cargoText.set(e.target.value)} aria-label="Вантаж" />
       <div className="fields">
         <NumberInput label="Трюм, м³" min={1} max={1e9} value={f.capacity} onChange={(capacity) => setFreight({ capacity })} />
@@ -171,7 +171,7 @@ function CargoPanel() {
         <NumberInput label="Застава / страховка, % вартості" min={0} max={100} value={f.collateralPercent} onChange={(collateralPercent) => setFreight({ collateralPercent })} />
         <Segmented label="Продаж" value={prefs.sellMode} options={[['immediate', 'Продати зараз'], ['passive', 'Через ордер']]} onChange={(sellMode) => setIndustry({ sellMode })} />
       </div>
-      {items.length === 0 ? <Empty>Вставте вантаж, щоб порахувати об'єм, вартість і кількість рейсів.</Empty> : (
+      {items.length === 0 ? <Empty icon="logistics">Вставте вантаж, щоб порахувати об'єм, вартість і кількість рейсів.</Empty> : (
         <>
           <dl className="stats">
             <Stat label="Об'єм">{fmtQty(Math.round(summary.m3))} м³</Stat>
