@@ -8,7 +8,7 @@ import type { Level } from '../../core/types';
 import { clock, currentHub, go, loadItem, marketStore, rememberItem, sde, settingsStore, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
 import { DepthChart, HistoryChart } from '../charts';
-import { cx, Empty, ExpertOnly, ModeSwitch, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat, RoiTerm } from '../components';
+import { cx, Empty, ExpertOnly, ModeSwitch, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat, RoiTerm, PageHeader } from '../components';
 import { ActionButtons } from '../ResultsTable';
 import { usePageExport } from '../AiExport';
 
@@ -153,7 +153,7 @@ export function Item({ arg }: { arg: string }) {
 
   const days = useMemo(() => (input?.history ? daysInPeriod(input.history.days, settings.period, input.history.lastModified) : []), [input, settings.period]);
   const search = <ItemSearch placeholder="Відкрити інший предмет" onPick={(t) => go('item', t.id)} />;
-  if (!type) return <><h1>Детальний аналіз</h1>{search}<Empty>Знайдіть предмет за назвою.</Empty></>;
+  if (!type) return <><PageHeader icon="search" title="Аналіз предмета" lead="Ціни, обсяги, ліквідність і рекомендація для одного предмета." actions={search} /><Panel><Empty icon="search" title="Знайдіть предмет"><p>Почніть вводити назву в полі вгорі.</p></Empty></Panel></>;
   const stats = a?.stats[settings.period];
   const recent = a ? a.book.book.recentBuys + a.book.book.recentSells : 0;
 

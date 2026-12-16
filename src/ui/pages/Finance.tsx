@@ -1,7 +1,7 @@
 // Finances (VERITAS): capital, results by activity, registered trades with their status, trade cycles,
 // classified wallet operations and reconciliation of trading inventory with the real assets. One engine (core/ledger.ts through state/ledger.ts) feeds this page, the capital
 // breakdown in settings, the AI export and Neural Link.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { buildAssetTree, totalOf } from '../../core/assets';
 import { capitalBreakdown } from '../../core/capital';
 import { FEE_LINK_LABELS } from '../../core/fees';
@@ -20,7 +20,7 @@ import { useLedger } from '../../state/ledger';
 import { loadPilotData } from '../../state/pilot';
 import { useStore } from '../../state/store';
 import { RegisterExport } from '../AiExport';
-import { Badge, Dialog, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat, cx } from '../components';
+import { Badge, Dialog, Empty, Isk, ItemLink, Metric, NumberInput, PageHeader, Panel, Segmented, Select, Stat, cx } from '../components';
 import { financeReport } from '../reports/finance';
 import { NeedCharacter, Source, SyncBar, useActive } from './Capsuleer';
 
@@ -59,9 +59,9 @@ export function Finance() {
     return totalOf(places);
   }, [data?.assets, prices, s.fees]);
 
-  const title = 'Фінанси';
-  if (!acc || !data) return <><h1>{title}</h1><NeedCharacter /></>;
-  if (!built || !result) return <><h1>{title}</h1><SyncBar acc={acc} /><NeedCharacter group="wallet" /></>;
+  const head = (actions?: ReactNode) => <PageHeader icon="trading" title="Фінанси" lead="Скільки у вас капіталу і що реально заробили торгівля, PvE та інші справи." actions={actions} />;
+  if (!acc || !data) return <>{head()}<NeedCharacter group="wallet" icon="trading" /></>;
+  if (!built || !result) return <>{head(<SyncBar acc={acc} />)}<NeedCharacter group="wallet" icon="trading" /></>;
   const { ledger, inventory } = built;
   const cap = ledgerCapital(ledger, inventory, now);
   const capital = capitalBreakdown(budget.balance ?? data.balance?.value ?? null, data.orders?.value ?? [], budget, s.budgetReserve, cap);
@@ -111,13 +111,11 @@ export function Finance() {
 
   return (
     <>
-      <h1>{title}: {acc.name}</h1>
+      {head(<SyncBar acc={acc} />)}
       <RegisterExport spec={{ file: 'finance', build: () => financeReport(data, ledger, inventory, result, periodLabel, capital) }} />
-      <SyncBar acc={acc} />
-      <p className="dim">NEXORA сама розносить гаманець за діяльністю. Звичайні продажі йдуть у «{ACTIVITY_LABELS.liquidation}», купівлі в «{ACTIVITY_LABELS.personal}», баунті, місії, страховка й видобуток за типом запису чи предмета. Станційна торгівля лише та, що зареєстрована в NEXORA (кошик → експеримент у <a href="#/journal">торговому журналі</a>). Виправляти вручну не обов'язково. Довіра: <ConfidenceBadge c="confirmed" /> з записів гри, <ConfidenceBadge c="estimated" /> частину розподілено чи визначено непрямо, <ConfidenceBadge c="incomplete" /> бракує даних.</p>
 
       {needs > 0 && (
-        <Panel title={`Потребує рішення: ${needs}`}>
+        <Panel icon="warn" className="attention" title={`Потребує рішення: ${needs}`}>
           <p className="dim">Лише те, що змінює результат торгівлі. Усе інше вже рознесено.</p>
           {ledger.ambiguous.length > 0 && (
             <div className="table-scroll"><table className="grid">
@@ -136,21 +134,24 @@ export function Finance() {
         </Panel>
       )}
 
-      <Panel title="Капітал" side={<Source at={data.balance?.fetchedAt} />}>
+      <div className="metrics">
+        <Metric icon="wallet" label="Гаманець" note={<Source at={data.balance?.fetchedAt} />}><Isk v={data.balance?.value ?? null} /></Metric>
+        <Metric icon="budget" tone="accent" label="Вільно для нових угод" note={capital.availableNote}><Isk v={capital.available} /></Metric>
+        <Metric icon="basket" label="Торговий товар за собівартістю" note={cap.inventoryConfirmed ? 'лише зареєстрована торгівля, що є в майні ESI' : 'майно не синхронізовано: за обліком'}><Isk v={cap.inventoryAtCost} /></Metric>
+        <Metric icon="net" label="Разом (оцінка)" note="гаманець + ескроу + ордери продажу + майно за ринком">{assetsValue?.immediate != null && capital.total !== null ? <Isk v={capital.total + assetsValue.immediate} /> : '—'}</Metric>
+      </div>
+      <details className="fold">
+        <summary><b>Капітал детально</b> <span className="dim">ескроу, ордери продажу, майно</span></summary>
         <dl className="stats">
-          <Stat label="Гаманець"><Isk v={data.balance?.value ?? null} /></Stat>
-          <Stat label="Вільно для нових угод" note={capital.availableNote}><Isk v={capital.available} /></Stat>
-          <Stat label="В ордерах купівлі (ескроу)"><Isk v={capital.escrow} /></Stat>
-          <Stat label="Виставлено на продаж" note="за цінами ваших ордерів, до податку"><Isk v={capital.sellListed} /></Stat>
-          <Stat label="Торговий товар за собівартістю" note={cap.inventoryConfirmed ? 'лише зареєстрована торгівля, що є в майні ESI' : 'майно не синхронізовано: за обліком'}><Isk v={cap.inventoryAtCost} /></Stat>
-          {cap.phantomCost > 0 && <Stat label="Фантомний залишок" note="облік каже «є», майно каже «немає»" tone="neg"><Isk v={cap.phantomCost} /></Stat>}
-          <Stat label="Оцінка всього майна" note={assetsValue ? `продати зараз, ${fmtQty(assetsValue.unpriced)} предм. без ціни; ціни завантажує сторінка «Майно»` : 'майно не синхронізовано'}><Isk v={assetsValue?.immediate ?? null} /></Stat>
-          <Stat label="Разом (оцінка)" note="гаманець + ескроу + ордери продажу + майно за ринком">{assetsValue?.immediate != null && capital.total !== null ? <Isk v={capital.total + assetsValue.immediate} /> : '—'}</Stat>
+            <Stat label="В ордерах купівлі (ескроу)"><Isk v={capital.escrow} /></Stat>
+            <Stat label="Виставлено на продаж" note="за цінами ваших ордерів, до податку"><Isk v={capital.sellListed} /></Stat>
+            {cap.phantomCost > 0 && <Stat label="Фантомний залишок" note="облік каже «є», майно каже «немає»" tone="neg"><Isk v={cap.phantomCost} /></Stat>}
+            <Stat label="Оцінка всього майна" note={assetsValue ? `продати зараз, ${fmtQty(assetsValue.unpriced)} предм. без ціни; ціни завантажує сторінка «Майно»` : 'майно не синхронізовано'}><Isk v={assetsValue?.immediate ?? null} /></Stat>
         </dl>
-        <p className="dim">Історії капіталу немає: NEXORA не збирала знімків капіталу в минулому і не вигадує їх. Прогрес Omega на сторінці <a href="#/omega">Ціль Omega</a>.</p>
-      </Panel>
+          <p className="dim small">Історії капіталу немає: NEXORA не збирала знімків капіталу в минулому і не вигадує їх. Прогрес Omega на сторінці <a href="#/omega">Ціль Omega</a>.</p>
+      </details>
 
-      <Panel title="Результат за діяльністю" side={<ConfidenceBadge c={result.confidence} />}>
+      <Panel icon="income" title="Результат за діяльністю" side={<ConfidenceBadge c={result.confidence} />}>
         <div className="row">
           <Segmented label="Період" value={period} options={[['today', 'Сьогодні'], ['7d', '7 днів'], ['30d', '30 днів'], ['custom', 'Свій']]} onChange={setPeriod} />
           {period === 'custom' && <>
@@ -179,7 +180,7 @@ export function Finance() {
         <p className="dim">«Рух грошей разом» не є прибутком: у ньому виручка від продажів без собівартості й загальні витрати. Прибуток рахується лише для зареєстрованої торгівлі.</p>
       </Panel>
 
-      <Panel title={`Торгові угоди NEXORA: ${ledger.trades.length}`} side={<Source at={data.transactions?.fetchedAt} />}>
+      <Panel icon="journal" title={`Торгові угоди NEXORA: ${ledger.trades.length}`} side={<Source at={data.transactions?.fetchedAt} />}>
         <p className="dim">Угоди з <a href="#/journal">торгового журналу</a>. Купівлі й продажі гаманця NEXORA прив'язує сама за предметом, часом і кількістю; питає лише тоді, коли угод кілька чи кількість не сходиться. Ордери в грі виставляєте ви.</p>
         {ledger.trades.length ? (
           <div className="table-scroll"><table className="grid">
@@ -200,7 +201,8 @@ export function Finance() {
         ) : <Empty>Зареєстрованих торгових угод немає. Додайте предмет у кошик і збережіть кошик як експеримент.</Empty>}
       </Panel>
 
-      <Panel title={`Торгові цикли: ${ledger.cycles.length}`}>
+      <details className="fold">
+        <summary><b>Торгові цикли</b> <span className="dim">{ledger.cycles.length}: купівлі й продажі кожного предмета, FIFO або середня ціна</span></summary>
         <Segmented label="Собівартість у циклі" value={method} options={[['fifo', 'FIFO'], ['wac', 'Середня ціна']]} onChange={(m) => costMethodStore.set(m)} />
         <p className="dim">{METHOD_LABELS[method]}. Цикл є в кожної торгової угоди NEXORA, що має угоди гаманця, і в предметів, які ви позначили як «{ACTIVITY_LABELS.trading}».</p>
         {ledger.cycles.length ? (
@@ -215,9 +217,10 @@ export function Finance() {
           <button type="button" className="btn small" disabled={!writable.length} onClick={record}>{writable.length ? `Записати завершені торгові цикли в журнал операцій: ${writable.length}` : 'Нових завершених торгових циклів немає'}</button>
           {candidates.length > writable.length && <small className="dim">{candidates.length - writable.length} циклів пропущено: їхні дні вже записано в журнал операцій з гаманця, інакше вийшло б двічі.</small>}
         </div>
-      </Panel>
+      </details>
 
-      <Panel title={`Операції гаманця: ${ledger.flows.length}`}>
+      <details className="fold">
+        <summary><b>Операції гаманця</b> <span className="dim">{ledger.flows.length}: ринкові угоди поза торгівлею, уже рознесені; виправляти необов'язково</span></summary>
         <p className="dim">Ринкові угоди поза зареєстрованою торгівлею, уже рознесені за діяльністю. Виправлення необов'язкові: для однієї угоди в рядку або для всіх угод предмета нижче. Позначка «{ACTIVITY_LABELS.trading}» для предмета робить з його угод торговий цикл.</p>
         <div className="row">
           <Select label="Діяльність" value={actFilter} options={[['all', 'Усі'], ...ACTIVITIES.filter((a) => ledger.flows.some((f) => f.classification.activity === a)).map((a) => [a, ACTIVITY_LABELS[a]] as const)]} onChange={setActFilter} />
@@ -237,10 +240,11 @@ export function Finance() {
           </table></div>
         ) : <Empty>Таких угод немає.</Empty>}
         {shownFlows.length > 300 && <p className="dim">Показано 300 найновіших з {shownFlows.length}. Звузьте фільтр.</p>}
-      </Panel>
+      </details>
 
       {inventory.length > 0 && (
-        <Panel title="Звірка торгового товару" side={<Source at={data.assets?.fetchedAt} what="майно ESI" />}>
+        <details className="fold" open={phantom.length > 0}>
+          <summary><b>Звірка торгового товару</b> <span className="dim">{phantom.length ? `не пояснено: ${phantom.length}` : 'облік збігається з майном'}</span> <Source at={data.assets?.fetchedAt} what="майно ESI" /></summary>
           <p className="dim">Залишок зареєстрованої торгівлі за обліком порівнюється з майном і ордерами. Якщо одиниць немає, NEXORA не вирішує сама, куди вони поділися: вкажіть ви.</p>
           {nodata && <p className="warn">Майно не синхронізовано: фізичний залишок невідомий.</p>}
           <div className="table-scroll"><table className="grid">
@@ -258,17 +262,22 @@ export function Finance() {
             ))}</tbody>
           </table></div>
           {phantom.length > 0 && <p className="dim">Фантомні залишки не входять у «Торговий товар за собівартістю» і не зменшують вільний бюджет.</p>}
-        </Panel>
+        </details>
       )}
 
       {(ledger.warnings.length > 0 || otherFees > 0) && (
-        <Panel title="Примітки звірки">
+        <details className="fold">
+          <summary><b>Примітки звірки</b> <span className="dim">{ledger.warnings.length + (otherFees > 0 ? 1 : 0)}</span></summary>
           <ul>
             {ledger.warnings.map((w) => <li key={w}>{w}</li>)}
             {otherFees > 0 && <li>Брокерські комісії без прив'язки в дні без угод: <Isk v={otherFees} />. Вони в «{ACTIVITY_LABELS.other}».</li>}
           </ul>
-        </Panel>
+        </details>
       )}
+      <details className="fold">
+        <summary><b>Як NEXORA рахує</b> <span className="dim">категорії, довіра до чисел</span></summary>
+        <p className="dim">NEXORA сама розносить гаманець за діяльністю. Звичайні продажі йдуть у «{ACTIVITY_LABELS.liquidation}», купівлі в «{ACTIVITY_LABELS.personal}», баунті, місії, страховка й видобуток за типом запису чи предмета. Станційна торгівля лише та, що зареєстрована в NEXORA (кошик → експеримент у <a href="#/journal">торговому журналі</a>). Виправляти вручну не обов'язково. Довіра: <ConfidenceBadge c="confirmed" /> з записів гри, <ConfidenceBadge c="estimated" /> частину розподілено чи визначено непрямо, <ConfidenceBadge c="incomplete" /> бракує даних.</p>
+      </details>
       {dispose && <DisposeDialog row={dispose} now={now} onClose={() => setDispose(null)} />}
     </>
   );

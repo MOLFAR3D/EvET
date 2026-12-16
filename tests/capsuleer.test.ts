@@ -7,7 +7,7 @@ import { omegaProgress, plexInAssets, readGoal, savingRate } from '../src/core/o
 import { competitionFor, summarizePortfolio, viewOrder } from '../src/core/portfolio';
 import { realizedBetween, reconcile } from '../src/core/reconcile';
 import { authorizeUrl, base64url, groupsOf, readClaims, scopesFor, SCOPE_GROUPS } from '../src/core/sso';
-import { flowKind, periodRange, summarizeWallet } from '../src/core/wallet';
+import { flowKind, periodRange, refTypeLabel, summarizeWallet } from '../src/core/wallet';
 import { beginLogin, finishLogin, pkcePair, refreshTokens, revokeToken, verifyAccessToken, forgetJwks } from '../src/data/sso';
 import type { EsiOrder } from '../src/core/types';
 
@@ -161,6 +161,10 @@ describe('wallet summary', () => {
   it('classifies reference types', () => {
     expect(flowKind('market_transaction', -1)).toBe('purchase');
     expect(flowKind('planetary_export_tax', -1)).toBe('planetary');
+    // Journal types read as words; unknown ones fall back to their group.
+    expect(refTypeLabel('market_transaction', 5)).toBe('Продаж на ринку');
+    expect(refTypeLabel('bounty_prizes', 5)).toBe('Нагорода за піратів');
+    expect(refTypeLabel('some_new_type', -1)).toBe('Інше');
     expect(flowKind('agent_mission_reward', 5)).toBe('income');
     expect(flowKind('something_new', 5)).toBe('other');
   });

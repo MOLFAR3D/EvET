@@ -14,7 +14,7 @@ import { applyUpdate, checkForUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
 import { BOOT_MODE_LABELS, type BootMode } from '../../core/boot';
 import { bootStore, bootSound, playBoot } from '../boot';
-import { Confirm, download, ExpertOnly, fileStamp, Isk, ModeSwitch, NumberInput, Panel, Segmented, Select, Stat } from '../components';
+import { Confirm, download, ExpertOnly, fileStamp, Isk, ModeSwitch, NumberInput, Panel, Segmented, Select, Stat, PageHeader } from '../components';
 
 const CHECK_TEXT = {
   latest: 'У вас найновіша версія.',
@@ -95,7 +95,7 @@ export function Budget() {
   const set = (p: Partial<S>) => settingsStore.set((x) => sanitizeSettings({ ...x, ...p }));
   return (
     <>
-      <div className="page-head"><div><h1>Торговий бюджет</h1><p>Скільки ISK іде на торгівлю й скільки капіталу вільно. Від бюджету залежать рекомендовані кількості.</p></div></div>
+      <PageHeader icon="budget" title="Торговий бюджет" lead="Скільки ISK іде на торгівлю й скільки капіталу вільно. Від бюджету залежать рекомендовані кількості." />
       <CapitalPanel s={s} set={set} />
     </>
   );

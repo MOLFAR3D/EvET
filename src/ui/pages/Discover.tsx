@@ -7,7 +7,7 @@ import { BUDGET_MODES } from '../../core/capital';
 import { CATEGORIES } from '../../core/sde';
 import { cancelDiscovery, clock, continueDiscovery, discovery, discoveryRunning, filterStore, settingsStore, tradeSettingsStore, snapshotInfo, startDiscovery, useOpportunities } from '../../state/app';
 import { useStore } from '../../state/store';
-import { Empty, Isk, NumberInput, Panel, Progress, Segmented, Select } from '../components';
+import { Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, PageHeader } from '../components';
 import { legacySpec, marketSource } from '../ExportDialog';
 import { usePageExport } from '../AiExport';
 import { ResultsTable, type Column } from '../ResultsTable';
@@ -66,10 +66,7 @@ export function Discover() {
   ] : undefined, [f.overnight, s]);
   return (
     <>
-      <div className="page-head">
-        <h1>Пошук можливостей</h1>
-        <Segmented label="Режим пошуку" value={f.overnight ? 'night' : 'day'} options={[['day', 'Звичайний'], ['night', 'На ніч, 8–12 год']] as const} onChange={(m) => filterStore.set((x) => (m === 'night' ? overnightFilters(x, s) : { ...DEFAULT_FILTERS, category: x.category }))} />
-      </div>
+      <PageHeader icon="discover" title="Пошук можливостей" lead="NEXORA переглядає весь ринок станції і показує, що можна вигідно перепродати." actions={<Segmented label="Режим пошуку" value={f.overnight ? 'night' : 'day'} options={[['day', 'Звичайний'], ['night', 'На ніч, 8–12 год']] as const} onChange={(m) => filterStore.set((x) => (m === 'night' ? overnightFilters(x, s) : { ...DEFAULT_FILTERS, category: x.category }))} />} />
       {f.overnight && (
         <div className="notice info">
           <p>Відбір для ордерів, які лишаються без нагляду на ніч. Предмет проходить, якщо ліквідний загалом і з обох боків, ціна стабільна, конкурентів небагато, а черга разом з вашим ордером менша за оцінений обсяг за {OVERNIGHT.hours} годин.</p>
@@ -101,10 +98,10 @@ export function Discover() {
         </div>
         <Status />
       </Panel>
-      <Panel title={`Можливості${list.length ? ` (${list.length})` : ''}`}>
+      <Panel icon="discover" title={`Можливості${list.length ? ` (${list.length})` : ''}`}>
         {list.length > 0 && <p className="dim">Широкий спред сам по собі не робить угоду доброю: оцінка враховує обсяг, стабільність, конкуренцію та історію цін. Прибуток потенційний.</p>}
         {list.length ? <ResultsTable list={list} {...(extra ? { extra } : {})} /> : (
-          <Empty>{running ? 'Шукаємо, перші результати з\'являться за кілька секунд.' : d.ids.length ? 'Жоден перевірений предмет не відповідає умовам. Послабте фільтри або проаналізуйте більше кандидатів.' : 'Запустіть пошук: програма сама перегляне весь ринок станції.'}</Empty>
+          <Empty icon="discover">{running ? 'Шукаємо, перші результати з\'являться за кілька секунд.' : d.ids.length ? 'Жоден перевірений предмет не відповідає умовам. Послабте фільтри або проаналізуйте більше кандидатів.' : 'Запустіть пошук: програма сама перегляне весь ринок станції.'}</Empty>
         )}
       </Panel>
     </>

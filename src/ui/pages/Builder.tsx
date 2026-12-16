@@ -5,7 +5,7 @@ import { fmtPrice, fmtQty } from '../../core/format';
 import { plainNumber } from '../../core/orderGen';
 import { basketStore, clock, go, loadItem, putInBasket, sde, tradeSettingsStore, toast, useAnalyses } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
-import { CopyButton, Empty, FlagList, FreshBadge, ItemIcon, ItemLink, ItemSearch, Panel } from '../components';
+import { CopyButton, Empty, FlagList, FreshBadge, ItemIcon, ItemLink, ItemSearch, Panel, PageHeader } from '../components';
 import { FeeFields, MainFields, ModeFields, ResultLines } from '../TradeFields';
 import { legacySpec, planSource } from '../ExportDialog';
 import { usePageExport } from '../AiExport';
@@ -56,14 +56,14 @@ export function Builder({ arg }: { arg: string }) {
 
   return (
     <>
-      <h1>Конструктор ордерів</h1>
+      <PageHeader icon="builder" title="Конструктор ордерів" lead="Підберіть ціну й кількість для кожного предмета кошика та скопіюйте ціну в гру." />
       <div className="split builder">
         <Panel title="Предмети">
           <ItemSearch placeholder="Вибрати предмет" onPick={(t) => go('builder', t.id)} />
           {basket.length > 0 ? <ul className="pick-list">{basket.map((i) => <li key={i.typeId} className={i.typeId === id ? 'current' : ''}><a href={`#/builder/${i.typeId}`}><ItemIcon id={i.typeId} /><span>{i.name}</span><span className="num dim">{fmtQty(i.qty)}</span></a></li>)}</ul>
             : <p className="dim">Кошик порожній. Знайдіть предмет за назвою або додайте його зі сканера.</p>}
         </Panel>
-        {!type ? <Panel><Empty>Виберіть предмет, щоб скласти ордер.</Empty></Panel> : !item ? <Panel><Empty>{error ?? 'Завантажуємо ринок.'}</Empty></Panel> : (
+        {!type ? <Panel><Empty icon="builder" title="Виберіть предмет"><p>Виберіть предмет з кошика ліворуч або знайдіть його за назвою.</p></Empty></Panel> : !item ? <Panel><Empty>{error ?? 'Завантажуємо ринок.'}</Empty></Panel> : (
           <Panel title={<ItemLink id={id} name={type.name} />} side={a && <FreshBadge a={a} now={now} />}>
             {error && <p className="notice warn">{error}</p>}
             <div className="builder-cols">

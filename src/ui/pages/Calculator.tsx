@@ -3,7 +3,7 @@ import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { plainNumber } from '../../core/orderGen';
 import { tradeSettingsStore } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
-import { CopyButton, Isk, NumberInput, Panel, Select, RoiTerm } from '../components';
+import { CopyButton, Isk, NumberInput, Panel, Select, RoiTerm, PageHeader } from '../components';
 import { BUY_MODES, SELL_MODES } from '../TradeFields';
 import { usePageExport } from '../AiExport';
 import { ASSUMPTIONS } from '../../core/exports';
@@ -61,9 +61,9 @@ export function Calculator() {
   });
   return (
     <>
-      <h1>Калькулятор</h1>
+      <PageHeader icon="calculator" title="Калькулятор угоди" lead="Скільки ви заробите на одній угоді після комісій і податку, і яка ціна потрібна для цілі." />
       <div className="split">
-        <Panel title="Угода" side={<button type="button" className="link" onClick={() => draft.set(null)}>Скинути</button>}>
+        <Panel icon="calculator" title="Угода" side={<button type="button" className="link" onClick={() => draft.set(null)}>Скинути</button>}>
           <div className="fields">
             <NumberInput label="Ціна купівлі" suffix="ISK" price min={0.01} value={t.buyPrice} onChange={(buyPrice) => set({ buyPrice })} />
             <NumberInput label="Ціна продажу" suffix="ISK" price min={0.01} value={t.sellPrice} onChange={(sellPrice) => set({ sellPrice })} />

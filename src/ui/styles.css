@@ -980,3 +980,35 @@ html.awaken .app main > *:nth-child(n+4) { animation-delay: .18s; }
 }
 @media (max-width: 560px) { .pilot-portrait { grid-row: span 2; } .pilot-hero { row-gap: 6px; } .pilot-facts { margin-top: 8px; } }
 .btn.big { padding: 12px 20px; font-size: 16.5px; justify-self: start; }
+
+/* ---------- economy: wallet flows, order list */
+p.small, .small { font-size: 13px; }
+.flows { list-style: none; display: grid; gap: 10px; margin: 2px 0 12px; }
+.flows li { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.flow-label { display: grid; gap: 1px; color: var(--text); }
+.flows li.capital .flow-label { color: var(--dim); }
+.flow-bars { display: grid; gap: 4px; }
+.flow-bar { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; align-items: center; }
+.flow-bar > i { display: block; height: 8px; border-radius: 4px; background: var(--green); opacity: .8; }
+.flow-bar.out > i { background: var(--amber); }
+.flows li.capital .flow-bar > i { opacity: .35; }
+.flow-bar .num { text-align: right; }
+.order-list { list-style: none; display: grid; gap: 8px; margin-bottom: 12px; }
+.order-row { display: grid; grid-template-columns: minmax(220px, 2.2fr) 90px minmax(130px, 1.2fr) minmax(150px, 1.3fr) minmax(170px, 1.6fr); gap: 6px 16px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--well); }
+.order-row.attention { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+.order-row > div { display: grid; gap: 3px; min-width: 0; }
+.or-item small, .or-state small { overflow-wrap: anywhere; }
+.or-price b { font-size: 16px; }
+.or-state { justify-items: start; }
+.or-state .badge { margin-right: 4px; }
+.or-fill .bar { display: block; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.or-fill .bar > i { display: block; height: 100%; background: var(--accent); }
+@media (max-width: 760px) {
+  .flows li { grid-template-columns: 1fr; }
+  .flow-bar { grid-template-columns: minmax(0, 1fr) 86px; }
+  .order-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .or-item { grid-column: 1; }
+  .or-side { grid-column: 2; grid-row: 1; justify-items: end; }
+  .or-price, .or-fill, .or-state { grid-column: 1 / -1; }
+}
+.panel.attention { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }

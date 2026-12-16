@@ -8,7 +8,7 @@ import { METHOD_LABELS } from '../../core/reconcile';
 import { CONFIDENCE_LABELS, heldUnitCosts, tradingBetween } from '../../core/ledger';
 import { useLedger } from '../../state/ledger';
 import { groupsOf, isClientId, SCOPE_GROUPS } from '../../core/sso';
-import { balanceSeries, PERIOD_LABELS, periodRange, summarizeWallet, type PeriodId } from '../../core/wallet';
+import { balanceSeries, CAPITAL_KINDS, PERIOD_LABELS, periodRange, refTypeLabel, summarizeWallet, type PeriodId } from '../../core/wallet';
 import { regionOrders } from '../../data/character';
 import type { EsiOrder } from '../../core/types';
 import { budgetStore, clock, esi, loadPrices, marketStore, sde, settingsStore, toast } from '../../state/app';
@@ -21,7 +21,7 @@ import { OmegaUntilField } from '../OmegaUntil';
 import { cloneSettings } from '../../state/pilot';
 import { assetsReport, omegaReport, portfolioReport, walletReport } from '../reports/capsuleer';
 import { Badge, Confirm, Empty, Isk, ItemLink, Metric, NumberInput, PageHeader, Panel, Segmented, Select, Stat, cx } from '../components';
-import { NavIcon } from '../icons';
+import { NavIcon, type IconName } from '../icons';
 
 const portrait = (id: number, size = 64) => `https://images.evetech.net/characters/${id}/portrait?size=${size}`;
 const DAY = 86_400_000;
@@ -41,11 +41,11 @@ export function Source({ at, what = 'ESI' }: { at: number | undefined; what?: st
   return <small className={cx('dim', now - at > 6 * 3600_000 && 'warn')} title={fmtDateTime(at)}>{what}, отримано {fmtAge(now - at)}</small>;
 }
 
-export function NeedCharacter({ group }: { group?: string }) {
+export function NeedCharacter({ group, icon = 'pilot' }: { group?: string; icon?: IconName }) {
   const { acc } = useActive();
-  if (!acc) return <Empty>Підключіть персонажа на сторінці <a href="#/pilot">Пілот</a>. Без входу через EVE SSO ці дані недоступні.</Empty>;
+  if (!acc) return <Panel><Empty icon={icon} title="Персонажа не підключено" action={<a className="btn primary" href="#/pilot">Підключити персонажа</a>}><p>Ці дані читаються з EVE Online після входу через EVE SSO. NEXORA лише показує їх і рахує.</p></Empty></Panel>;
   const g = SCOPE_GROUPS.find((x) => x.id === group);
-  return <Empty>Персонаж {acc.name} не надав дозвіл «{g?.label ?? group}». Додайте його на сторінці <a href="#/pilot">Пілот</a>: увійдіть ще раз з цією групою.</Empty>;
+  return <Panel><Empty icon={icon} title={`Немає дозволу «${g?.label ?? group}»`} action={<a className="btn primary" href="#/pilot">Додати дозвіл</a>}><p>Персонаж {acc.name} не дав NEXORA читати ці дані. Увійдіть ще раз на сторінці «Пілот» і позначте цю групу.</p></Empty></Panel>;
 }
 
 export function SyncBar({ acc }: { acc: Account }) {
@@ -275,61 +275,64 @@ export function Wallet() {
     return summarizeWallet(journal, range.from, range.to, oldest);
   }, [journal, range.from, range.to]);
   const built = useLedger(data);
-  if (!acc || !data) return <><h1>Гаманець</h1><NeedCharacter /></>;
-  if (!data.journal && !data.balance) return <><h1>Гаманець</h1><SyncBar acc={acc} />{acc.scopes.includes('esi-wallet.read_character_wallet.v1') ? <Empty>Дані гаманця ще не синхронізовано.</Empty> : <NeedCharacter group="wallet" />}</>;
+  const head = (actions?: ReactNode) => <PageHeader icon="wallet" title="Гаманець" lead="Скільки грошей зараз, звідки вони прийшли й куди пішли." actions={actions} />;
+  if (!acc || !data) return <>{head()}<NeedCharacter group="wallet" icon="wallet" /></>;
+  if (!data.journal && !data.balance) return <>{head(<SyncBar acc={acc} />)}{acc.scopes.includes('esi-wallet.read_character_wallet.v1') ? <Panel><Empty icon="wallet" title="Гаманець ще не синхронізовано"><p>Натисніть «Синхронізувати з ESI» вгорі.</p></Empty></Panel> : <NeedCharacter group="wallet" icon="wallet" />}</>;
   const realized = built ? tradingBetween(built.ledger, range.from, range.to) : null;
   const series = journal ? balanceSeries(journal) : [];
+  const lines = summary?.lines ?? [];
+  const biggest = Math.max(1, ...lines.map((l) => Math.max(l.in, l.out)));
+  const recent = journal ? [...journal].filter((e) => e.date >= range.from && e.date < range.to).sort((a, b) => b.date - a.date) : [];
   return (
     <>
-      <h1>Гаманець: {acc.name}</h1>
+      {head(<SyncBar acc={acc} />)}
       <RegisterExport spec={summary && journal ? { file: 'wallet', build: () => walletReport(data, PERIOD_LABELS[period], range, summary, realized, method, journal) } : null} />
-      <SyncBar acc={acc} />
-      <Panel title="Період" side={<Source at={data.journal?.fetchedAt} />}>
+      <div className="toolbar">
         <Segmented label="Період" value={period} options={Object.entries(PERIOD_LABELS) as [PeriodId, string][]} onChange={setPeriod} />
         {period === 'custom' && (
-          <div className="row">
+          <>
             <label>Від <input type="date" value={custom.from} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} /></label>
             <label>До (включно) <input type="date" value={custom.to} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} /></label>
-          </div>
+          </>
         )}
-        {summary?.partial && <p className="notice warn">Отриманий журнал гаманця починається пізніше за початок періоду: ESI зберігає записи лише близько 30 днів, а раніше записів могло не бути взагалі. Зведення може бути неповним.</p>}
-      </Panel>
+        <Source at={data.journal?.fetchedAt} />
+      </div>
+      {summary?.partial && <p className="notice warn">Журнал гаманця починається пізніше за початок періоду: ESI зберігає записи лише близько 30 днів. Зведення може бути неповним.</p>}
+      <div className="metrics">
+        <Metric icon="wallet" label="Баланс зараз" note={<Source at={data.balance?.fetchedAt} />}><Isk v={data.balance?.value ?? null} /></Metric>
+        {summary && <Metric icon="net" label="Зміна за період" tone={summary.netCashFlow < 0 ? 'neg' : 'pos'} note="усі надходження мінус усі списання"><Isk v={summary.netCashFlow} signed /></Metric>}
+        {summary && <Metric icon="income" label="Заробіток" tone="pos" note="нагороди, місії, виплати; без продажів"><Isk v={summary.operatingIn} /></Metric>}
+        {summary && <Metric icon="expense" label="Витрати" tone="amber" note="комісії, податки, інше; без купівель"><Isk v={summary.operatingOut} /></Metric>}
+        <Metric icon="trading" label="Прибуток торгівлі" tone={realized && realized.net < 0 ? 'neg' : 'accent'} note={realized ? <>{METHOD_LABELS[method].split(':')[0]}, циклів {realized.cycles}, <Badge tone={realized.confidence === 'confirmed' ? 'ok' : 'warn'}>{CONFIDENCE_LABELS[realized.confidence]}</Badge></> : 'у періоді немає закритої торгівлі'}>{realized ? <Isk v={realized.net} signed /> : '—'}</Metric>
+      </div>
       {summary && (
-        <div className="split">
-          <Panel title="Рух грошей">
-            <dl className="stats">
-              <Stat label="Баланс зараз" note={<Source at={data.balance?.fetchedAt} />}><Isk v={data.balance?.value ?? null} /></Stat>
-              <Stat label="Зміна балансу за період" note="усі надходження мінус усі списання"><Isk v={summary.netCashFlow} signed /></Stat>
-              <Stat label="Заробіток" note="нагороди, виплати, інше; без продажів"><Isk v={summary.operatingIn} /></Stat>
-              <Stat label="Витрати" note="комісії, податки, інше; без купівель"><Isk v={summary.operatingOut} /></Stat>
-            </dl>
-            <p className="dim">Продаж повертає гроші, вкладені в товар раніше, тому він не є прибутком. Прибуток від торгівлі рахується окремо, праворуч.</p>
-          </Panel>
-          <Panel title="Реалізований прибуток торгівлі" side={<a className="link" href="#/trading">Деталі</a>}>
-            {realized ? (
-              <dl className="stats">
-                <Stat label="Після податку й брокерських" note={`${METHOD_LABELS[method].split(':')[0]}, циклів ${realized.cycles}`}><Isk v={realized.net} signed /></Stat>
-                <Stat label="Довіра"><Badge tone={realized.confidence === 'confirmed' ? 'ok' : 'warn'}>{CONFIDENCE_LABELS[realized.confidence]}</Badge></Stat>
-              </dl>
-            ) : <p className="dim">У періоді немає продажів зареєстрованої торгівлі.</p>}
-            <p className="dim">Лише зареєстрована торгівля, той самий розрахунок, що на сторінці «Фінанси». Звичайні продажі не є торговим прибутком.</p>
-          </Panel>
-        </div>
-      )}
-      {summary && (
-        <Panel title={`Статті за період: ${summary.entries} ${plural(summary.entries, 'запис', 'записи', 'записів')}`}>
-          <div className="table-scroll"><table className="grid"><thead><tr><th>Стаття</th><th>Надійшло</th><th>Списано</th><th>Записів</th></tr></thead>
-            <tbody>{summary.lines.map((l) => <tr key={l.kind}><td>{l.label}</td><td><Isk v={l.in || null} /></td><td><Isk v={l.out || null} /></td><td className="num">{l.count}</td></tr>)}</tbody>
-          </table></div>
-          {series.length > 1 && <p className="dim">Баланс у журналі: від <Isk v={series[0]!.balance} /> ({fmtDateTime(series[0]!.time)}) до <Isk v={series.at(-1)!.balance} /> ({fmtDateTime(series.at(-1)!.time)}).</p>}
+        <Panel title="Куди йшли гроші" icon="net" side={<span className="dim">{summary.entries} {plural(summary.entries, 'запис', 'записи', 'записів')}</span>}>
+          {lines.length ? (
+            <ul className="flows">
+              {lines.map((l) => (
+                <li key={l.kind} className={cx(CAPITAL_KINDS.has(l.kind) && 'capital')}>
+                  <span className="flow-label">{l.label}<small className="dim">{l.count} {plural(l.count, 'запис', 'записи', 'записів')}{CAPITAL_KINDS.has(l.kind) ? ', рух капіталу' : ''}</small></span>
+                  <span className="flow-bars">
+                    {l.in > 0 && <span className="flow-bar in"><i style={{ width: `${Math.max(2, (l.in / biggest) * 100)}%` }} /><Isk v={l.in} signed /></span>}
+                    {l.out > 0 && <span className="flow-bar out"><i style={{ width: `${Math.max(2, (l.out / biggest) * 100)}%` }} /><Isk v={-l.out} signed /></span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : <Empty icon="wallet">У цьому періоді записів немає.</Empty>}
+          <p className="dim small">Продаж і купівля лише переміщують капітал між грошима й товаром, тому вони не є заробітком чи витратою. Прибуток торгівлі рахується окремо, деталі на сторінці <a href="#/trading">«Фінанси»</a>.</p>
         </Panel>
       )}
       {journal && (
-        <Panel title="Останні записи журналу">
-          <div className="table-scroll tall"><table className="grid"><thead><tr><th>Час</th><th>Тип</th><th>Сума</th><th>Баланс</th><th>Опис</th></tr></thead>
-            <tbody>{[...journal].sort((a, b) => b.date - a.date).slice(0, 100).map((e) => <tr key={e.id}><td>{fmtDateTime(e.date)}</td><td>{e.refType}</td><td><Isk v={e.amount} signed /></td><td><Isk v={e.balance} /></td><td className="dim">{e.description}</td></tr>)}</tbody>
-          </table></div>
-        </Panel>
+        <details className="fold">
+          <summary><b>Записи журналу</b> <span className="dim">{recent.length} за період{recent.length > 100 ? ', показано 100 останніх' : ''}</span></summary>
+          {recent.length ? (
+            <div className="table-scroll tall"><table className="grid text2"><thead><tr><th>Час</th><th>Що це</th><th>Сума</th><th>Баланс після</th></tr></thead>
+              <tbody>{recent.slice(0, 100).map((e) => <tr key={e.id}><td>{fmtDateTime(e.date)}</td><td title={e.description ? `${e.refType}: ${e.description}` : e.refType}>{refTypeLabel(e.refType, e.amount)}</td><td><Isk v={e.amount} signed /></td><td><Isk v={e.balance} /></td></tr>)}</tbody>
+            </table></div>
+          ) : <p className="dim">У цьому періоді записів немає.</p>}
+          {series.length > 1 && <p className="dim small">Увесь журнал: баланс від <Isk v={series[0]!.balance} /> ({fmtDateTime(series[0]!.time)}) до <Isk v={series.at(-1)!.balance} /> ({fmtDateTime(series.at(-1)!.time)}).</p>}
+        </details>
       )}
     </>
   );
@@ -382,8 +385,9 @@ export function Portfolio() {
   }, [keyText, autoSync]);
   const built = useLedger(data);
   const costs = useMemo(() => (built ? heldUnitCosts(built.ledger) : new Map<number, number>()), [built]);
-  if (!acc || !data) return <><h1>Мої ордери</h1><NeedCharacter /></>;
-  if (!data.orders) return <><h1>Мої ордери</h1><SyncBar acc={acc} />{acc.scopes.includes('esi-markets.read_character_orders.v1') ? <Empty>Ордери ще не синхронізовано.</Empty> : <NeedCharacter group="market" />}</>;
+  const head = (actions?: ReactNode) => <PageHeader icon="portfolio" title="Мої ордери" lead="Ваші ордери в грі: що продається, що купується і де вас перебили." actions={actions} />;
+  if (!acc || !data) return <>{head()}<NeedCharacter group="market" icon="portfolio" /></>;
+  if (!data.orders) return <>{head(<SyncBar acc={acc} />)}{acc.scopes.includes('esi-markets.read_character_orders.v1') ? <Panel><Empty icon="portfolio" title="Ордери ще не синхронізовано"><p>Натисніть «Синхронізувати з ESI» вгорі.</p></Empty></Panel> : <NeedCharacter group="market" icon="portfolio" />}</>;
   const mine = new Set(orders.map((o) => o.orderId));
   const views = orders.map((o) => {
     const list = market?.orders.get(`${o.regionId}:${o.typeId}`);
@@ -394,49 +398,54 @@ export function Portfolio() {
   const history = data.orderHistory?.value ?? [];
   return (
     <>
-      <h1>Мої ордери: {acc.name}</h1>
+      {head(<SyncBar acc={acc} />)}
       <RegisterExport spec={{ file: 'portfolio', build: () => portfolioReport(data, views, sum, market?.at ?? null, (id) => place(data, id)) }} />
-      <SyncBar acc={acc} />
-      <Panel title="Зведення" side={<Source at={data.orders.fetchedAt} />}>
-        <dl className="stats">
-          <Stat label="На купівлю">{sum.buyOrders}</Stat>
-          <Stat label="На продаж">{sum.sellOrders}</Stat>
-          <Stat label="Ескроу" note="гроші в ордерах на купівлю"><Isk v={sum.escrow} /></Stat>
-          <Stat label="Товар у продажу" note="за цінами ордерів"><Isk v={sum.sellValue} /></Stat>
-          <Stat label="Потребують уваги" tone={sum.attention ? 'neg' : undefined}>{sum.attention}</Stat>
-        </dl>
-        <div className="row">
-          <button type="button" className="btn" disabled={loading || !orders.length} onClick={() => void compare()}>{loading ? 'Завантажуємо ринок' : 'Порівняти зараз'}</button>
-          <span className="dim">{autoSync ? 'Ринок порівнюється сам щоп\'ять хвилин, поки сторінка відкрита. Ваші ордери ESI оновлює раз на 20 хвилин.' : 'Автооновлення вимкнено на сторінці «Пілот».'}</span>
-          {market && <Source at={market.at} what="Ринок ESI" />}
-        </div>
-        <p className="dim">Це лише підказки. NEXORA ніколи не змінює й не скасовує ордери: рішення і дії в грі за вами. «Може бути попереду» означає ордер на купівлю в іншій станції з дальністю, що може охоплювати вашу: точна перевірка потребує карти стрибків.</p>
-      </Panel>
-      <Panel title={`Активні ордери: ${orders.length}`}>
+      <div className="metrics">
+        <Metric icon="warn" label="Потребують уваги" tone={sum.attention ? 'amber' : undefined} note={sum.attention ? 'перебиті, старі або майже завершені' : 'усе гаразд'}>{sum.attention}</Metric>
+        <Metric icon="income" label="На продаж" tone="accent" note={<>товару на <Isk v={sum.sellValue} /> за цінами ордерів</>}>{sum.sellOrders}</Metric>
+        <Metric icon="basket" label="На купівлю" note={<>у ескроу <Isk v={sum.escrow} /></>}>{sum.buyOrders}</Metric>
+        <Metric icon="discover" label="Ринок перевірено" note={autoSync ? 'сам щоп\'ять хвилин, поки сторінка відкрита' : 'автооновлення вимкнено на сторінці «Пілот»'}>{market ? fmtAge(now - market.at) : '—'}</Metric>
+      </div>
+      <Panel title={`Активні ордери: ${orders.length}`} icon="portfolio" side={<><Source at={data.orders.fetchedAt} /><button type="button" className="btn small" disabled={loading || !orders.length} onClick={() => void compare()}>{loading ? 'Завантажуємо ринок' : 'Порівняти з ринком'}</button></>}>
         {orders.length ? (
-          <div className="table-scroll tall"><table className="grid">
-            <thead><tr><th>Предмет</th><th>Бік</th><th>Ціна</th><th>Виконано</th><th>Станція</th><th>Завершиться</th><th>Конкуренти</th><th>Стан</th></tr></thead>
-            <tbody>{views.sort((a, b) => b.flags.length - a.flags.length).map((v) => (
-              <tr key={v.order.orderId}>
-                <td><ItemLink id={v.order.typeId} name={sde().name(v.order.typeId)} /></td>
-                <td>{v.order.isBuy ? 'купівля' : 'продаж'}</td>
-                <td className="num">{fmtPrice(v.order.price)}{v.netPerUnit !== null && <small className="dim"> чисті {fmtPrice(v.netPerUnit)}</small>}</td>
-                <td className="num">{fmtQty(v.filled)} / {fmtQty(v.order.volumeTotal)}</td>
-                <td>{place(data, v.order.locationId)}</td>
-                <td>{fmtDateTime(v.expiresAt)}</td>
-                <td>{v.competition ? <>{v.competition.best !== null ? `найкраща ${fmtPrice(v.competition.best)}` : 'немає'}{v.competition.aheadVolume > 0 && <small className="dim"> попереду {fmtQty(v.competition.aheadVolume)} шт.</small>}{v.competition.maybeAhead > 0 && <small className="dim"> може бути попереду: {v.competition.maybeAhead}</small>}</> : <span className="dim">не перевірено</span>}</td>
-                <td>{v.flags.map((f) => <Badge key={f} tone={f === 'top' ? 'ok' : f === 'partial' ? 'info' : 'warn'}>{FLAG_LABELS[f]}</Badge>)}{v.costPerUnit !== null && <small className="dim"> собівартість {fmtPrice(v.costPerUnit)}</small>}</td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-        ) : <Empty>Активних ордерів немає.</Empty>}
+          <ul className="order-list">
+            {views.sort((a, b) => b.flags.length - a.flags.length).map((v) => {
+              const pct = v.order.volumeTotal ? (v.filled / v.order.volumeTotal) * 100 : 0;
+              const warn = v.flags.some((f) => f !== 'top' && f !== 'partial');
+              return (
+                <li key={v.order.orderId} className={cx('order-row', warn && 'attention')}>
+                  <div className="or-item">
+                    <ItemLink id={v.order.typeId} name={sde().name(v.order.typeId)} />
+                    <small className="dim">{place(data, v.order.locationId)}</small>
+                  </div>
+                  <div className="or-side"><Badge tone={v.order.isBuy ? 'info' : 'ok'}>{v.order.isBuy ? 'Купівля' : 'Продаж'}</Badge></div>
+                  <div className="or-price">
+                    <b className="num" title={`${fmtPrice(v.order.price)} ISK`}>{fmtPrice(v.order.price)}</b>
+                    <small className="dim">{v.netPerUnit !== null ? `чисті ${fmtPrice(v.netPerUnit)}` : ''}{v.costPerUnit !== null ? `${v.netPerUnit !== null ? ', ' : ''}собівартість ${fmtPrice(v.costPerUnit)}` : ''}</small>
+                  </div>
+                  <div className="or-fill">
+                    <span className="num">{fmtQty(v.filled)} / {fmtQty(v.order.volumeTotal)}</span>
+                    <i className="bar"><i style={{ width: `${pct}%` }} /></i>
+                    <small className="dim">до {fmtDateTime(v.expiresAt)}</small>
+                  </div>
+                  <div className="or-state">
+                    {v.flags.length ? v.flags.map((f) => <Badge key={f} tone={f === 'top' ? 'ok' : f === 'partial' ? 'info' : 'warn'}>{FLAG_LABELS[f]}</Badge>) : null}
+                    <small className="dim">{v.competition ? <>{v.competition.best !== null ? `найкраща ${fmtPrice(v.competition.best)}` : 'конкурентів немає'}{v.competition.aheadVolume > 0 && `, попереду ${fmtQty(v.competition.aheadVolume)} шт.`}{v.competition.maybeAhead > 0 && `, може бути попереду: ${v.competition.maybeAhead}`}</> : 'з ринком ще не порівняно'}</small>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <Empty icon="portfolio" title="Активних ордерів немає" action={<a className="btn" href="#/discover">Знайти можливості</a>}><p>Коли ви виставите ордер у грі, він з'явиться тут після синхронізації.</p></Empty>}
+        <p className="dim small">Лише підказки: NEXORA ніколи не змінює й не скасовує ордери. «Може бути попереду» означає ордер на купівлю в іншій станції, дальність якого може охоплювати вашу.</p>
       </Panel>
       {history.length > 0 && (
-        <Panel title={`Завершені ордери: ${history.length}`}>
-          <div className="table-scroll short"><table className="grid"><thead><tr><th>Предмет</th><th>Бік</th><th>Ціна</th><th>Виконано</th><th>Стан</th><th>Виставлено</th></tr></thead>
+        <details className="fold">
+          <summary><b>Завершені ордери</b> <span className="dim">{history.length}</span></summary>
+          <div className="table-scroll short"><table className="grid text2"><thead><tr><th>Предмет</th><th>Бік</th><th>Ціна</th><th>Виконано</th><th>Стан</th><th>Виставлено</th></tr></thead>
             <tbody>{[...history].sort((a, b) => b.issued - a.issued).slice(0, 200).map((o) => <tr key={o.orderId}><td>{sde().name(o.typeId)}</td><td>{o.isBuy ? 'купівля' : 'продаж'}</td><td className="num">{fmtPrice(o.price)}</td><td className="num">{fmtQty(o.volumeTotal - o.volumeRemain)} / {fmtQty(o.volumeTotal)}</td><td>{o.state === 'expired' ? 'завершився' : 'скасовано'}</td><td>{fmtDateTime(o.issued)}</td></tr>)}</tbody>
           </table></div>
-        </Panel>
+        </details>
       )}
     </>
   );

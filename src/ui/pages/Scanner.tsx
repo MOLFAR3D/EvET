@@ -3,7 +3,7 @@ import { fmtQty, plural } from '../../core/format';
 import { parseItemList, type ParseResult } from '../../core/parseList';
 import { batch, cancelBatch, runBatch, scannerText, sde, settingsStore, toast, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
-import { Empty, ItemSearch, Panel, Progress, Segmented } from '../components';
+import { Empty, ItemSearch, Panel, Progress, Segmented, PageHeader } from '../components';
 import { legacySpec, marketSource } from '../ExportDialog';
 import { usePageExport } from '../AiExport';
 import { ResultsTable } from '../ResultsTable';
@@ -61,7 +61,7 @@ export function Scanner() {
 
   return (
     <>
-      <h1>Сканер ринку</h1>
+      <PageHeader icon="scanner" title="Сканер ринку" lead="Перевірте свій список предметів: ціни, маржа й ліквідність на вашій станції." />
       <div className="split">
         <Panel title="Список предметів" side={<button type="button" className="link" onClick={() => scannerText.set(EXAMPLE)}>Вставити приклад</button>}>
           <textarea
@@ -106,7 +106,7 @@ export function Scanner() {
           <label className="check"><input type="checkbox" checked={onlyGood} onChange={(e) => setOnlyGood(e.target.checked)} /> Лише з маржею понад мінімум</label>
           <Segmented label="Період історії" value={settings.period} options={PERIODS.map((p) => [p, `${p} днів`] as const)} onChange={(period) => settingsStore.set((s) => ({ ...s, period }))} />
         </div>
-        {list.length ? <ResultsTable list={list} /> : <Empty>{analyses.size ? 'Жоден предмет не пройшов фільтр.' : 'Вставте список і запустіть сканування.'}</Empty>}
+        {list.length ? <ResultsTable list={list} /> : <Empty icon="scanner" title={analyses.size ? undefined : 'Результатів ще немає'}>{analyses.size ? 'Жоден предмет не пройшов фільтр.' : <p>Вставте список предметів ліворуч або натисніть «Вставити приклад», потім «Сканувати ринок».</p>}</Empty>}
       </Panel>
     </>
   );

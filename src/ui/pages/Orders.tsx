@@ -6,7 +6,7 @@ import { planText } from '../../core/exports';
 import { buildQueue, mergeQueue, multibuyText, multisellPricesText, plainNumber, quickbarText, STATUS_LABELS, type OrderStatus, type PlannedOrder } from '../../core/orderGen';
 import { basketStore, currentHub, queueStore, settingsStore, toast } from '../../state/app';
 import { createStore, useStore } from '../../state/store';
-import { Badge, Confirm, CopyButton, cx, Empty, Isk, ItemIcon, NumberInput, Panel, Select, Segmented } from '../components';
+import { Badge, Confirm, CopyButton, cx, Empty, Isk, ItemIcon, NumberInput, Panel, Select, Segmented, PageHeader } from '../components';
 import { legacySpec, planSource } from '../ExportDialog';
 import { usePageExport } from '../AiExport';
 
@@ -159,8 +159,8 @@ export function Orders() {
 
   return (
     <>
-      <h1>Генератор ордерів</h1>
-      {!basket.length && !queue.length ? <Panel><Empty><p>Плану ще немає.</p><p>Спершу додайте предмети до <a href="#/basket">кошика</a>.</p></Empty></Panel> : (
+      <PageHeader icon="orders" title="Генератор ордерів" lead="Черга виставлення: копіюйте ціни по одній і виставляйте ордери в грі самі." />
+      {!basket.length && !queue.length ? <Panel><Empty icon="orders" title="Плану ще немає" action={<a className="btn primary" href="#/basket">Відкрити кошик</a>}><p>Спершу додайте предмети до кошика. NEXORA складе чергу, а ордери в грі виставляєте ви.</p></Empty></Panel> : (
         <>
           {changed && basket.length > 0 && (
             <div className="notice info bar">

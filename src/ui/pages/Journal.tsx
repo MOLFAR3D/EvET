@@ -11,7 +11,7 @@ import { useLedger } from '../../state/ledger';
 import { CONFIDENCE_LABELS, TRADE_STATUS_HINTS, TRADE_STATUS_LABELS as LIFE_LABELS, tradeKey } from '../../core/ledger';
 import { lineValue, perUnit, sumIsk } from '../../core/finance';
 import type { TradeCycle } from '../../core/ledger';
-import { Badge, Confirm, Dialog, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat } from '../components';
+import { Badge, Confirm, Dialog, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat, PageHeader } from '../components';
 import { journalSource, legacySpec } from '../ExportDialog';
 import { usePageExport } from '../AiExport';
 
@@ -318,7 +318,7 @@ export function Journal({ arg }: { arg: string }) {
   const e = list.find((x) => x.id === arg);
   const shown = e ? [e] : list;
   usePageExport(shown.length ? legacySpec(journalSource(shown), { id: e ? 'journal-experiment' : 'journal', title: e ? `Торговий журнал: ${e.name}` : 'Торговий журнал' }, "Проаналізуй цей торговий журнал NEXORA. Порівняй план із фактичними угодами, знайди, де втрачено прибуток (комісії, перевиставлення, неліквідність), і запропонуй, що змінити в наступних експериментах. Відділи записане гравцем від розрахованого.") : null);
-  if (e) return <><h1>Торговий журнал</h1><ExperimentView key={e.id} e={e} /></>;
+  if (e) return <><PageHeader icon="journal" title="Торговий журнал" lead={e.name} actions={<a className="btn small" href="#/journal">Усі експерименти</a>} /><ExperimentView key={e.id} e={e} /></>;
   const create = () => {
     const x = experimentFromBasket(basket, s, '', Date.now());
     journalStore.set((l) => [x, ...l]);
@@ -326,10 +326,10 @@ export function Journal({ arg }: { arg: string }) {
   };
   return (
     <>
-      <h1>Торговий журнал</h1>
-      {list.length > 0 && <Panel title="Загальний результат"><Summary list={list} /></Panel>}
-      <Panel title="Експерименти" side={<button type="button" className="btn small" disabled={!basket.length} onClick={create}>Зберегти кошик як експеримент</button>}>
-        {list.length === 0 ? <Empty><p>Журнал порожній.</p><p>Збережіть <a href="#/basket">кошик</a> як експеримент і записуйте, що справді купили та продали.</p></Empty> : (
+      <PageHeader icon="journal" title="Торговий журнал" lead="Ваші торгові експерименти: план, що реально куплено й продано, і результат." actions={<button type="button" className="btn primary" disabled={!basket.length} onClick={create}>Зберегти кошик як експеримент</button>} />
+      {list.length > 0 && <Panel icon="income" title="Загальний результат"><Summary list={list} /></Panel>}
+      <Panel icon="journal" title="Експерименти">
+        {list.length === 0 ? <Empty icon="journal" title="Журнал порожній" action={<a className="btn" href="#/basket">Відкрити кошик</a>}><p>Збережіть кошик як експеримент і записуйте, що справді купили та продали. Угоди гаманця NEXORA прив'яже сама.</p></Empty> : (
           <ul className="experiments">
             {list.map((x) => {
               const j = summarizeJournal([x]);

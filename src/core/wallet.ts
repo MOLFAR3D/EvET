@@ -106,3 +106,43 @@ export function periodRange(id: Exclude<PeriodId, 'custom'>, now: number): { fro
   const days = id === '24h' ? 1 : id === '7d' ? 7 : 30;
   return { from: now - days * 86_400_000, to: now + 1 };
 }
+
+/** Plain-language names of the most common ESI wallet journal ref_type values. */
+const REF_TYPE_LABELS: Record<string, string> = {
+  market_transaction: 'Угода на ринку',
+  market_escrow: 'Ескроу ордера на купівлю',
+  brokers_fee: 'Брокерська комісія',
+  transaction_tax: 'Податок з продажу',
+  bounty_prizes: 'Нагорода за піратів',
+  bounty_prize: 'Нагорода за пірата',
+  ess_escrow_transfer: 'Виплата ESS',
+  agent_mission_reward: 'Нагорода за місію',
+  agent_mission_time_bonus_reward: 'Бонус за швидку місію',
+  insurance: 'Страхова виплата',
+  daily_goal_payouts: 'Щоденна мета',
+  player_donation: 'Переказ від гравця',
+  player_trading: 'Обмін з гравцем',
+  corporation_account_withdrawal: 'Виплата з корпорації',
+  contract_price: 'Ціна контракту',
+  contract_reward: 'Винагорода за контракт',
+  contract_collateral: 'Застава контракту',
+  contract_brokers_fee: 'Комісія контракту',
+  contract_sales_tax: 'Податок контракту',
+  industry_job_tax: 'Податок на виробництво',
+  manufacturing: 'Виробництво',
+  reprocessing_tax: 'Податок переробки',
+  planetary_import_tax: 'Імпорт на планету',
+  planetary_export_tax: 'Експорт з планети',
+  planetary_construction: 'Будівництво на планеті',
+  jump_clone_installation_fee: 'Встановлення стрибкового клона',
+  jump_clone_activation_fee: 'Стрибок у клон',
+  skill_purchase: 'Купівля навички',
+  structure_gate_jump: 'Стрибок через Ansiblex',
+  project_discovery_reward: 'Project Discovery',
+};
+
+/** What a journal entry is, in words; unknown types fall back to their group. */
+export function refTypeLabel(refType: string, amount: number): string {
+  if (refType === 'market_transaction') return amount >= 0 ? 'Продаж на ринку' : 'Купівля на ринку';
+  return REF_TYPE_LABELS[refType] ?? FLOW_LABELS[flowKind(refType, amount)];
+}

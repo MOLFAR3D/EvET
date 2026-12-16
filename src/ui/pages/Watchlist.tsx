@@ -5,7 +5,7 @@ import { fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import { watchStatus, type WatchItem } from '../../core/watch';
 import { addToBasket, batch, cancelBatch, clock, currentHub, runBatch, settingsStore, toggleWatch, useAnalyses, watchStore } from '../../state/app';
 import { useStore } from '../../state/store';
-import { Badge, download, Empty, fileStamp, FreshBadge, ItemLink, ItemSearch, NumberInput, Panel, Progress, Select, RoiTerm } from '../components';
+import { Badge, download, Empty, fileStamp, FreshBadge, ItemLink, ItemSearch, NumberInput, Panel, Progress, Select, RoiTerm, PageHeader } from '../components';
 import { usePageExport } from '../AiExport';
 import { fact } from '../../core/report';
 
@@ -68,7 +68,7 @@ export function Watchlist() {
 
   return (
     <>
-      <h1>Список спостереження</h1>
+      <PageHeader icon="watchlist" title="Список спостереження" lead="Предмети, за якими ви стежите. Ціни оновлюються лише за вашою командою." />
       <Panel>
         <div className="toolbar">
           <ItemSearch placeholder="Додати предмет" onPick={(t) => { if (!list.some((w) => w.typeId === t.id)) toggleWatch(t.id); void runBatch([t.id], 'watchlist'); }} />
@@ -84,7 +84,7 @@ export function Watchlist() {
             <label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Лише з нагодою</label>
           </div>
         )}
-        {!list.length && <Empty><p>Список порожній.</p><p>Додайте предмет за назвою або зірочкою в результатах пошуку. Дані оновлюються лише за вашою командою.</p></Empty>}
+        {!list.length && <Empty icon="watchlist" title="Список порожній" action={<a className="btn" href="#/discover">Знайти можливості</a>}><p>Додайте предмет за назвою вище або зірочкою в результатах пошуку.</p></Empty>}
         {list.length > 0 && !rows.length && <Empty>Жоден предмет не пройшов фільтр.</Empty>}
       </Panel>
       <ul className="trades">
