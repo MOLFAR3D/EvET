@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BACKUP_FORMAT, BACKUP_VERSION, readBackup, readSettingsFile } from '../../core/backup';
 import { BRAND, FILE_PREFIX } from '../../core/brand';
-import { BUDGET_MODES, capitalBreakdown } from '../../core/capital';
+import { BUDGET_MODES, capitalBreakdown, tradingLedger } from '../../core/capital';
 import { fmtAge, fmtQty } from '../../core/format';
 import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type ScoreKey, type Settings as S } from '../../core/settings';
 import { PERIODS } from '../../core/stats';
 import { cacheCount } from '../../data/db';
 import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore, budgetStore, clock } from '../../state/app';
 import { accountsStore, activeStore, characterStore, costMethodStore } from '../../state/capsuleer';
-import { realizedBetween, reconcile } from '../../core/reconcile';
-import { sumIsk } from '../../core/finance';
 import { applyUpdate, checkForUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
 import { BOOT_MODE_LABELS, type BootMode } from '../../core/boot';
@@ -33,11 +31,7 @@ function CapitalPanel({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
   const data = acc ? chars[acc.characterId] : undefined;
   const orders = data?.orders;
   const method = useStore(costMethodStore);
-  const ledger = useMemo(() => {
-    if (!data?.transactions || !data.journal) return null;
-    const r = reconcile(data.transactions.value, data.journal.value, method);
-    return { inventoryAtCost: sumIsk(r.types.map((t) => t.openCost)), realized30: realizedBetween(r, now - 30 * 86_400_000, now).realized };
-  }, [data?.transactions, data?.journal, method]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ledger = useMemo(() => tradingLedger(data?.transactions?.value, data?.journal?.value, method, now), [data?.transactions, data?.journal, method]); // eslint-disable-line react-hooks/exhaustive-deps
   const c = capitalBreakdown(b.balance, orders?.value ?? [], b, s.budgetReserve, ledger);
   return (
     <Panel title="Торговий бюджет">

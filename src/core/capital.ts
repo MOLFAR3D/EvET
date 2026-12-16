@@ -1,7 +1,9 @@
 // Trading budget and capital breakdown. The budget can be typed by the player or follow the wallet of
 // the active character; every market page reads the result through one function, effectiveBudget().
 
-import type { CharOrder } from './capsuleer';
+import type { CharOrder, WalletEntry, WalletTransaction } from './capsuleer';
+import { sumIsk } from './finance';
+import { realizedBetween, reconcile, type CostMethod } from './reconcile';
 import { fmtIsk } from './format';
 import type { Settings } from './settings';
 
@@ -95,4 +97,11 @@ export function capitalBreakdown(balance: number | null, orders: readonly CharOr
     sellOrders: sells.length, buyOrders: buys.length, inventoryAtCost: inventory, available, availableNote, realized30: ledger?.realized30 ?? null,
     total: balance === null ? null : balance + escrow + sellListed,
   };
+}
+
+/** Goods still held at cost and realized profit of the last 30 days, from the same reconciliation the journal page shows. */
+export function tradingLedger(transactions: readonly WalletTransaction[] | undefined, journal: readonly WalletEntry[] | undefined, method: CostMethod, now: number): { inventoryAtCost: number; realized30: number } | null {
+  if (!transactions || !journal) return null;
+  const r = reconcile(transactions, journal, method);
+  return { inventoryAtCost: sumIsk(r.types.map((t) => t.openCost)), realized30: realizedBetween(r, now - 30 * 86_400_000, now).realized };
 }

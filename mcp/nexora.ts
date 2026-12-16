@@ -34,6 +34,8 @@ import type { EsiOrder, Hub } from '../src/core/types';
 import { balanceSeries, periodRange, summarizeWallet } from '../src/core/wallet';
 import { Market } from './market';
 import { registerIndustry } from './industry';
+import { registerPilot } from './pilot';
+import { readPilotData, type PilotData } from '../src/core/pilotData';
 import { readIndustry } from '../src/core/industry';
 
 export interface NexoraDeps {
@@ -46,6 +48,8 @@ export interface NexoraDeps {
   onAccess?: (e: AccessEvent) => void;
   /** Raw public/industry.json. Null: industrial tools are left out. */
   industry?: unknown;
+  /** Raw public/capsuleer.json. Null: clone and fleet tools explain that the data is missing. */
+  pilot?: unknown;
   /** Calls per minute before the server asks the client to slow down. */
   callsPerMinute?: number;
 }
@@ -66,6 +70,13 @@ class Problem extends Error {}
 
 // One parse of the industry file per process, however many HTTP sessions make a server.
 const parsedIndustry = new WeakMap<object, ReturnType<typeof readIndustry>>();
+const parsedPilot = new WeakMap<object, PilotData>();
+const pilotOf = (raw: unknown): PilotData | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  let v = parsedPilot.get(raw);
+  if (!v) parsedPilot.set(raw, (v = readPilotData(raw)));
+  return v;
+};
 const industryOf = (raw: unknown) => {
   if (!raw || typeof raw !== 'object') return null;
   let v = parsedIndustry.get(raw);
@@ -385,7 +396,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     const r = await d.market.esi.get<EsiOrder[]>(`/markets/${PLEX_REGION_ID}/orders?type_id=${PLEX_TYPE_ID}&order_type=sell`);
     const ask = (r.data ?? []).reduce<number | null>((m, o) => (m === null || o.price < m ? o.price : m), null);
     const x = character(c).data;
-    return { meta: snapMeta({ plexSource: 'ESI global PLEX market', plexGeneratedAt: iso(r.lastModified), note: 'The time estimate assumes the last 30 days of wallet growth continue. It is not a promise.' }), goal, plexPrice: ask, ...omegaProgress(goal, { plexPrice: ask, balance: x.balance?.value ?? null, tradingBudget: snapshot().settings.budget, plexInAssets: plexInAssets(x.assets?.value ?? null), omegaUntil: null }, x.journal ? balanceSeries(x.journal.value) : [], now()) };
+    return { meta: snapMeta({ plexSource: 'ESI global PLEX market', plexGeneratedAt: iso(r.lastModified), note: 'The time estimate assumes the last 30 days of wallet growth continue. It is not a promise.' }), goal, plexPrice: ask, ...omegaProgress(goal, { plexPrice: ask, balance: x.balance?.value ?? null, tradingBudget: snapshot().settings.budget, plexInAssets: plexInAssets(x.assets?.value ?? null), omegaUntil: snapshot().omegaUntil }, x.journal ? balanceSeries(x.journal.value) : [], now()) };
   }, true);
 
   // ---------- market intelligence
@@ -666,6 +677,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     return { meta: snapMeta(), activity: OPERATION_LABELS[kind as keyof typeof OPERATION_LABELS], summary: s.kinds[0] ?? null, running: s.running, records: list.map((o) => ({ start: iso(o.start), ...operationResult(o) })) };
   });
 
+  registerPilot({ tool, z, pilot: pilotOf(d.pilot), snapshot, character, snapMeta, nameOf: (id) => sde.types.get(id)?.name ?? null, now, iso, Problem });
   registerIndustry({ tool, z, sde, industry: industryOf(d.industry), market: d.market, hubOf, settings, marketMeta, skillsOf, now, iso, Problem });
 
   // ---------- resources

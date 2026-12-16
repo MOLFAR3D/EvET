@@ -8,6 +8,8 @@ export const NEURAL_TOOLS: { group: string; tools: string[] }[] = [
   { group: 'Руда', tools: ['get_ore_prices', 'compare_ore_profitability', 'calculate_mining_profitability', 'get_mining_ship_presets'] },
   { group: 'Газ', tools: ['get_gas_prices', 'compare_gas_profitability', 'lookup_gas_site', 'calculate_gas_profitability'] },
   { group: 'Промисловість', tools: ['get_blueprint_data', 'calculate_manufacturing_profit', 'discover_manufacturing_opportunities', 'compare_buy_vs_build', 'get_production_chain', 'calculate_refining_profit', 'compare_planetary_commodities', 'analyze_invention', 'analyze_reaction_profitability', 'analyze_logistics', 'compare_trade_hubs'] },
+  { group: 'Клон і флот', tools: ['get_clone_transition_report', 'get_alpha_skill_restrictions', 'get_skill_queue_analysis', 'get_fleet_overview', 'get_ship_fitting', 'get_ship_refit_candidates', 'get_omega_status'] },
+  { group: 'Капітал і знімок', tools: ['get_capital_breakdown', 'get_trading_experiments', 'get_snapshot_metadata'] },
   { group: 'Операції', tools: ['get_operations_journal', 'compare_activity_performance', 'get_operational_statistics', 'get_activity_profitability'] },
 ];
 
