@@ -1018,3 +1018,16 @@ p.small, .small { font-size: 13px; }
 .panel.start .empty.rich { padding-bottom: 14px; }
 .start-search { max-width: 620px; margin: 0 auto; width: 100%; }
 .start-search .search input { min-height: 52px; font-size: 17px; padding-inline: 16px; border-color: var(--accent-line); }
+
+/* ---------- operations feed, release list */
+.op-feed { list-style: none; display: grid; gap: 8px; }
+.op-row { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(100px, 1fr)) auto; gap: 6px 16px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--well); }
+.op-row > div { display: grid; gap: 2px; min-width: 0; }
+.op-actions { display: flex !important; gap: 6px; justify-content: end; }
+.releases { list-style: none; display: grid; gap: var(--gap); }
+.releases li.current > .panel { border-color: var(--accent-line); }
+@media (max-width: 760px) {
+  .op-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .op-main, .op-actions { grid-column: 1 / -1; }
+  .op-actions { justify-content: start; }
+}

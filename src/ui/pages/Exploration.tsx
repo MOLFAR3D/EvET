@@ -13,7 +13,7 @@ import { focusGasSite, operationStore, refQuery, sde } from '../../state/app';
 import { accountsStore, activeShip, activeSkillLevels, activeStore, characterStore } from '../../state/capsuleer';
 import { pilotName } from '../../state/pilot';
 import { createStore, localStore, useStore } from '../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Segmented, Select, SubNav } from '../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Segmented, Select, SubNav, PageHeader } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
 import { Loot } from './Loot';
 import { usePageExport } from '../AiExport';
@@ -36,10 +36,7 @@ export function Exploration({ arg }: { arg: string }) {
   usePageExport({ file: 'exploration', build: () => buildExport(q) });
   return (
     <div className={flying ? 'explore flying' : 'explore'}>
-      <div className="page-head">
-        <div><h1>Розвідка</h1>{!flying && <p>Введіть назву зі сканера або код червоточини: картка скаже, наскільки небезпечно, чи можна на Alpha і чи годиться ваш корабель.</p>}</div>
-        <button type="button" className={flying ? 'btn primary' : 'btn'} aria-pressed={flying} onClick={() => inFlightStore.set(!flying)} title="Лише пошук і картка, для телефону під час польоту">{flying ? 'Вийти з режиму польоту' : 'У польоті'}</button>
-      </div>
+      <PageHeader icon="exploration" title="Розвідка" lead={flying ? undefined : 'Введіть назву зі сканера або код червоточини: картка скаже, наскільки небезпечно, чи можна на Alpha і чи годиться ваш корабель.'} actions={<button type="button" className={flying ? 'btn primary' : 'btn'} aria-pressed={flying} onClick={() => inFlightStore.set(!flying)} title="Лише пошук і картка, для телефону під час польоту">{flying ? 'Вийти з режиму польоту' : 'У польоті'}</button>} />
       <section className="explore-find" aria-label="Що я знайшов">
         {!flying && <h2 className="part">1. Що я знайшов</h2>}
         <input type="search" className="ref-search" aria-label="Пошук сигнатури" placeholder="Назва сайту, код червоточини, підсистема злому" autoComplete="off" value={q} onChange={(e) => refQuery.set(e.target.value)} autoFocus={flying} />
@@ -76,7 +73,7 @@ function Results({ q }: { q: string }) {
   const total = r.sites.length + r.wormholes.length + r.other.length;
   const sig = SIGNATURES.find((s) => s.name.toLowerCase() === q.trim().toLowerCase());
   return (
-    <Panel title="Знайдено" side={<button type="button" className="link" onClick={() => refQuery.set('')}>Очистити</button>}>
+    <Panel icon="discover" title="Знайдено" side={<button type="button" className="link" onClick={() => refQuery.set('')}>Очистити</button>}>
       {sig && <SignatureCard s={sig} />}
       {total === 0 && !sig && (
         <Empty>
@@ -188,7 +185,7 @@ function Expedition() {
   const all = SURVIVAL.reduce((n, g) => n + g.items.length, 0);
   return (
     <div className="split">
-      <Panel title="Корабель і клон" side={<a className="link" href="#/operations">Записати виліт</a>}>
+      <Panel icon="fleet" title="Корабель і клон" side={<a className="link" href="#/operations">Записати виліт</a>}>
         <dl className="lines">
           <div><dt>Корабель</dt><dd>{ship ? `${ship.name}, ${fmtAge(Date.now() - ship.at)}` : <span className="dim">невідомо (потрібен вхід і дозвіл на місцезнаходження)</span>}</dd></div>
           <div><dt>Бонус до злому</dt><dd>{ship ? (bonus ? `+${bonus} virus strength` : 'немає') : '—'}</dd></div>
@@ -196,7 +193,7 @@ function Expedition() {
           {acc?.cloneState === 'alpha' && <div><dt>Межі Alpha</dt><dd>Hacking і Archaeology до III, лише аналізатори I, без Covert Ops. <a href="#/clone">Деталі</a></dd></div>}
         </dl>
       </Panel>
-      <Panel title="Мій вірус" side={<a className="link" href="#/exploration/hacking">Злом детально</a>}>
+      <Panel icon="bolt" title="Мій вірус" side={<a className="link" href="#/exploration/hacking">Злом детально</a>}>
         <div className="fields">
           <Select label="Аналізатор" value={v.analyzer} options={ANALYZERS.map((x, i) => [i, x.name] as const)} onChange={(analyzer) => virus.set({ ...v, analyzer })} />
           <NumberInput label="Риги T1 на coherence" whole max={3} value={v.rigs} onChange={(rigs) => virus.set({ ...v, rigs })} />
@@ -204,7 +201,7 @@ function Expedition() {
         <dl className="lines big"><div><dt>Coherence</dt><dd>{out.coherence}</dd></div><div><dt>Strength</dt><dd>{out.strength}</dd></div></dl>
         <p className="dim">{skills ? `Навичка ${level} з ESI (${skills.who}).` : `Навичка ${level}: введена на вкладці «Злом», персонажа не підключено.`} {ship ? 'Бонус корабля з поточного корабля.' : ''}</p>
       </Panel>
-      <Panel title="Чекліст" side={<a className="link" href="#/exploration/survival">{checked.length} з {all}</a>}>
+      <Panel icon="ok" title="Чекліст" side={<a className="link" href="#/exploration/survival">{checked.length} з {all}</a>}>
         <ul className="tips">{SURVIVAL.flatMap((g) => g.items).filter((i) => i.level === 'danger').slice(0, 5).map((i) => <li key={i.title}><b>{i.title}.</b> {i.text}</li>)}</ul>
       </Panel>
     </div>
@@ -288,7 +285,7 @@ function Sites() {
       {groups.map(([group, list]) => (
         <Panel key={group} title={group} side={<span className="dim">{list.length}</span>}><div className="refs two">{list.map((s) => <SiteRow key={s.id} s={s} />)}</div></Panel>
       ))}
-      {groups.length === 0 && <Panel><Empty>За цими умовами сайтів у довіднику немає.</Empty></Panel>}
+      {groups.length === 0 && <Panel><Empty icon="exploration">За цими умовами сайтів у довіднику немає.</Empty></Panel>}
       <Sources ids={['sites', 'siteList', 'ghost', 'cache']}>Фракція в назві піратського сайту завжди місцева: Angel, Blood Raider, Guristas, Sansha, Serpentis. Вікі згадує нерозібране повідомлення про NPC на «спокійному» сайті, тож тримайте вихід напоготові.</Sources>
     </>
   );

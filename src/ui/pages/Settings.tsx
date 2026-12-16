@@ -181,7 +181,8 @@ export function Settings() {
 
   return (
     <>
-      <div className="page-head"><h1>Налаштування</h1><ModeSwitch page="settings" /></div>
+      <PageHeader icon="settings" title="Налаштування" lead="Торговий профіль, податки, вигляд і резервна копія. Усе зберігається лише в цьому браузері." actions={<ModeSwitch page="settings" />} />
+      <h2 className="part">Торгівля</h2>
       <div className="split">
         <Panel title="Торговий профіль">
           <div className="fields">
@@ -231,6 +232,7 @@ export function Settings() {
         </Panel>
       </div>
       </ExpertOnly>
+      <h2 className="part">Вигляд і застосунок</h2>
       <div className="split">
         <Panel title="Вигляд">
           <label className="check"><input type="checkbox" checked={s.fullNumbers} onChange={(e) => set({ fullNumbers: e.target.checked })} /> Повні суми замість скорочених (30 000 000 замість 30 млн)</label>
@@ -246,6 +248,7 @@ export function Settings() {
         </Panel>
         </ExpertOnly>
       </div>
+      <h2 className="part">Дані</h2>
       <Panel title="Резервна копія">
         <p>Усі дані зберігаються лише в цьому браузері. Очищення даних сайту їх знищить, тож час від часу зберігайте копію.</p>
         <div className="row wrap">

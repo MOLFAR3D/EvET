@@ -9,7 +9,7 @@ import { budgetStore, clock, journalStore, ledgerNotesStore, operationStore, sde
 import { accountsStore, activeStore, characterStore, costMethodStore, omegaStore } from '../../state/capsuleer';
 import { cloneSettings, loadPilotData, pilotDataStore } from '../../state/pilot';
 import { localStore, useStore } from '../../state/store';
-import { CopyButton, download, Panel, Stat } from '../components';
+import { CopyButton, download, Panel, Stat, PageHeader, Metric } from '../components';
 
 interface NeuralPrefs { profile: SnapshotProfile | 'custom'; categories: ShareCategory[]; hidePlaces: boolean; lastExport: number | null; serverPath: string; snapshotPath: string }
 const ALL = Object.keys(SHARE_LABELS) as ShareCategory[];
@@ -55,8 +55,12 @@ export function Neural() {
   const toolCount = NEURAL_TOOLS.reduce((n, g) => n + g.tools.length, 0);
   return (
     <>
-      <h1>Neural Link</h1>
-      <p className="dim">Neural Link дає Claude, ChatGPT та іншим ШІ-клієнтам із підтримкою MCP читати дані NEXORA напряму, без скріншотів і ручних файлів. Сервер працює на вашому комп'ютері й нічого не змінює в грі. Платний API моделей для цього не потрібен.</p>
+      <PageHeader icon="neural" title="Neural Link" lead="Ваш ШІ-помічник (Claude, ChatGPT та інші з MCP) читає дані NEXORA напряму. Сервер працює на вашому комп'ютері й нічого не змінює в грі." />
+      <div className="metrics">
+        <Metric icon="neural" label="Знімок для ШІ" tone={p.lastExport ? 'accent' : 'amber'} note={p.lastExport ? fmtDateTime(p.lastExport) : 'збережіть знімок нижче'}>{p.lastExport ? fmtAge(Date.now() - p.lastExport) : 'ще немає'}</Metric>
+        <Metric icon="bolt" label="Інструментів для ШІ" note="лише читання">{toolCount}</Metric>
+        <Metric icon="settings" label="Сервер" note="Node.js 20+, один файл">на вашому ПК</Metric>
+      </div>
       <div className="split">
         <Panel title="1. Що дозволено ШІ">
           <div className="row wrap">
@@ -90,7 +94,8 @@ export function Neural() {
           <p><b>Шаблони</b>: <span className="dim">{NEURAL_PROMPTS.join(', ')}</span></p>
         </Panel>
       </div>
-      <Panel title="2. Сервер на комп'ютері">
+      <details className="fold">
+        <summary><b>2. Сервер на комп'ютері</b> <span className="dim">встановити один раз</span></summary>
         <ol>
           <li>Встановіть Node.js 20 або новіший з nodejs.org.</li>
           <li>Завантажте сервер: <a href="./mcp/nexora-mcp.mjs" download="nexora-mcp.mjs">nexora-mcp.mjs</a> (один файл, близько 7 МБ, джерельний код у теці <code>mcp/</code> репозиторію).</li>
@@ -100,8 +105,9 @@ export function Neural() {
           <div className="field"><label>Шлях до nexora-mcp.mjs<input value={p.serverPath} onChange={(e) => set({ serverPath: e.target.value.slice(0, 300) })} /></label></div>
           <div className="field"><label>Шлях до nexora-snapshot.json<input value={p.snapshotPath} onChange={(e) => set({ snapshotPath: e.target.value.slice(0, 300) })} /></label></div>
         </div>
-      </Panel>
-      <Panel title="3. Підключення клієнта">
+      </details>
+      <details className="fold">
+        <summary><b>3. Підключення клієнта</b> <span className="dim">Claude Desktop, Claude Code, інші клієнти MCP</span></summary>
         <p className="dim">Інструкції нижче відповідають специфікації MCP 2025-11-25. Сервер перевірено справжнім клієнтом MCP через stdio і HTTP. Підключення до конкретних програм Claude чи ChatGPT з NEXORA не перевірено.</p>
         <h3>Claude Desktop (Windows, macOS)</h3>
         <p className="dim">Settings → Developer → Edit Config відкриває <code>claude_desktop_config.json</code>. Додайте блок і перезапустіть Claude Desktop.</p>
@@ -120,14 +126,15 @@ export function Neural() {
         {token && <pre className="code">{`NEXORA_MCP_TOKEN=${token} node "${p.serverPath}" --http 8765 --snapshot "${p.snapshotPath}"\n# адреса: http://127.0.0.1:8765/mcp, заголовок Authorization: Bearer <токен>`}</pre>}
         <h3>ChatGPT і вебверсії, телефони</h3>
         <p className="notice warn">ChatGPT та вебверсії ШІ підключають лише віддалені MCP-сервери з публічною адресою HTTPS. Сервер на вашому комп'ютері їм недоступний, а телефони не запускають локальних серверів. Виставити приватні дані персонажа в інтернет можна лише з власним сервером і входом, а це платний хостинг, тому NEXORA цього не робить. Замість цього: Claude Desktop або інший локальний клієнт MCP. Підключення цих продуктів з NEXORA не перевірено.</p>
-      </Panel>
-      <Panel title="Відкликати доступ">
+      </details>
+      <details className="fold">
+        <summary><b>Відкликати доступ</b></summary>
         <ul>
           <li>Видаліть файл знімка або збережіть новий, знявши всі позначки, крім потрібних: сервер перечитує файл при кожному запиті.</li>
           <li>Приберіть блок <code>nexora</code> з налаштувань клієнта або зупиніть процес сервера.</li>
           <li>Токен режиму HTTP діє, доки сервер запущений з ним. Новий запуск з іншим токеном скасовує старий.</li>
         </ul>
-      </Panel>
+      </details>
     </>
   );
 }

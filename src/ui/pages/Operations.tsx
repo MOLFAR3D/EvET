@@ -6,7 +6,7 @@ import { clock, operationStore, toast } from '../../state/app';
 import { activeStore, characterStore } from '../../state/capsuleer';
 import { typeName } from '../../state/industry';
 import { useStore } from '../../state/store';
-import { Badge, Confirm, Dialog, Empty, Isk, NumberInput, Panel, Select, RoiTerm } from '../components';
+import { Badge, Confirm, Dialog, Empty, Isk, NumberInput, Panel, Select, RoiTerm, PageHeader, Metric } from '../components';
 
 const INDUSTRY: ReadonlySet<OperationKind> = new Set(['manufacturing', 'refining', 'planetary', 'research', 'invention', 'reactions', 'logistics']);
 const toLocal = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -64,10 +64,18 @@ export function Operations() {
   };
   return (
     <>
-      <h1>Журнал операцій</h1>
-      <div className="quick"><button type="button" className="btn primary" onClick={() => setEdit(emptyOperation('ore', now))}>Додати операцію</button>
-        {freshJobs.length > 0 && <button type="button" className="btn" onClick={addJobs} title="Завершені роботи з синхронізованих даних персонажа. Відомий лише збір за роботу.">Додати завершені промислові роботи ({freshJobs.length})</button>}</div>
-      <Panel title="Що приносить більше за годину">
+      <PageHeader icon="operations" title="Журнал операцій" lead="Ваші вильоти, видобуток, торгівля й виробництво: скільки кожне принесло за годину." actions={<>
+        {freshJobs.length > 0 && <button type="button" className="btn" onClick={addJobs} title="Завершені роботи з синхронізованих даних персонажа. Відомий лише збір за роботу.">Додати промислові роботи ({freshJobs.length})</button>}
+        <button type="button" className="btn primary" onClick={() => setEdit(emptyOperation('ore', now))}>Додати операцію</button></>} />
+      {summary.total.count > 0 && (
+        <div className="metrics">
+          <Metric icon="net" label="Чистий результат" tone={summary.total.net < 0 ? 'neg' : 'pos'} note={`${summary.total.count} завершених операцій`}><Isk v={summary.total.net} signed /></Metric>
+          <Metric icon="bolt" label="За годину в середньому" tone="accent" note={`${summary.total.hours.toFixed(1)} год загалом`}><Isk v={summary.total.netPerHour} signed /></Metric>
+          <Metric icon="income" label="Найкраще за годину" note={summary.kinds[0] ? OPERATION_LABELS[summary.kinds[0].kind] : '—'}><Isk v={summary.kinds[0]?.netPerHour ?? null} signed /></Metric>
+          {summary.running > 0 && <Metric icon="info" label="Ще триває" note="не входять у порівняння">{summary.running}</Metric>}
+        </div>
+      )}
+      <Panel icon="trading" title="Що приносить більше за годину">
         {summary.kinds.length ? (
           <div className="table-scroll"><table className="grid">
             <thead><tr><th>Діяльність</th><th>Записів</th><th>Годин</th><th>Чистий результат</th><th>ISK за годину</th><th>Втрати</th><th>Увага</th><th>Небезпека</th><th>Задоволення</th></tr></thead>
@@ -76,28 +84,28 @@ export function Operations() {
                 <td className="num">{k.attention?.toFixed(1) ?? '—'}</td><td className="num">{k.danger?.toFixed(1) ?? '—'}</td><td className="num">{k.enjoyment?.toFixed(1) ?? '—'}</td></tr>
             ))}</tbody>
           </table></div>
-        ) : <Empty>Завершених операцій ще немає.</Empty>}
-        {summary.running > 0 && <p className="dim">Ще триває: {summary.running}. Вони не входять у порівняння.</p>}
+        ) : <Empty icon="operations" title="Завершених операцій ще немає" action={<button type="button" className="btn primary" onClick={() => setEdit(emptyOperation('ore', now))}>Додати операцію</button>}><p>Запишіть виліт, видобуток чи торгову угоду: час, витрати й результат. NEXORA порівняє, що вигідніше за годину. Торгові цикли з гаманця можна записати на сторінці «Фінанси».</p></Empty>}
       </Panel>
-      <Panel title={`Записи: ${list.length}`} side={<Select label="Діяльність" value={kind} options={[['all', 'Усі'], ...OPERATION_KINDS.map((k) => [k, OPERATION_LABELS[k]] as const)]} onChange={setKind} />}>
+      <Panel icon="journal" title={`Записи: ${list.length}`} side={<Select label="Діяльність" value={kind} options={[['all', 'Усі'], ...OPERATION_KINDS.map((k) => [k, OPERATION_LABELS[k]] as const)]} onChange={setKind} />}>
         {shown.length ? (
-          <div className="table-scroll tall"><table className="grid">
-            <thead><tr><th>Початок</th><th>Діяльність</th><th>Корабель, місце</th><th>Чистий</th><th><RoiTerm /></th><th>За годину</th><th /></tr></thead>
-            <tbody>{shown.map((o) => {
-              const r = operationResult(o);
-              const roi = o.capital > 0 ? ratioIsk(r.net, o.capital) : null;
-              return (
-                <tr key={o.id}>
-                  <td>{fmtDateTime(o.start)}{o.end === null && <Badge tone="info">триває</Badge>}{o.syncKey && <Badge tone="ok" title="Записано з синхронізованого гаманця">ESI</Badge>}</td>
-                  <td>{OPERATION_LABELS[o.kind]}{o.output && <small className="dim"> {o.output}</small>}</td>
-                  <td>{[o.ship, o.location].filter(Boolean).join(', ') || '—'}</td>
-                  <td><Isk v={r.net} signed /></td><td>{roi === null ? '—' : fmtPct(roi * 100)}</td><td><Isk v={r.netPerHour} signed /></td>
-                  <td><button type="button" className="btn small" onClick={() => setEdit(o)}>Змінити</button> <button type="button" className="btn small danger" onClick={() => setDrop(o)}>Видалити</button></td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-        ) : <Empty>Записів немає.</Empty>}
+          <ul className="op-feed">{shown.map((o) => {
+            const r = operationResult(o);
+            const roi = o.capital > 0 ? ratioIsk(r.net, o.capital) : null;
+            return (
+              <li key={o.id} className="op-row">
+                <div className="op-main">
+                  <b>{OPERATION_LABELS[o.kind]}{o.output && <span className="dim"> · {o.output}</span>}</b>
+                  <small className="dim">{fmtDateTime(o.start)}{[o.ship, o.location].filter(Boolean).length ? ` · ${[o.ship, o.location].filter(Boolean).join(', ')}` : ''}</small>
+                  <span>{o.end === null && <Badge tone="info">триває</Badge>}{o.syncKey && <Badge tone="ok" title="Записано з синхронізованого гаманця">ESI</Badge>}</span>
+                </div>
+                <div className="op-num"><small className="dim">Чистий</small><Isk v={r.net} signed /></div>
+                <div className="op-num"><small className="dim">За годину</small><Isk v={r.netPerHour} signed /></div>
+                <div className="op-num"><small className="dim"><RoiTerm /></small><span className="num">{roi === null ? '—' : fmtPct(roi * 100)}</span></div>
+                <div className="op-actions"><button type="button" className="btn small" onClick={() => setEdit(o)}>Змінити</button><button type="button" className="btn small danger" onClick={() => setDrop(o)}>Видалити</button></div>
+              </li>
+            );
+          })}</ul>
+        ) : <Empty icon="operations">{list.length ? 'Записів цієї діяльності немає.' : 'Записів ще немає.'}</Empty>}
       </Panel>
       {edit && <OperationForm op={edit} onSave={save} onClose={() => setEdit(null)} />}
       {drop && (
