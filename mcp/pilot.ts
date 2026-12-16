@@ -3,7 +3,7 @@
 // public/capsuleer.json. Read-only like the rest of the server.
 import type { z as Z } from 'zod';
 import { capitalBreakdown, effectiveBudget } from '../src/core/capital';
-import { ACTIVITY_LABELS, ACTIVITY_NOTES, buildLedger, CONFIDENCE_LABELS, DISPOSITION_LABELS, ledgerCapital, MOVE_LABELS, PROVENANCE_LABELS, reconcileInventory, resultsByActivity, TRADE_STATUS_LABELS, type TradeCycle } from '../src/core/ledger';
+import { ACTIVITY_LABELS, ACTIVITY_NOTES, buildLedger, CONFIDENCE_LABELS, DISPOSITION_LABELS, ledgerCapital, MOVE_LABELS, PROVENANCE_LABELS, reconcileInventory, resultsByActivity, TRADE_STATUS_LABELS, type TradeCycle, type InventoryRow, type Ledger } from '../src/core/ledger';
 import { FEE_LINK_LABELS } from '../src/core/fees';
 import { itemClassOf } from '../src/core/pilotData';
 import { periodRange } from '../src/core/wallet';
@@ -30,7 +30,10 @@ export interface PilotDeps {
 const SCENARIOS: Scenario[] = ['current', 'alpha', 'omega'];
 const ALPHA_SOURCE_NOTE = 'Alpha limits: CCP static data (cloneGrades), the same for every race. Trained skill points are never lost on Alpha; levels above the limit stop working until Omega returns.';
 
-export function registerPilot(d: PilotDeps): void {
+/** The financial engine for one character of the snapshot, shared with the older wallet tools. */
+export interface PilotApi { ledgerFor: (c: SnapshotCharacter) => { ledger: Ledger; inventory: InventoryRow[] } | null }
+
+export function registerPilot(d: PilotDeps): PilotApi {
   const { tool, z, Problem } = d;
   const who = z.string().max(100).optional().describe('Character name or id from the snapshot. Default: the first one.');
   const data = (): PilotData => {
@@ -244,4 +247,5 @@ export function registerPilot(d: PilotDeps): void {
       daysLeft: left === null ? null : Math.max(0, Math.floor(left / 86_400_000)), expired: left !== null && left <= 0, goal: s.omega,
     };
   });
+  return { ledgerFor };
 }

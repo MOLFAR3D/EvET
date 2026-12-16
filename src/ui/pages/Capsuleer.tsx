@@ -4,7 +4,9 @@ import type { Account, CharacterData, CloneState } from '../../core/capsuleer';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty, plural } from '../../core/format';
 import { omegaProgress, plexInAssets, PLEX_REGION_ID, PLEX_TYPE_ID } from '../../core/omega';
 import { competitionFor, FLAG_LABELS, summarizePortfolio, viewOrder, type Competition } from '../../core/portfolio';
-import { METHOD_LABELS, realizedBetween, reconcile } from '../../core/reconcile';
+import { METHOD_LABELS } from '../../core/reconcile';
+import { CONFIDENCE_LABELS, heldUnitCosts, tradingBetween } from '../../core/ledger';
+import { useLedger } from '../../state/ledger';
 import { groupsOf, isClientId, SCOPE_GROUPS } from '../../core/sso';
 import { balanceSeries, PERIOD_LABELS, periodRange, summarizeWallet, type PeriodId } from '../../core/wallet';
 import { regionOrders } from '../../data/character';
@@ -237,10 +239,10 @@ export function Wallet() {
     const oldest = journal.length ? Math.min(...journal.map((e) => e.date)) : null;
     return summarizeWallet(journal, range.from, range.to, oldest);
   }, [journal, range.from, range.to]);
-  const rec = useMemo(() => (data?.transactions && journal ? reconcile(data.transactions.value, journal, method) : null), [data?.transactions, journal, method]);
+  const built = useLedger(data);
   if (!acc || !data) return <><h1>Гаманець</h1><NeedCharacter /></>;
   if (!data.journal && !data.balance) return <><h1>Гаманець</h1><SyncBar acc={acc} />{acc.scopes.includes('esi-wallet.read_character_wallet.v1') ? <Empty>Дані гаманця ще не синхронізовано.</Empty> : <NeedCharacter group="wallet" />}</>;
-  const realized = rec ? realizedBetween(rec, range.from, range.to) : null;
+  const realized = built ? tradingBetween(built.ledger, range.from, range.to) : null;
   const series = journal ? balanceSeries(journal) : [];
   return (
     <>
@@ -269,11 +271,13 @@ export function Wallet() {
             <p className="dim">Продаж повертає гроші, вкладені в товар раніше, тому він не є прибутком. Прибуток від торгівлі рахується окремо, праворуч.</p>
           </Panel>
           <Panel title="Реалізований прибуток торгівлі" side={<a className="link" href="#/trading">Деталі</a>}>
-            <dl className="stats">
-              <Stat label="Після податку, до брокерських" note={`${METHOD_LABELS[method].split(':')[0]}, угод ${realized?.sales ?? 0}`}><Isk v={realized?.realized ?? null} signed /></Stat>
-              <Stat label="Брокерські за період"><Isk v={summary.lines.find((l) => l.kind === 'broker')?.out ?? 0} /></Stat>
-              <Stat label="Продажі без відомої купівлі" note="прибуток для них не рахується" tone={realized?.unmatched ? 'neg' : undefined}>{realized?.unmatched ?? 0}</Stat>
-            </dl>
+            {realized ? (
+              <dl className="stats">
+                <Stat label="Після податку й брокерських" note={`${METHOD_LABELS[method].split(':')[0]}, циклів ${realized.cycles}`}><Isk v={realized.net} signed /></Stat>
+                <Stat label="Довіра"><Badge tone={realized.confidence === 'confirmed' ? 'ok' : 'warn'}>{CONFIDENCE_LABELS[realized.confidence]}</Badge></Stat>
+              </dl>
+            ) : <p className="dim">У періоді немає продажів зареєстрованої торгівлі.</p>}
+            <p className="dim">Лише зареєстрована торгівля, той самий розрахунок, що на сторінці «Фінанси». Звичайні продажі не є торговим прибутком.</p>
           </Panel>
         </div>
       )}
@@ -305,7 +309,6 @@ export function Portfolio() {
   const autoSync = useStore(autoSyncStore);
   const now = useStore(clock);
   const s = useStore(settingsStore);
-  const method = useStore(costMethodStore);
   const [market, setMarket] = useState<{ orders: Map<string, EsiOrder[]>; at: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const orders = useMemo(() => data?.orders?.value ?? [], [data?.orders]);
@@ -342,11 +345,8 @@ export function Portfolio() {
     const t = setInterval(run, MARKET_REFRESH_MS);
     return () => clearInterval(t);
   }, [keyText, autoSync]);
-  const costs = useMemo(() => {
-    const m = new Map<number, number>();
-    if (data?.transactions && data.journal) for (const t of reconcile(data.transactions.value, data.journal.value, method).types) if (t.openQty > 0) m.set(t.typeId, t.openCost / t.openQty);
-    return m;
-  }, [data?.transactions, data?.journal, method]);
+  const built = useLedger(data);
+  const costs = useMemo(() => (built ? heldUnitCosts(built.ledger) : new Map<number, number>()), [built]);
   if (!acc || !data) return <><h1>Мої ордери</h1><NeedCharacter /></>;
   if (!data.orders) return <><h1>Мої ордери</h1><SyncBar acc={acc} />{acc.scopes.includes('esi-markets.read_character_orders.v1') ? <Empty>Ордери ще не синхронізовано.</Empty> : <NeedCharacter group="market" />}</>;
   const mine = new Set(orders.map((o) => o.orderId));

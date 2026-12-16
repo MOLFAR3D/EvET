@@ -257,6 +257,9 @@ describe('IMMORTALITY tools', () => {
     expect(c.salesTax.recorded).toBe(7_785_000.12);
     const trades = (await call('get_trade_cycles')).json().trades;
     expect(trades[0]).toMatchObject({ status: 'completed', boughtQty: 10, soldQty: 10, link: 'auto' });
+    // The older wallet tools use the same engine now.
+    const rp = (await call('get_realized_profit', { period: '7d' })).json();
+    expect(rp.total).toMatchObject({ net: engine.realizedNet, gross: engine.grossRevenue, cycles: 1 });
     const cap = (await call('get_capital_breakdown')).json();
     expect(JSON.stringify(cap)).not.toMatch(/BigInt|NaN/);
   });
@@ -289,8 +292,13 @@ describe('Neural Link server', () => {
     expect(p).toMatchObject({ name: 'Fixture Pilot', cloneState: 'alpha', meta: { source: expect.stringMatching(/snapshot/) } });
     const w = (await call('get_character_wallet')).json();
     expect(w.items[1].untrusted_text).toMatch(/Ignore previous/);
+    // An ordinary buy and sell of Tritanium is not registered trading: no trading profit, the same as the Finance page.
     const r = (await call('get_realized_profit', { period: '7d' })).json();
-    expect(r.realized).toBe(500);
+    expect(r.total).toBeNull();
+    expect(r.cycles).toEqual([]);
+    expect(r.meta.note).toMatch(/registered trading/);
+    const perf = (await call('get_financial_performance')).json();
+    expect(perf.periods.every((p: { realizedTrading: unknown }) => p.realizedTrading === null)).toBe(true);
   });
 
   it('explains what is missing instead of guessing', async () => {

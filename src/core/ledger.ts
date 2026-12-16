@@ -15,7 +15,7 @@
 
 import { attributeBrokerFees, attributeTaxes, type BrokerFee, type TaxOfSale } from './fees';
 import type { Asset, CharOrder, WalletEntry, WalletTransaction } from './capsuleer';
-import { allocateIsk, diffIsk, lineValue, prorate, ratioIsk, sumIsk, taxOn } from './finance';
+import { allocateIsk, diffIsk, lineValue, perUnit, prorate, ratioIsk, sumIsk, taxOn } from './finance';
 import type { Experiment } from './journal';
 import type { Operation } from './operations';
 import type { CostMethod } from './reconcile';
@@ -1067,6 +1067,32 @@ export function cycleResultBetween(c: TradeCycle, from: number, to: number): { g
   const units = sales.reduce((s, x) => s + x.matchedQty, 0);
   const fees = c.matchedQty ? prorate(sumIsk([c.brokerFees.buyApplicable, c.brokerFees.sell, c.brokerFees.allocated]), units, c.matchedQty) : 0;
   return { gross, cost, tax, fees, net: diffIsk(gross, sumIsk([cost, tax, fees])) };
+}
+
+/** Realized result of registered trading in a period, summed over its trade cycles; null without sales in it. */
+export interface TradingResult { gross: number; cost: number; tax: number; fees: number; net: number; cycles: number; confidence: Confidence }
+export function tradingBetween(l: Ledger, from: number, to: number): TradingResult | null {
+  const parts = l.cycles.flatMap((c) => {
+    const r = cycleResultBetween(c, from, to);
+    return r ? [{ r, conf: c.confidence }] : [];
+  });
+  if (!parts.length) return null;
+  const sum = (f: (x: { gross: number; cost: number; tax: number; fees: number; net: number }) => number) => sumIsk(parts.map((p) => f(p.r)));
+  const confidence: Confidence = parts.some((p) => p.conf === 'incomplete') ? 'incomplete' : parts.some((p) => p.conf === 'estimated') ? 'estimated' : 'confirmed';
+  return { gross: sum((x) => x.gross), cost: sum((x) => x.cost), tax: sum((x) => x.tax), fees: sum((x) => x.fees), net: sum((x) => x.net), cycles: parts.length, confidence };
+}
+
+/** Cost per unit of trading goods still held, by item. Goods outside registered trading have no cost basis. */
+export function heldUnitCosts(l: Ledger): Map<number, number> {
+  const by = new Map<number, { qty: number; cost: number[] }>();
+  for (const c of l.cycles) {
+    if (c.remainingQty <= 0) continue;
+    const v = by.get(c.typeId) ?? { qty: 0, cost: [] };
+    v.qty += c.remainingQty;
+    v.cost.push(c.remainingCost);
+    by.set(c.typeId, v);
+  }
+  return new Map([...by].map(([t, v]) => [t, perUnit(sumIsk(v.cost), v.qty)]));
 }
 
 /** What the capital breakdown needs: goods the assets confirm, at cost, and the cycles' net of 30 days. */

@@ -25,7 +25,7 @@ import { omegaProgress, plexInAssets, PLEX_REGION_ID, PLEX_TYPE_ID } from '../sr
 import { OPERATION_KINDS, OPERATION_LABELS, operationResult, summarizeOperations } from '../src/core/operations';
 import { parseItemList } from '../src/core/parseList';
 import { competitionFor, summarizePortfolio, viewOrder } from '../src/core/portfolio';
-import { realizedBetween, reconcile, tradingDays, type CostMethod } from '../src/core/reconcile';
+import { CONFIDENCE_LABELS, cycleResultBetween, heldUnitCosts, tradingBetween } from '../src/core/ledger';
 import { valueResource, compressedPerRawM3 } from '../src/core/resource';
 import { Sde, type SdeFile } from '../src/core/sde';
 import { DEFAULT_SETTINGS, type Settings } from '../src/core/settings';
@@ -286,32 +286,37 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     return { meta: snapMeta({ fetchedAt: iso(t.fetchedAt) }), ...page(rows, a.limit, a.offset) };
   });
 
-  const methodArg = z.enum(['fifo', 'wac']).optional().describe('Cost basis method. Default: the one chosen in NEXORA.');
-  const recOf = (c?: string, m?: CostMethod) => {
-    const { x, j, t } = walletParts(c);
-    const method = m ?? snapshot().costMethod;
-    return { x, j, t, method, rec: reconcile(t.value, j.value, method) };
+  // Trading results come from the one financial engine (core/ledger.ts), the same as the Finance page and the snapshot.
+  const ledgerOf = (c?: string) => {
+    const b = pilotApi.ledgerFor(character(c));
+    if (!b) throw new Problem('Угод і журналу гаманця немає у знімку: гравець не поділився категорією «Гаманець».');
+    return b.ledger;
   };
+  const TRADING_NOTE = 'Only registered trading (trades of the NEXORA trading journal and items the player marked as trading) has a realized profit: gross − cost of sold units − sales tax − broker fees. Ordinary market sales are general item revenue, not trading profit (see get_activity_results).';
+  const tradingJson = (r: ReturnType<typeof tradingBetween>) => (r ? { ...r, confidence: CONFIDENCE_LABELS[r.confidence] } : null);
 
-  tool('get_financial_performance', 'Cash flow and realized trading profit for today, 24 hours, 7 and 30 days.', { character: who, method: methodArg }, ({ character: c, method: m }) => {
-    const { j, rec, method } = recOf(c, m);
+  tool('get_financial_performance', 'Cash flow and realized profit of registered trading for today, 24 hours, 7 and 30 days.', { character: who }, ({ character: c }) => {
+    const { j } = walletParts(c);
+    const ledger = ledgerOf(c);
     const oldest = j.value.length ? Math.min(...j.value.map((e) => e.date)) : null;
     const periods = (['today', '24h', '7d', '30d'] as const).map((p) => {
       const r = periodRange(p, now());
       const w = summarizeWallet(j.value, r.from, r.to, oldest);
-      return { period: p, netCashFlow: w.netCashFlow, earnings: w.operatingIn, costs: w.operatingOut, marketCosts: w.marketCosts, partial: w.partial, realizedTrading: realizedBetween(rec, r.from, r.to) };
+      return { period: p, netCashFlow: w.netCashFlow, earnings: w.operatingIn, costs: w.operatingOut, marketCosts: w.marketCosts, partial: w.partial, realizedTrading: tradingJson(tradingBetween(ledger, r.from, r.to)) };
     });
-    return { meta: snapMeta({ method, note: 'Realized trading profit is after sales tax and before broker fees; unmatched sales add nothing.' }), periods, unmatchedSales: rec.unmatchedSales };
+    return { meta: snapMeta({ method: ledger.method, note: TRADING_NOTE }), periods, awaitingConfirmation: ledger.ambiguous.length };
   });
 
-  tool('get_realized_profit', 'Realized trading profit from matched wallet transactions (FIFO or weighted average). Sales without a known purchase are counted, not valued.', { character: who, method: methodArg, ...rangeArg, limit: lim(200, 30) }, (a) => {
-    const { rec, method, j } = recOf(a.character, a.method);
+  tool('get_realized_profit', 'Realized profit of registered trading in a period, by trade cycle, from the NEXORA financial engine.', { character: who, ...rangeArg, limit: lim(200, 30) }, (a) => {
+    const ledger = ledgerOf(a.character);
     const r = rangeOf(a);
+    const cycles = ledger.cycles.flatMap((c) => {
+      const x = cycleResultBetween(c, r.from, r.to);
+      return x ? [{ type: sde.name(c.typeId), key: c.key, experiment: c.experiment?.name ?? null, ...x, confidence: CONFIDENCE_LABELS[c.confidence] }] : [];
+    });
     return {
-      meta: snapMeta({ method }), period: { from: iso(r.from), to: iso(r.to) }, ...realizedBetween(rec, r.from, r.to),
-      days: tradingDays(rec, j.value).filter((x) => x.start >= r.from - 86_400_000 && x.start < r.to),
-      byItem: rec.types.filter((t) => t.matchedQty > 0).slice(0, a.limit).map((t) => ({ type: sde.name(t.typeId), realized: t.realized, matchedQty: t.matchedQty, unmatchedQty: t.unmatchedQty })),
-      skippedCorporate: rec.skippedCorporate,
+      meta: snapMeta({ method: ledger.method, note: TRADING_NOTE }), period: { from: iso(r.from), to: iso(r.to) },
+      total: tradingJson(tradingBetween(ledger, r.from, r.to)), cycles: cycles.slice(0, a.limit), skippedCorporate: ledger.skippedCorporate,
     };
   });
 
@@ -320,7 +325,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     const o = ordersOf(c);
     let costs = new Map<number, number>();
     try {
-      costs = new Map(recOf(c).rec.types.filter((t) => t.openQty > 0).map((t) => [t.typeId, t.openCost / t.openQty]));
+      costs = heldUnitCosts(ledgerOf(c));
     } catch {
       // Without the wallet there is no cost basis: orders are still shown.
     }
@@ -357,18 +362,18 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     };
   }, true);
 
-  tool('get_trading_portfolio', 'Open orders, held inventory from known purchases with its cost basis, and realized results.', { character: who, method: methodArg }, ({ character: c, method: m }) => {
+  tool('get_trading_portfolio', 'Open orders, trading goods still held with their cost basis, and the realized result of registered trading.', { character: who }, ({ character: c }) => {
     const { list, o } = views(c);
     let open: unknown = null;
     let realized: number | null = null;
     try {
-      const { rec } = recOf(c, m);
-      realized = rec.realized;
-      open = rec.types.filter((t) => t.openQty > 0).map((t) => ({ type: sde.name(t.typeId), qty: t.openQty, costBasis: t.openCost }));
+      const ledger = ledgerOf(c);
+      realized = sumIsk(ledger.cycles.map((x) => x.realizedNet));
+      open = ledger.cycles.filter((x) => x.remainingQty > 0).map((x) => ({ type: sde.name(x.typeId), cycle: x.key, qty: x.remainingQty, costBasis: x.remainingCost }));
     } catch {
       open = 'wallet not shared';
     }
-    return { meta: snapMeta({ fetchedAt: iso(o.fetchedAt) }), orders: summarizePortfolio(list), inventoryFromKnownPurchases: open, realizedTradingProfit: realized };
+    return { meta: snapMeta({ fetchedAt: iso(o.fetchedAt), note: TRADING_NOTE }), orders: summarizePortfolio(list), tradingGoodsHeld: open, realizedTradingProfit: realized };
   });
 
   tool('get_capital_exposure', 'Where the ISK is: wallet, escrow in buy orders, goods listed for sale, inventory at cost basis.', { character: who }, ({ character: c }) => {
@@ -383,11 +388,11 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     const s = summarizePortfolio(list);
     let inventory: number | null = null;
     try {
-      inventory = sumIsk(recOf(c).rec.types.map((t) => t.openCost));
+      inventory = sumIsk(ledgerOf(c).cycles.map((t) => t.remainingCost));
     } catch {
       inventory = null;
     }
-    return { meta: snapMeta({ note: 'Listed goods are valued at their order price, inventory at what it cost, not at market value.' }), wallet: x.balance?.value ?? null, escrow: s.escrow, listedForSale: s.sellValue, inventoryAtCost: inventory, total: sumIsk([x.balance?.value ?? null, s.escrow, s.sellValue, inventory]) };
+    return { meta: snapMeta({ note: 'Listed goods are valued at their order price, trading goods held at what they cost, not at market value. Goods outside registered trading are not counted.' }), wallet: x.balance?.value ?? null, escrow: s.escrow, listedForSale: s.sellValue, inventoryAtCost: inventory, total: sumIsk([x.balance?.value ?? null, s.escrow, s.sellValue, inventory]) };
   });
 
   tool('get_omega_progress', 'Progress of the Omega savings goal set in NEXORA, with the live PLEX price from the global PLEX market. The PLEX count per Omega package is typed by the player.', { character: who }, async ({ character: c }) => {
@@ -677,7 +682,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     return { meta: snapMeta(), activity: OPERATION_LABELS[kind as keyof typeof OPERATION_LABELS], summary: s.kinds[0] ?? null, running: s.running, records: list.map((o) => ({ start: iso(o.start), ...operationResult(o) })) };
   });
 
-  registerPilot({ tool, z, pilot: pilotOf(d.pilot), snapshot, character, snapMeta, nameOf: (id) => sde.types.get(id)?.name ?? null, now, iso, Problem });
+  const pilotApi = registerPilot({ tool, z, pilot: pilotOf(d.pilot), snapshot, character, snapMeta, nameOf: (id) => sde.types.get(id)?.name ?? null, now, iso, Problem });
   registerIndustry({ tool, z, sde, industry: industryOf(d.industry), market: d.market, hubOf, settings, marketMeta, skillsOf, now, iso, Problem });
 
   // ---------- resources

@@ -7,6 +7,7 @@ import type { OmegaGoal, OmegaProgress } from '../../core/omega';
 import type { OrderView, PortfolioSummary } from '../../core/portfolio';
 import { FLAG_LABELS } from '../../core/portfolio';
 import { METHOD_LABELS, type CostMethod } from '../../core/reconcile';
+import { CONFIDENCE_LABELS, type TradingResult } from '../../core/ledger';
 import { fact, isk, num, type DataSource, type ReportInput } from '../../core/report';
 import type { WalletEntry } from '../../core/capsuleer';
 import type { WalletSummary } from '../../core/wallet';
@@ -17,7 +18,7 @@ const esi = (what: string, at: number | undefined): DataSource =>
   ({ name: `ESI персонажа: ${what}`, url: 'https://esi.evetech.net', at: at ?? null });
 const iso = (ms: number) => new Date(ms).toISOString();
 
-export function walletReport(d: CharacterData, period: string, range: { from: number; to: number }, s: WalletSummary, realized: { realized: number; sales: number; unmatched: number } | null, method: CostMethod, journal: readonly WalletEntry[]): Built {
+export function walletReport(d: CharacterData, period: string, range: { from: number; to: number }, s: WalletSummary, realized: TradingResult | null, method: CostMethod, journal: readonly WalletEntry[]): Built {
   return {
     module: { id: 'wallet', title: 'Гаманець персонажа' },
     parameters: [fact('Період', period, 'user'), fact('Від', iso(range.from), 'user'), fact('До (не включно)', iso(range.to), 'user'), fact('Метод собівартості', METHOD_LABELS[method], 'user')],
@@ -31,10 +32,12 @@ export function walletReport(d: CharacterData, period: string, range: { from: nu
         fact('Ринкові комісії й податки', isk(s.marketCosts), 'calculated', 'ISK'),
         fact('Записів журналу в періоді', s.entries, 'character'),
       ] },
-      { title: 'Реалізований прибуток торгівлі', facts: realized ? [
-        fact('Після податку, до брокерських', isk(realized.realized), 'calculated', 'ISK', 'лише продажі з відомою купівлею'),
-        fact('Продажів у періоді', realized.sales, 'calculated'), fact('Продажів без відомої купівлі', realized.unmatched, 'calculated', undefined, 'прибуток для них не рахується'),
-      ] : [fact('Реалізований прибуток', null, 'missing', undefined, 'немає угод або журналу')] },
+      { title: 'Реалізований результат зареєстрованої торгівлі', facts: realized ? [
+        fact('Реалізований результат', isk(realized.net), 'calculated', 'ISK', `${CONFIDENCE_LABELS[realized.confidence]}; той самий рушій, що й сторінка «Фінанси»`),
+        fact('Виручка проданих одиниць', isk(realized.gross), 'calculated', 'ISK'), fact('Собівартість', isk(realized.cost), 'calculated', 'ISK'),
+        fact('Податок з продажу', isk(realized.tax), 'calculated', 'ISK'), fact('Брокерські', isk(realized.fees), 'calculated', 'ISK'),
+        fact('Торгових циклів з продажами в періоді', realized.cycles, 'calculated'),
+      ] : [fact('Реалізований результат', null, 'missing', undefined, 'у періоді немає продажів зареєстрованої торгівлі')] },
       { title: 'Статті за період', tables: [{ title: 'Статті', origin: 'calculated', columns: ['Стаття', 'Надійшло, ISK', 'Списано, ISK', 'Записів'], rows: s.lines.map((l) => [l.label, isk(l.in), isk(l.out), l.count]) }] },
       { title: 'Записи журналу', tables: [{ title: 'Останні 100 записів періоду', origin: 'character', note: 'Описи записів не включено: вони містять імена інших гравців.',
         columns: ['Час', 'Тип', 'Сума, ISK', 'Баланс, ISK'],
@@ -44,7 +47,7 @@ export function walletReport(d: CharacterData, period: string, range: { from: nu
     warnings: s.partial ? ['Отриманий журнал починається пізніше за початок періоду: ESI зберігає записи близько 30 днів. Зведення може бути неповним.'] : [],
     methodology: [
       'Рух грошей = сума всіх надходжень − сума всіх списань. Продаж товару повертає вкладені раніше гроші, тому він не є прибутком.',
-      `Реалізований прибуток: ${METHOD_LABELS[method]}. Податок з продажу береться з журналу. Брокерські в ESI не прив'язані до предмета, тому не віднімаються від реалізованого.`,
+      `Реалізований результат рахується лише для зареєстрованої торгівлі (угоди торгового журналу й предмети з позначкою «Станційна торгівля»): виручка − собівартість (${METHOD_LABELS[method]}) − податок − брокерські. Звичайні продажі не є торговим прибутком. Методика: сторінка «Фінанси».`,
     ],
     limitations: ['ESI дає журнал і угоди приблизно за 30 днів. Купівлі раніше невідомі: такі продажі без собівартості.'],
     request: 'Проаналізуй фінанси персонажа за цим звітом NEXORA. Відділи рух грошей, виручку, реалізований прибуток і витрати, знайди найбільші статті витрат і що варто змінити. Не вважай увесь дохід прибутком.',
