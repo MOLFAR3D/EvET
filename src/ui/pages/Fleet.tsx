@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CharacterData } from '../../core/capsuleer';
 import {
-  fleetJson, READINESS_HINTS, READINESS_LABELS, REASON_LABELS, reconstructFleet, refitSuggestions, SCENARIO_LABELS, shipReadiness, toEft, toMarkdown, toText,
+  aggregateItems, fleetJson, READINESS_HINTS, READINESS_LABELS, REASON_LABELS, reconstructFleet, refitSuggestions, SCENARIO_LABELS, shipReadiness, toEft, toMarkdown, toText,
   type Readiness, type Scenario, type ShipFit,
 } from '../../core/fleet';
 import { fmtDateTime, fmtQty } from '../../core/format';
@@ -14,7 +14,7 @@ import { RegisterExport } from '../AiExport';
 import { fleetReport, type FleetRow } from '../reports/fleet';
 import { Badge, copyText, download, Empty, fileStamp, Isk, Panel, Segmented, Stat, cx } from '../components';
 
-const TONE: Record<Readiness, 'ok' | 'warn' | 'bad' | 'info' | 'dim'> = { ready: 'ok', limited: 'info', refit: 'warn', unavailable: 'bad', nodata: 'dim' };
+const TONE: Record<Readiness, 'ok' | 'warn' | 'bad' | 'info' | 'dim'> = { ready: 'ok', limited: 'info', refit: 'warn', unavailable: 'bad', hull: 'info', nodata: 'dim' };
 const SCENARIOS: readonly (readonly [Scenario, string])[] = [['current', SCENARIO_LABELS.current], ['alpha', SCENARIO_LABELS.alpha], ['omega', SCENARIO_LABELS.omega]];
 const SLOT_TITLES: Record<Slot, string> = { hi: 'Верхні слоти', med: 'Середні слоти', lo: 'Нижні слоти', rig: 'Риги', sub: 'Підсистеми' };
 type Filter = 'all' | 'assembled' | 'problems';
@@ -54,20 +54,21 @@ function FleetBody({ pd, data }: { pd: PilotData; data: CharacterData }) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [hidePlaces, setHidePlaces] = useState(true);
   const skills = data.skills?.value.skills ?? [];
+  const implants = data.implants?.value ?? [];
   const place = (id: number) => (id ? data.places?.[id] ?? `Місце ${id}` : 'невідомо');
   const rows = useMemo((): FleetRow[] => reconstructFleet(data.assets!.value, pd, pilotName, data.assetNames?.value).map((fit) => ({
     fit, place: `${place(fit.locationId)}${fit.inside !== 'ангар' ? ` · у ${fit.inside}` : ''}`,
-    rs: { current: shipReadiness(fit, skills, pd, 'current'), alpha: shipReadiness(fit, skills, pd, 'alpha'), omega: shipReadiness(fit, skills, pd, 'omega') },
-  })), [data.assets, data.assetNames, data.places, skills, pd]); // eslint-disable-line react-hooks/exhaustive-deps
+    rs: { current: shipReadiness(fit, skills, pd, 'current', implants), alpha: shipReadiness(fit, skills, pd, 'alpha', implants), omega: shipReadiness(fit, skills, pd, 'omega', implants) },
+  })), [data.assets, data.assetNames, data.places, skills, implants, pd]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = rows.filter((r) => filter === 'all' || (filter === 'assembled' ? r.fit.assembled : r.rs[scenario].readiness !== 'ready'));
   const sel = rows.find((r) => r.fit.itemId === open) ?? null;
   const priceOf = (id: number) => prices.get(id)?.book.book.sells[0]?.[0] ?? null;
-  const refits = useMemo(() => (sel ? refitSuggestions(sel.fit, skills, pd, pilotName, priceOf) : []), [sel, skills, pd, prices]); // eslint-disable-line react-hooks/exhaustive-deps
+  const refits = useMemo(() => (sel ? refitSuggestions(sel.fit, skills, pd, pilotName, priceOf, 5, implants) : []), [sel, skills, implants, pd, prices]); // eslint-disable-line react-hooks/exhaustive-deps
   const count = (sc: Scenario, r: Readiness) => rows.filter((x) => x.rs[sc].readiness === r).length;
   const chosen = rows.filter((r) => picked.has(r.fit.itemId));
   const batchRows = chosen.length ? chosen : shown;
   const toggle = (id: number) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const mdOf = (r: FleetRow) => toMarkdown(r.fit, [r.rs.current, r.rs.alpha, r.rs.omega], r.fit.itemId === sel?.fit.itemId ? refits : refitSuggestions(r.fit, skills, pd, pilotName, priceOf));
+  const mdOf = (r: FleetRow) => toMarkdown(r.fit, [r.rs.current, r.rs.alpha, r.rs.omega], r.fit.itemId === sel?.fit.itemId ? refits : refitSuggestions(r.fit, skills, pd, pilotName, priceOf, 5, implants));
 
   return (
     <>
@@ -118,6 +119,7 @@ function ShipPanel({ row, pd, refits, hidePlaces, loading, onPrices, hubName }: 
   const { fit } = row;
   const r = row.rs[sc];
   const bad = new Set(r.modules.filter((m) => !m.ok && m.item.itemId).map((m) => m.item.itemId));
+  const badType = new Set(r.modules.filter((m) => !m.ok).map((m) => m.item.typeId));
   const eft = toEft(fit, pd);
   const ship = pd.ships.get(fit.typeId);
   const res = r.resources;
@@ -128,6 +130,7 @@ function ShipPanel({ row, pd, refits, hidePlaces, loading, onPrices, hubName }: 
     <Panel title={title(fit)} side={<Segmented label="Стан клону" value={sc} options={SCENARIOS} onChange={setSc} />}>
       <p><Ready r={r.readiness} /> <span className="dim">{READINESS_HINTS[r.readiness]}</span></p>
       {!hidePlaces && <p className="dim">Де: {row.place}</p>}
+      {r.notes.map((n) => <p key={n} className="notice">{n}</p>)}
       {r.reasons.length > 0 && <ul className="reasons">{r.reasons.map((x, i) => <li key={i}><b>{REASON_LABELS[x.kind]}:</b> {x.text}</li>)}</ul>}
       {fit.assembled && (
         <div className="split">
@@ -137,17 +140,20 @@ function ShipPanel({ row, pd, refits, hidePlaces, loading, onPrices, hubName }: 
                 <ul className="fit">{fit.slots[s].map((m) => line(m, m.charge ? ` (${m.charge.name} × ${m.charge.qty})` : ''))}</ul>
               </div>
             ))}
-            {fit.drones.length > 0 && <><h3>Дрони</h3><ul className="fit">{fit.drones.map((m) => line(m))}</ul></>}
+            {fit.drones.length > 0 && <><h3>Дрони</h3><ul className="fit">{aggregateItems(fit.drones).map((m) => (
+              <li key={m.typeId} className={cx(badType.has(m.typeId) && 'warn')}>{m.name} × {m.qty}{badType.has(m.typeId) && ' · не працює'}</li>
+            ))}</ul></>}
             {fit.cargo.length > 0 && <details><summary>Вантаж ({fit.cargo.length})</summary><ul className="fit">{fit.cargo.map((m) => line(m))}</ul></details>}
           </div>
-          {res && (
+          {res && (<div>
             <dl className="stats">
-              <Stat label="CPU" tone={res.cpu.used > res.cpu.output ? 'neg' : undefined} note="без бонусів корпусу">{fmtQty(Math.round(res.cpu.used))} / {fmtQty(Math.round(res.cpu.output))}</Stat>
+              <Stat label="CPU" tone={res.cpu.used > res.cpu.output ? 'neg' : undefined} note={res.uncounted.length ? 'не всі бонуси враховано' : 'з бонусами навичок, імплантів і модулів'}>{fmtQty(Math.round(res.cpu.used))} / {fmtQty(Math.round(res.cpu.output))}</Stat>
               <Stat label="Powergrid" tone={res.power.used > res.power.output ? 'neg' : undefined}>{fmtQty(Math.round(res.power.used))} / {fmtQty(Math.round(res.power.output))}</Stat>
               <Stat label="Калібрування" tone={res.calibration.used > res.calibration.output ? 'neg' : undefined}>{res.calibration.used} / {res.calibration.output}</Stat>
               <Stat label="Турелі / пускові">{res.turrets.used}/{res.turrets.output} · {res.launchers.used}/{res.launchers.output}</Stat>
             </dl>
-          )}
+            {res.applied.length > 0 && <details><summary>Враховані бонуси ({res.applied.length})</summary><ul className="fit">{res.applied.map((a) => <li key={a}>{a}</li>)}</ul></details>}
+          </div>)}
         </div>
       )}
       {refits.length > 0 && (

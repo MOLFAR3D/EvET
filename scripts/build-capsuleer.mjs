@@ -100,6 +100,46 @@ for (const t of live) {
 ships.sort((a, b) => a[0] - b[0]);
 items.sort((a, b) => a[0] - b[0]);
 
+// Fitting modifiers: effects of skills, implants, fittable items and hulls that change CPU, powergrid or
+// calibration of the ship or of modules. Each row: [target, filter, filterId, attribute, operation, value, perLevel].
+// target 'ship' changes the ship's own output; 'module' changes fitted modules that require skill filterId
+// ('skill') or belong to group filterId ('group'). Skills scale with their level; hull bonuses that scale with a
+// ship skill are listed in hullPerLevel instead, because the SDE does not say which skill multiplies them.
+const FIT_ATTR = new Map([[A('cpu'), 'cpu'], [A('power'), 'power'], [A('cpuOutput'), 'cpuOutput'], [A('powerOutput'), 'powerOutput'], [A('upgradeCapacity'), 'calibration'], [A('upgradeCost'), 'calibration']]);
+const effectById = new Map(effects.map((e) => [e.effectID, e]));
+const attrName = new Map(attributes.map((a) => [a.attributeID, a.name]));
+const fitMods = [];
+const hullPerLevel = [];
+for (const t of live) {
+  const cat = categoryOf(t);
+  if (![6, 7, 16, 20, 32].includes(cat)) continue;
+  const d = dogma.get(t.typeID);
+  if (!d) continue;
+  const rows = [];
+  for (const eid of d.e) {
+    for (const m of effectById.get(eid)?.modifierInfo ?? []) {
+      const attr = FIT_ATTR.get(m.modifiedAttributeID);
+      if (!attr || m.domain !== 'shipID') continue;
+      const value = d.a.get(m.modifyingAttributeID);
+      if (value === undefined || value === 0) continue;
+      let target; let filter = 'none'; let fid = 0;
+      if (m.func === 'ItemModifier') target = 'ship';
+      else if (m.func === 'LocationRequiredSkillModifier') { target = 'module'; filter = 'skill'; fid = m.skillTypeID; }
+      else if (m.func === 'LocationGroupModifier') { target = 'module'; filter = 'group'; fid = m.groupID; }
+      else continue;
+      if (target === 'ship' && !['cpuOutput', 'powerOutput', 'calibration'].includes(attr)) continue;
+      if (target === 'module' && !['cpu', 'power', 'calibration'].includes(attr)) continue;
+      const perLevel = cat === 16;
+      if (cat === 6 && !/role|Role/.test(attrName.get(m.modifyingAttributeID) ?? '')) {
+        hullPerLevel.push(t.typeID);
+        continue;
+      }
+      rows.push([target, filter, fid, attr, m.operation, value, perLevel ? 1 : 0]);
+    }
+  }
+  if (rows.length) fitMods.push([t.typeID, rows]);
+}
+
 // Inventory group of every published type, for snapshot categories. Group names come with their category.
 const typeGroups = live.map((t) => [t.typeID, t.groupID]).sort((a, b) => a[0] - b[0]).flat();
 const usedGroups = new Set(live.map((t) => t.groupID));
@@ -115,7 +155,8 @@ const source = process.env.SDE_DIR ? `local SDE copy (${process.env.SDE_DIR.spli
 const out = {
   builtAt: new Date().toISOString(), source, sdeBuild: sde.source,
   alphaSource: 'SDE cloneGrades (Alpha Caldari, Minmatar, Amarr, Gallente; identical lists)',
-  skills, ships, items, names, groups: groupRows, categories: catRows, typeGroups,
+  skills, ships, items, fitMods, hullPerLevel: [...new Set(hullPerLevel)], names, groups: groupRows, categories: catRows, typeGroups,
 };
 await writeFile(new URL('../public/capsuleer.json', import.meta.url), JSON.stringify(out));
+console.log(`fit modifiers ${fitMods.length}, hulls with per-level fitting bonuses ${new Set(hullPerLevel).size}`);
 console.log(`skills ${skills.length} (alpha ${alpha.size}), ships ${ships.length}, items ${items.length}, extra names ${names.length}, groups ${groupRows.length}`);

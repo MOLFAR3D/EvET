@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Asset, SkillRow } from '../src/core/capsuleer';
 import { spForLevel } from '../src/core/clone';
-import { fitResources, fleetJson, levelsFor, ownedDependents, reconstructFleet, refitSuggestions, shipReadiness, toEft, toMarkdown, toText, unmet } from '../src/core/fleet';
+import { aggregateItems, aggregateReasons, fitResources, fleetJson, levelsFor, ownedDependents, reconstructFleet, refitSuggestions, shipReadiness, toEft, toMarkdown, toText, unmet } from '../src/core/fleet';
 import { readPilotData } from '../src/core/pilotData';
 
 const d = readPilotData(JSON.parse(readFileSync('public/capsuleer.json', 'utf8')));
@@ -13,6 +13,7 @@ const d = readPilotData(JSON.parse(readFileSync('public/capsuleer.json', 'utf8')
 const SCIENCE = 3402, ARCHAEOLOGY = 13278, HACKING = 21718, ASTROMETRICS = 3412, CALDARI_FRIGATE = 3330, SPACESHIP = 3327;
 const DRONES = 3436, LIGHT_DRONES = 24241, MINING = 3386, ASTROGEOLOGY = 3410, MINING_BARGE = 17940, MINING_FRIGATE = 32918, CPU_MANAGEMENT = 3426;
 // Type ids from the SDE.
+const WEAPON_UPGRADES = 3318, MISSILE_OPS = 3319;
 const HERON = 605, VENTURE = 32880, RETRIEVER = 17478;
 const PROBE_LAUNCHER = 17938, CORE_PROBE = 30013, RELIC_I = 22177, RELIC_II = 30832, DATA_I = 22175;
 const HOBGOBLIN_I = 2454, HOBGOBLIN_II = 2456, MINER_I = 483, MINER_II = 482, STRIP_MINER = 17482;
@@ -148,7 +149,8 @@ describe('readiness', () => {
     expect(shipReadiness(heron, [], d, 'omega')).toMatchObject({ readiness: 'nodata', resources: null });
     expect(shipReadiness({ ...heron, typeId: 999_999_999 }, OMEGA, d, 'omega').readiness).toBe('nodata');
     const packaged = shipReadiness(venture, OMEGA, d, 'alpha');
-    expect(packaged).toMatchObject({ readiness: 'ready', resources: null, modules: [] });
+    // A packaged hull can be flown but has no fit: never "ready" for deployment.
+    expect(packaged).toMatchObject({ readiness: 'hull', resources: null, modules: [] });
     expect(packaged.reasons.map((x) => x.text)).toEqual(['Корабель запакований: оцінено лише корпус, фіту немає.']);
   });
 });
@@ -165,11 +167,48 @@ describe('fitting resources', () => {
     expect(fitResources(ship, [...miners, undefined], () => 0, d).complete).toBe(false);
   });
 
-  it('reports an overfit as a limitation, not as ready', () => {
+  it('reports an overfit: a limitation now, a refit in a projection the model covers fully', () => {
     const over = { ...venture, assembled: true, qty: 1, slots: { ...venture.slots, hi: [1, 2, 3, 4].map((i) => ({ itemId: 100 + i, typeId: MINER_II, name: 'Miner II', qty: 1, flag: `HiSlot${i}` })) } };
-    const r = shipReadiness(over, OMEGA, d, 'omega');
-    expect(r.readiness).toBe('limited');
-    expect(r.reasons.find((x) => x.kind === 'fitting')?.text).toMatch(/^CPU: потрібно 320, корабель дає 240/);
+    const now = shipReadiness(over, OMEGA, d, 'current');
+    expect(now.readiness).toBe('limited');
+    expect(now.reasons.find((x) => x.kind === 'fitting')?.text).toMatch(/^CPU: потрібно 320, корабель дає 240/);
+    expect(shipReadiness(over, OMEGA, d, 'omega').readiness).toBe('refit');
+  });
+
+  it('counts module cost reductions from skills, as Weapon Upgrades does for launchers', () => {
+    const ship = d.ships.get(VENTURE)!;
+    const launcher = [...d.items.values()].find((i) => i.hardpoint === 'launcher' && i.cpu > 0 && i.reqs.some(([r]) => r === MISSILE_OPS))!;
+    const plain = fitResources(ship, [launcher], () => 0, d);
+    expect(plain.cpu.used).toBeCloseTo(launcher.cpu);
+    const wu = fitResources(ship, [launcher], (id) => (id === WEAPON_UPGRADES ? 5 : 0), d);
+    // Weapon Upgrades: −5% CPU per level for modules that require Missile Launcher Operation (SDE dogma).
+    expect(wu.cpu.used).toBeCloseTo(launcher.cpu * 0.75);
+    expect(wu.applied.some((a) => a.startsWith('Weapon Upgrades 5'))).toBe(true);
+  });
+
+  it('counts modules that raise output, as a Co-Processor does', () => {
+    const ship = d.ships.get(VENTURE)!;
+    const cop = [...d.items.values()].find((i) => (d.fitMods.get(i.id) ?? []).some((m) => m.target === 'ship' && m.attr === 'cpuOutput' && m.op === 4))!;
+    const mul = d.fitMods.get(cop.id)!.find((m) => m.attr === 'cpuOutput')!.value;
+    expect(fitResources(ship, [cop], () => 0, d).cpu.output).toBeCloseTo(240 * mul);
+  });
+
+  it('projects trained levels and explains temporary ones from Expert Systems', () => {
+    const boosted = OMEGA.map((s) => s);
+    boosted.push({ skillId: CPU_MANAGEMENT, level: 4, active: 5, sp: 0 });
+    const now = fitResources(d.ships.get(VENTURE)!, [], levelsFor(boosted, d, 'current'), d);
+    const omega = fitResources(d.ships.get(VENTURE)!, [], levelsFor(boosted, d, 'omega'), d);
+    expect(now.cpu.output).toBeCloseTo(240 * 1.25);
+    expect(omega.cpu.output).toBeCloseTo(240 * 1.2);
+    const r = shipReadiness({ ...venture, assembled: true, qty: 1 }, boosted, d, 'omega');
+    expect(r.notes.join(' ')).toMatch(/CPU Management: активний 5, вивчено 4/);
+  });
+
+  it('merges identical warnings and drone stacks', () => {
+    expect(aggregateReasons([{ kind: 'drone', text: 'A' }, { kind: 'drone', text: 'A' }, { kind: 'drone', text: 'B' }]).map((x) => x.text)).toEqual(['A (×2)', 'B']);
+    const items = aggregateItems([{ itemId: 1, typeId: 5, name: 'X', qty: 2, flag: 'DroneBay' }, { itemId: 2, typeId: 5, name: 'X', qty: 3, flag: 'DroneBay' }]);
+    expect(items).toHaveLength(1);
+    expect(items[0]!.qty).toBe(5);
   });
 });
 

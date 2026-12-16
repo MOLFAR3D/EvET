@@ -60,6 +60,20 @@ export interface ItemInfo {
   reqs: Req[];
 }
 
+/** A dogma modifier that changes CPU, powergrid or calibration. See scripts/build-capsuleer.mjs. */
+export interface FitMod {
+  /** 'ship' changes the ship's output, 'module' the cost of fitted modules that match the filter. */
+  target: 'ship' | 'module';
+  filter: 'none' | 'skill' | 'group';
+  filterId: number;
+  attr: 'cpu' | 'power' | 'cpuOutput' | 'powerOutput' | 'calibration';
+  /** Dogma operation: 2 add, 4 multiply, 6 percent. */
+  op: 2 | 4 | 6;
+  value: number;
+  /** Skills: the value counts once per trained level. */
+  perLevel: boolean;
+}
+
 export interface PilotData {
   builtAt: string;
   source: string;
@@ -68,6 +82,10 @@ export interface PilotData {
   skills: Map<number, SkillInfo>;
   ships: Map<number, ShipInfo>;
   items: Map<number, ItemInfo>;
+  /** Fitting modifiers of skills, implants, fittable items and hull role bonuses. */
+  fitMods: Map<number, FitMod[]>;
+  /** Hulls with fitting bonuses that scale with a ship skill; NEXORA does not count those. */
+  hullPerLevel: Set<number>;
   /** Names of fittable types the market list does not carry. */
   names: Map<number, string>;
   groups: Map<number, { name: string; category: number }>;
@@ -113,6 +131,20 @@ export function readPilotData(raw: unknown): PilotData {
       canFitGroups: ids(canGroup), canFitTypes: ids(canType), bandwidth: n(bandwidth), reqs: reqList(reqs),
     });
   }
+  const fitMods = new Map<number, FitMod[]>();
+  const ATTR_OK: readonly string[] = ['cpu', 'power', 'cpuOutput', 'powerOutput', 'calibration'];
+  for (const [id, list] of rows('fitMods')) {
+    if (!isId(id) || !Array.isArray(list)) continue;
+    const mods = list.flatMap((m): FitMod[] => {
+      if (!Array.isArray(m)) return [];
+      const [target, filter, filterId, attr, op, value, perLevel] = m;
+      if ((target !== 'ship' && target !== 'module') || (filter !== 'none' && filter !== 'skill' && filter !== 'group') || typeof attr !== 'string' || !ATTR_OK.includes(attr)) return [];
+      if ((op !== 2 && op !== 4 && op !== 6) || !isNum(value) || !isNum(filterId)) return [];
+      return [{ target, filter, filterId, attr: attr as FitMod['attr'], op, value, perLevel: perLevel === 1 }];
+    });
+    if (mods.length) fitMods.set(id, mods);
+  }
+  const hullPerLevel = new Set(Array.isArray(r.hullPerLevel) ? r.hullPerLevel.filter(isId) : []);
   const names = new Map<number, string>();
   for (const [id, name] of rows('names')) if (isId(id) && typeof name === 'string') names.set(id, name);
   const groups = new Map<number, { name: string; category: number }>();
@@ -123,7 +155,7 @@ export function readPilotData(raw: unknown): PilotData {
   const flat = Array.isArray(r.typeGroups) ? r.typeGroups : [];
   for (let i = 0; i + 1 < flat.length; i += 2) if (isId(flat[i]) && isId(flat[i + 1])) typeGroup.set(flat[i] as number, flat[i + 1] as number);
   const str = (k: string) => (typeof r[k] === 'string' ? (r[k] as string).slice(0, 200) : '?');
-  return { builtAt: str('builtAt'), source: str('source'), sdeBuild: str('sdeBuild'), alphaSource: str('alphaSource'), skills, ships, items, names, groups, categories, typeGroup };
+  return { builtAt: str('builtAt'), source: str('source'), sdeBuild: str('sdeBuild'), alphaSource: str('alphaSource'), skills, ships, items, fitMods, hullPerLevel, names, groups, categories, typeGroup };
 }
 
 /** Category id of a type, if the static data knows it. */

@@ -4,17 +4,18 @@
 // is a hull in a hangar, never a fitted ship.
 
 import type { Asset, SkillRow } from './capsuleer';
-import { CAT, categoryOf, type ItemInfo, type PilotData, type Req, type ShipInfo, type Slot } from './pilotData';
+import { CAT, categoryOf, type FitMod, type ItemInfo, type PilotData, type Req, type ShipInfo, type Slot } from './pilotData';
 
 export type Scenario = 'current' | 'alpha' | 'omega';
 export const SCENARIO_LABELS: Record<Scenario, string> = { current: 'Зараз', alpha: 'Як Alpha', omega: 'Як Omega' };
 
-export type Readiness = 'ready' | 'limited' | 'refit' | 'unavailable' | 'nodata';
+export type Readiness = 'ready' | 'limited' | 'refit' | 'unavailable' | 'hull' | 'nodata';
 export const READINESS_LABELS: Record<Readiness, string> = {
   ready: 'READY',
   limited: 'READY WITH LIMITATIONS',
   refit: 'REFIT REQUIRED',
   unavailable: 'UNAVAILABLE',
+  hull: 'HULL AVAILABLE',
   nodata: 'INSUFFICIENT DATA',
 };
 export const READINESS_HINTS: Record<Readiness, string> = {
@@ -22,6 +23,7 @@ export const READINESS_HINTS: Record<Readiness, string> = {
   limited: 'Корабель літає, але дрони, заряди чи ресурси фіту мають обмеження.',
   refit: 'Корпус доступний, але частину модулів треба замінити.',
   unavailable: 'Корпусом керувати не можна: бракує навичок.',
+  hull: 'Корпус запакований: літати на ньому можна, але фіту немає, тож до вильоту він не готовий.',
   nodata: 'Бракує даних, щоб оцінити корабель.',
 };
 
@@ -153,26 +155,66 @@ export interface FitResources {
   launchers: { used: number; output: number };
   /** True when every fitted item is known, so the sums above are complete. */
   complete: boolean;
+  /** Bonuses NEXORA counted, for the player to check. */
+  applied: string[];
+  /** Bonuses that exist but are not counted. Empty means the model is complete for this fit. */
+  uncounted: string[];
 }
 
-const skillByName = (d: PilotData, name: string) => [...d.skills.values()].find((s) => s.name === name)?.id ?? 0;
-
 /**
- * CPU, powergrid and calibration of a fit. Output counts CPU Management and Power Grid Management (+5% a level).
- * Hull bonuses and skills that lower module costs, and modules that raise output, are not counted, so
- * the check errs on the safe side: a fit that passes here fits in the game too.
+ * CPU, powergrid and calibration of a fit, from the dogma modifiers in the SDE: skills (CPU Management,
+ * Power Grid Management, Weapon Upgrades, Advanced Weapon Upgrades and every other skill that changes
+ * fitting), implants, fitted modules (Co-Processor, Reactor Control Unit, subsystems) and fixed hull role
+ * bonuses. Output = (base + additions) × multipliers × (1 + percent/100). Hull bonuses that scale with a
+ * ship skill are not counted and are listed in `uncounted`. Online or offline state is not known from ESI.
  */
-export function fitResources(ship: ShipInfo, items: readonly (ItemInfo | undefined)[], lv: LevelOf, d: PilotData): FitResources {
+export function fitResources(ship: ShipInfo, items: readonly (ItemInfo | undefined)[], lv: LevelOf, d: PilotData, implants: readonly number[] = []): FitResources {
   const known = items.filter((i): i is ItemInfo => !!i);
-  const sum = (k: 'cpu' | 'power' | 'calibration') => known.reduce((a, i) => a + (i[k] ?? 0), 0);
-  return {
-    cpu: { used: sum('cpu'), output: ship.cpu * (1 + 0.05 * lv(skillByName(d, 'CPU Management'))) },
-    power: { used: sum('power'), output: ship.power * (1 + 0.05 * lv(skillByName(d, 'Power Grid Management'))) },
-    calibration: { used: sum('calibration'), output: ship.calibration },
+  type Src = { id: number; level: number };
+  const sources: Src[] = [];
+  for (const id of d.fitMods.keys()) {
+    if (d.skills.has(id)) {
+      const level = lv(id);
+      if (level > 0) sources.push({ id, level });
+    }
+  }
+  for (const id of implants) if (d.fitMods.has(id)) sources.push({ id, level: 1 });
+  for (const i of known) if (d.fitMods.has(i.id)) sources.push({ id: i.id, level: 1 });
+  if (d.fitMods.has(ship.id)) sources.push({ id: ship.id, level: 1 });
+  const applied = new Set<string>();
+  const label = (s: Src) => (d.skills.has(s.id) ? `${d.skills.get(s.id)!.name} ${s.level}` : `#${s.id}`);
+  const apply = (base: number, attr: FitMod['attr'], match: (m: FitMod) => boolean) => {
+    let add = 0;
+    let mul = 1;
+    let pct = 1;
+    for (const s of sources) {
+      for (const m of d.fitMods.get(s.id) ?? []) {
+        if (m.attr !== attr || !match(m)) continue;
+        const v = m.perLevel ? m.value * s.level : m.value;
+        if (m.op === 2) add += v;
+        else if (m.op === 4) mul *= v;
+        else pct *= 1 + v / 100;
+        applied.add(`${label(s)}: ${attr} ${m.op === 2 ? `+${v}` : m.op === 4 ? `×${v}` : `${v > 0 ? '+' : ''}${round1(v)}%`}`);
+      }
+    }
+    return (base + add) * mul * pct;
+  };
+  const shipAttr = (base: number, attr: 'cpuOutput' | 'powerOutput' | 'calibration') => apply(base, attr, (m) => m.target === 'ship');
+  const moduleCost = (i: ItemInfo, attr: 'cpu' | 'power' | 'calibration') =>
+    apply(i[attr], attr, (m) => m.target === 'module' && (m.filter === 'skill' ? i.reqs.some(([r]) => r === m.filterId) : m.filter === 'group' ? i.group === m.filterId : true));
+  const sum = (k: 'cpu' | 'power' | 'calibration') => known.reduce((a, i) => a + (i[k] ? moduleCost(i, k) : 0), 0);
+  const out = {
+    cpu: { used: sum('cpu'), output: shipAttr(ship.cpu, 'cpuOutput') },
+    power: { used: sum('power'), output: shipAttr(ship.power, 'powerOutput') },
+    calibration: { used: sum('calibration'), output: shipAttr(ship.calibration, 'calibration') },
     turrets: { used: known.filter((i) => i.hardpoint === 'turret').length, output: ship.turrets },
     launchers: { used: known.filter((i) => i.hardpoint === 'launcher').length, output: ship.launchers },
     complete: known.length === items.length,
   };
+  const uncounted: string[] = [];
+  if (d.hullPerLevel.has(ship.id)) uncounted.push('бонуси корпусу до фіту, що ростуть із навичкою корабля');
+  if (!out.complete) uncounted.push('модулі, яких немає в статичних даних');
+  return { ...out, applied: [...applied], uncounted };
 }
 
 const overBy = (r: { used: number; output: number }) => r.used > r.output + 1e-6;
@@ -186,14 +228,52 @@ export interface ShipReadiness {
   reasons: Reason[];
   modules: ModuleCheck[];
   resources: FitResources | null;
+  /** Context the player should know: temporary skill levels, what the fitting check leaves out. */
+  notes: string[];
 }
 
-export function shipReadiness(fit: ShipFit, skills: readonly SkillRow[], d: PilotData, scenario: Scenario): ShipReadiness {
+/** Skills whose active level is above the trained one. ESI says this comes from active Expert Systems. */
+export function boostedSkills(skills: readonly SkillRow[], d: PilotData): string[] {
+  return skills.filter((s) => s.active > s.level).map((s) => `${d.skills.get(s.skillId)?.name ?? `Skill ${s.skillId}`}: активний ${s.active}, вивчено ${s.level}`);
+}
+
+/** Merges reasons with the same text, keeping a count: ten identical drones give one line. */
+export function aggregateReasons(list: readonly Reason[]): Reason[] {
+  const out = new Map<string, Reason & { n: number }>();
+  for (const r of list) {
+    const key = `${r.kind}|${r.text}`;
+    const cur = out.get(key);
+    if (cur) cur.n++;
+    else out.set(key, { ...r, n: 1 });
+  }
+  return [...out.values()].map(({ n, ...r }) => (n > 1 ? { ...r, text: `${r.text} (×${n})` } : r));
+}
+
+/** Identical items in one list, merged with summed quantity, for display. The fit keeps every stack. */
+export function aggregateItems(list: readonly FitItem[]): FitItem[] {
+  const out = new Map<string, FitItem>();
+  for (const m of list) {
+    const key = `${m.typeId}|${m.charge?.typeId ?? 0}`;
+    const cur = out.get(key);
+    if (cur) out.set(key, { ...cur, qty: cur.qty + m.qty, ...(cur.charge && m.charge ? { charge: { ...cur.charge, qty: cur.charge.qty + m.charge.qty } } : {}) });
+    else out.set(key, { ...m });
+  }
+  return [...out.values()];
+}
+
+export function shipReadiness(fit: ShipFit, skills: readonly SkillRow[], d: PilotData, scenario: Scenario, implants: readonly number[] = []): ShipReadiness {
   const lv = levelsFor(skills, d, scenario);
   const trained = levelsFor(skills, d, 'omega');
   const ship = d.ships.get(fit.typeId);
-  if (!ship) return { scenario, readiness: 'nodata', reasons: [{ kind: 'data', text: `Корпусу ${fit.hull} немає в статичних даних NEXORA.` }], modules: [], resources: null };
-  if (skills.length === 0) return { scenario, readiness: 'nodata', reasons: [{ kind: 'data', text: 'Навички персонажа не синхронізовано.' }], modules: [], resources: null };
+  if (!ship) return { scenario, readiness: 'nodata', reasons: [{ kind: 'data', text: `Корпусу ${fit.hull} немає в статичних даних NEXORA.` }], modules: [], resources: null, notes: [] };
+  if (skills.length === 0) return { scenario, readiness: 'nodata', reasons: [{ kind: 'data', text: 'Навички персонажа не синхронізовано.' }], modules: [], resources: null, notes: [] };
+  const notes: string[] = [];
+  const boosted = boostedSkills(skills, d);
+  if (boosted.length) {
+    notes.push(scenario === 'current'
+      ? `Зараз діють рівні, вищі за вивчені (${boosted.join('; ')}). ESI пояснює це активними Expert Systems; вони тимчасові.`
+      : `Прогноз рахує вивчені рівні без тимчасових (${boosted.join('; ')}).`);
+  }
   const hull = unmet(ship.reqs, lv, trained, d, scenario).map((r): Reason => ({ ...r, kind: r.kind === 'level' ? 'level' : 'hull', text: `Корпус: ${r.text}` }));
   const modules: ModuleCheck[] = [];
   const check = (item: FitItem, slot: ModuleCheck['slot']) => {
@@ -214,24 +294,30 @@ export function shipReadiness(fit: ShipFit, skills: readonly SkillRow[], d: Pilo
   }
   for (const dr of fit.drones) check(dr, 'drone');
   const fitted = (['hi', 'med', 'lo', 'rig', 'sub'] as const).flatMap((s) => fit.slots[s]);
-  const resources = fit.assembled ? fitResources(ship, fitted.map((m) => d.items.get(m.typeId)), lv, d) : null;
+  const resources = fit.assembled ? fitResources(ship, fitted.map((m) => d.items.get(m.typeId)), lv, d, implants) : null;
+  if (resources?.uncounted.length) notes.push(`Ресурси фіту без: ${resources.uncounted.join(', ')}.`);
   const reasons: Reason[] = [...hull];
   const bad = modules.filter((m) => !m.ok);
   for (const m of bad) reasons.push(...m.reasons);
   if (resources && resources.complete) {
     for (const [k, label] of [['cpu', 'CPU'], ['power', 'Powergrid'], ['calibration', 'Калібрування']] as const) {
-      if (overBy(resources[k])) reasons.push({ kind: 'fitting', text: `${label}: потрібно ${round1(resources[k].used)}, корабель дає ${round1(resources[k].output)} без бонусів корпусу й модулів. Перевірте фіт у грі.` });
+      if (overBy(resources[k])) {
+        const exact = resources.uncounted.length === 0;
+        reasons.push({ kind: 'fitting', text: `${label}: потрібно ${round1(resources[k].used)}, корабель дає ${round1(resources[k].output)}. ${exact ? 'Частину модулів довелося б вимкнути (offline).' : 'Не всі бонуси враховано, перевірте фіт у грі.'}` });
+      }
     }
   }
+  const exactOver = !!resources && resources.complete && resources.uncounted.length === 0 && (['cpu', 'power', 'calibration'] as const).some((k) => overBy(resources[k]));
   let readiness: Readiness;
   if (hull.length) readiness = 'unavailable';
+  else if (!fit.assembled) readiness = 'hull';
   else if (fit.unknown.length || modules.some((m) => m.reasons.some((r) => r.kind === 'data'))) readiness = 'nodata';
-  else if (bad.some((m) => m.slot !== 'drone' && m.slot !== 'charge')) readiness = 'refit';
+  else if (bad.some((m) => m.slot !== 'drone' && m.slot !== 'charge') || (exactOver && scenario !== 'current')) readiness = 'refit';
   else if (bad.length || reasons.some((r) => r.kind === 'fitting')) readiness = 'limited';
   else readiness = 'ready';
   if (fit.unknown.length) reasons.push({ kind: 'data', text: `${fit.unknown.length} предметів у кораблі NEXORA не впізнала.` });
   if (!fit.assembled) reasons.push({ kind: 'data', text: 'Корабель запакований: оцінено лише корпус, фіту немає.' });
-  return { scenario, readiness, reasons, modules, resources };
+  return { scenario, readiness, reasons: aggregateReasons(reasons), modules, resources, notes };
 }
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
@@ -250,8 +336,8 @@ export interface RefitCandidate {
 export interface RefitSuggestion { replace: FitItem; slot: ModuleCheck['slot']; candidates: RefitCandidate[] }
 
 /** Alpha-usable replacements for each module, drone and charge that does not work as Alpha. */
-export function refitSuggestions(fit: ShipFit, skills: readonly SkillRow[], d: PilotData, nameOf: (id: number) => string, priceOf: (id: number) => number | null = () => null, limit = 5): RefitSuggestion[] {
-  const r = shipReadiness(fit, skills, d, 'alpha');
+export function refitSuggestions(fit: ShipFit, skills: readonly SkillRow[], d: PilotData, nameOf: (id: number) => string, priceOf: (id: number) => number | null = () => null, limit = 5, implants: readonly number[] = []): RefitSuggestion[] {
+  const r = shipReadiness(fit, skills, d, 'alpha', implants);
   const ship = d.ships.get(fit.typeId);
   if (!ship || r.readiness === 'unavailable') return [];
   const lv = levelsFor(skills, d, 'alpha');
@@ -273,7 +359,7 @@ export function refitSuggestions(fit: ShipFit, skills: readonly SkillRow[], d: P
         notes.push(m.slot === 'drone' ? 'Перевірено навички; пропускна здатність дронів не змінюється, якщо дрон того ж розміру.' : 'Перевірено навички. Сумісність заряду з модулем перевірте в грі.');
       } else {
         const swapped = fitted.map((f) => d.items.get(f.itemId === m.item.itemId ? i.id : f.typeId));
-        const res = fitResources(ship, swapped, lv, d);
+        const res = fitResources(ship, swapped, lv, d, implants);
         const over = (['cpu', 'power', 'calibration'] as const).filter((k) => overBy(res[k]));
         if (!res.complete) notes.push('Не всі модулі фіту відомі: ресурси не перевірено.');
         else if (over.length) notes.push(`Не вміщується за ${over.map((k) => (k === 'cpu' ? 'CPU' : k === 'power' ? 'Powergrid' : 'калібруванням')).join(', ')} без бонусів корпусу.`);
