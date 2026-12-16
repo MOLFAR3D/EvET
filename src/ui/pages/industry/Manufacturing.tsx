@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty } from '../../../core/format';
 import {
-  blueprintShare, chainSeconds, chainShopping, demandDays, manufacture, productionChain, skillGaps, type ChainNode, type Industry, type JobResult,
+  blueprintShare, chainJobs, chainSeconds, chainShopping, demandDays, manufacture, productionChain, skillGaps, type ChainNode, type Industry, type JobResult,
 } from '../../../core/industry';
 import { periodStats } from '../../../core/stats';
 import { batch, cancelBatch, clock, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
@@ -13,6 +13,7 @@ import { Badge, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm, Exp
 import { RegisterExport } from '../../AiExport';
 import { chainTable, facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, jobFacts, marketFeeFacts, materialsTable, skillFacts } from '../../reports/industry';
 import { fact, isk, num } from '../../../core/report';
+import { sumIsk } from '../../../core/finance';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields, StartSearch } from './common';
 
 const allIds = (n: ChainNode, into = new Set<number>()): Set<number> => {
@@ -38,8 +39,8 @@ function ChainRow({ n, depth }: { n: ChainNode; depth: number }) {
       <details open={depth < 1}>
         <summary>{label}</summary>
         <p className="dim chain-meta">
-          Робота: <Isk v={n.jobCost} /> ISK, {durationText(n.seconds)}. {n.choice === 'build' && n.buyCost !== null && n.buildCost !== null ? `Економія ${fmtPrice(n.buyCost - n.buildCost)} ISK проти купівлі${n.slotCost > 0 ? `; навіть з годинами слота (${fmtPrice(n.slotCost)} ISK) будувати вигідніше` : ''}.` : ''}
-          {n.choice === 'buy' && n.buyCost !== null && n.buildCost !== null && n.buildCost < n.buyCost ? ` Зробити дешевше на ${fmtPrice(n.buyCost - n.buildCost)} ISK, але години слота коштують більше: купити вигідніше.` : ''}
+          Робота: <Isk v={n.jobCost} /> ISK, {durationText(n.seconds)}. {n.choice === 'build' && n.buyCost !== null && n.buildCost !== null ? `Економія ${fmtPrice(n.buyCost - n.buildCost)} ISK проти купівлі${n.slotCost > 0 || n.activeCost > 0 ? `; навіть з вартістю часу (${fmtPrice(sumIsk([n.slotCost, n.activeCost]))} ISK) будувати вигідніше` : ''}.` : ''}
+          {n.choice === 'buy' && n.buyCost !== null && n.buildCost !== null && n.buildCost < n.buyCost ? ` Зробити дешевше на ${fmtPrice(n.buyCost - n.buildCost)} ISK, але час слота й ваш час коштують більше: купити вигідніше.` : ''}
         </p>
         <ul className="chain">{n.children.map((c) => <ChainRow key={c.typeId} n={c} depth={depth + 1} />)}</ul>
       </details>
@@ -97,7 +98,7 @@ function Calculator({ ind }: { ind: Industry }) {
   const reaction = facilityOf(prefs.reaction, 'reaction');
   const priceOf = materialPrice(prefs);
   const tree = useMemo(() => (bp ? productionChain(ind, bp.product, bp.perRun * prefs.runs, {
-    facility, reactionFacility: reaction, componentMe: prefs.componentMe, componentTe: prefs.componentTe, skills: level, priceOf, adjusted: adjustedOf, maxDepth: prefs.depth, slotHourIsk: prefs.slotHourIsk,
+    facility, reactionFacility: reaction, componentMe: prefs.componentMe, componentTe: prefs.componentTe, skills: level, priceOf, adjusted: adjustedOf, maxDepth: prefs.depth, slotHourIsk: prefs.slotHourIsk, playerHourIsk: prefs.playerHourIsk, activeMinutesPerJob: prefs.activeMinutes,
   }, { me: prefs.me, te: prefs.te }) : null), [bp, prefs, data, ind]);
   const ids = useMemo(() => (tree ? [...allIds(tree)] : []), [tree]);
   useEffect(() => void showCached(ids), [ids.join()]);
@@ -132,6 +133,9 @@ function Calculator({ ind }: { ind: Industry }) {
       fact('Прогонів', prefs.runs, 'user'), fact('Одиниць усього', r.units, 'calculated'),
       fact('ME креслення', prefs.me, 'user', '%'), fact('TE креслення', prefs.te, 'user', '%'),
       fact('ME компонентів у ланцюгу', prefs.componentMe, 'user', '%'), fact('TE компонентів у ланцюгу', prefs.componentTe, 'user', '%'), fact('Глибина ланцюга', prefs.depth, 'user'), fact('Година слота', prefs.slotHourIsk, 'user', 'ISK', 'додається до ціни «зробити» за час роботи; 0 означає безкоштовний час'),
+      fact('Ваша година', prefs.playerHourIsk, 'user', 'ISK', 'ваш власний час; 0 означає безкоштовний'), fact('Ваших хвилин на одну роботу', prefs.activeMinutes, 'user', 'хв', 'запуск, перевезення, здача; сам час роботи вашим не вважається'),
+      fact('Робіт на обраному шляху', chainJobs(tree), 'calculated'), fact('Пасивний час робіт', Math.round(chainSeconds(tree) / 60), 'calculated', 'хв', 'одна за одною; слот працює, ви ні'),
+      fact('Вартість слота на обраному шляху', tree.slotCost, 'calculated', 'ISK', 'втрачена можливість, не витрачені гроші'), fact('Вартість вашого часу на обраному шляху', tree.activeCost, 'calculated', 'ISK', 'втрачена можливість, не витрачені гроші'),
       fact('Ціна креслення', prefs.bpCost || null, 'user', 'ISK', prefs.bpCost > 0 ? undefined : 'не введено: креслення в собівартість не входить'),
       fact('Розкладено на прогонів', prefs.bpCost > 0 ? prefs.bpCostRuns : null, 'user'),
       fact('Як рахувати матеріали', MATERIAL_PRICING_LABELS[prefs.pricing], 'user', undefined, 'упущений продаж: власна сировина не безкоштовна, рахується за ціною покупців'),
@@ -200,6 +204,8 @@ function Calculator({ ind }: { ind: Industry }) {
           <NumberInput label="ME компонентів, %" whole min={0} max={10} value={prefs.componentMe} onChange={(componentMe) => setIndustry({ componentMe })} />
           <NumberInput label="Глибина ланцюга" whole min={1} max={10} value={prefs.depth} onChange={(depth) => setIndustry({ depth })} />
           <NumberInput label="Година слота, ISK" min={0} max={1e12} value={prefs.slotHourIsk} hint="Скільки вам дає година виробничого слота на іншій роботі. Додається до ціни «зробити» компонента за час його роботи, тож довгі дешеві компоненти частіше вигідніше купити. 0: час слота безкоштовний." onChange={(slotHourIsk) => setIndustry({ slotHourIsk })} />
+          <NumberInput label="Ваша година, ISK" min={0} max={1e12} value={prefs.playerHourIsk} hint="Скільки ви заробляєте за годину гри іншим способом. Множиться лише на ваші хвилини на роботу, а не на час роботи слота. 0: ваш час безкоштовний." onChange={(playerHourIsk) => setIndustry({ playerHourIsk })} />
+          <NumberInput label="Ваших хвилин на роботу" min={0} max={600} value={prefs.activeMinutes} hint="Скільки хвилин ви самі витрачаєте на одну роботу: запустити, довезти матеріали, забрати. Поки слот працює, ви вільні." onChange={(activeMinutes) => setIndustry({ activeMinutes })} />
           <NumberInput label="Ціна креслення, ISK" min={0} value={prefs.bpCost} onChange={(bpCost) => setIndustry({ bpCost })} hint="Скільки ви заплатили за креслення чи копію. 0: не враховувати. Частка ціни додається до витрат цієї роботи." />
           <NumberInput label="Розкласти ціну креслення на прогонів" whole min={1} max={1_000_000_000} value={prefs.bpCostRuns} onChange={(bpCostRuns) => setIndustry({ bpCostRuns })} hint="Скільки прогонів ви плануєте зробити з цього креслення. Для копії: усі її прогони." />
         </div>
@@ -252,12 +258,14 @@ function Calculator({ ind }: { ind: Industry }) {
         </div>
       </Panel>
       <Panel icon="manufacturing" title="Ланцюг виробництва" side={<span className="dim">робити чи купити на кожному рівні</span>}>
-        <p className="dim">Кожен компонент порівнюється двічі: купити готовий чи зробити з його матеріалів разом із вартістю роботи. Обирається дешевше, якщо відомі обидві ціни{prefs.slotHourIsk > 0 ? `; до «зробити» додано ${fmtPrice(prefs.slotHourIsk)} ISK за кожну годину слота` : ''}. Зайві одиниці з цілих прогонів у вартість входять повністю.</p>
+        <p className="dim">Кожен компонент порівнюється двічі: купити готовий чи зробити з його матеріалів разом із вартістю роботи. Обирається дешевше, якщо відомі обидві ціни{prefs.slotHourIsk > 0 ? `; до «зробити» додано ${fmtPrice(prefs.slotHourIsk)} ISK за кожну годину слота` : ''}{prefs.playerHourIsk > 0 && prefs.activeMinutes > 0 ? `; і ${prefs.activeMinutes} хв вашого часу на кожну роботу за ${fmtPrice(prefs.playerHourIsk)} ISK/год` : ''}. Час слота й ваш час впливають лише на вибір: у витрачені гроші вони не входять. Зайві одиниці з цілих прогонів у вартість входять повністю.</p>
         <ul className="chain root"><ChainRow n={tree} depth={0} /></ul>
         <dl className="stats">
           <Stat label="Купити все готовим"><Isk v={tree.buyCost} /></Stat>
           <Stat label="Зробити, дешевші компоненти купити" tone="accent"><Isk v={tree.cost} /></Stat>
-          <Stat label="Роботи на обраному шляху" note="одна за одною">{durationText(chainSeconds(tree))}</Stat>
+          <Stat label="Пасивний час робіт" note={`${chainJobs(tree)} робіт одна за одною`}>{durationText(chainSeconds(tree))}</Stat>
+          <Stat label="Ваш активний час" note={`${prefs.activeMinutes} хв на роботу`}>{durationText(chainJobs(tree) * prefs.activeMinutes * 60)}</Stat>
+          {(tree.slotCost > 0 || tree.activeCost > 0) && <Stat label="Вартість часу" note="слот + ви, не витрачені гроші"><Isk v={sumIsk([tree.slotCost, tree.activeCost])} /></Stat>}
         </dl>
         <details>
           <summary>Список покупок для обраного шляху ({shopping.length})</summary>

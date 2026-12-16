@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { lineValue, sumIsk } from '../../../core/finance';
 import { fmtAge, fmtDateTime, fmtDuration, fmtQty } from '../../../core/format';
 import type { Industry, PlanetType } from '../../../core/industry';
+import type { ColonyDetail } from '../../../core/capsuleer';
 import { colonyPlan, commoditiesOfTier, CUSTOMS_BASE, type ExtractorState, factoryDay, PLANET_LABELS, piChain, planetProducts, planetsNeeded, TIER_LABELS, type PiChainNode } from '../../../core/planetary';
 import { batch, cancelBatch, clock, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
-import { activeStore, characterStore } from '../../../state/capsuleer';
+import { accountsStore, activeStore, characterStore } from '../../../state/capsuleer';
 import { industryPrefs, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, ExpertOnly } from '../../components';
@@ -31,6 +32,17 @@ const STATE_BADGE: Record<ExtractorState, ['ok' | 'warn' | 'bad' | 'dim', string
 
 /** "через 5 год" or "6 год тому". */
 const until = (t: number, now: number) => (t > now ? `через ${fmtDuration(t - now)}` : `${fmtDuration(now - t)} тому`);
+
+/** Colony rows for the AI export: planet type, extractor state, next stop and final products a day. */
+function colonyRows(ind: Industry, list: { planetId: number; planetType: string }[], details: ColonyDetail[], now: number): (string | number | null)[][] {
+  const byId = new Map(details.map((d) => [d.planetId, d]));
+  return list.map((x) => {
+    const d = byId.get(x.planetId);
+    const plan = d ? colonyPlan(ind, d, now) : null;
+    return [x.planetType, plan ? STATE_BADGE[plan.state][1] : 'схему не отримано', plan?.nextExpiry != null ? new Date(plan.nextExpiry).toISOString() : null,
+      plan ? plan.lines.filter((l) => l.final).map((l) => `${typeName(l.typeId)} ${Math.floor(l.perDay)}`).join('; ') || 'немає' : null];
+  });
+}
 
 /** The character's colonies: when extractors stop, what each makes a day and its value at market. */
 function Colonies({ ind, price }: { ind: Industry; price: (id: number) => number | null }) {
@@ -103,8 +115,13 @@ function Body({ ind }: { ind: Industry }) {
   const target = ind.pi.byOutput.has(pi.outputId) ? pi.outputId : null;
   const chain = target ? piChain(ind, target) : null;
   const running = b.running && b.owner === 'industry';
-  const ccu = skillLevel(ind, prefs, ind.skills['Command Center Upgrades']);
-  const ipc = skillLevel(ind, prefs, ind.skills['Interplanetary Consolidation']);
+  const accounts = useStore(accountsStore);
+  const active = useStore(activeStore);
+  // ESI does not report the clone state; only the player's own choice caps skills at Alpha levels.
+  const alpha = accounts.find((a) => a.characterId === active)?.cloneState === 'alpha';
+  const capped = (id: number) => { const l = skillLevel(ind, prefs, id); return alpha ? Math.min(l, ind.alpha.get(id) ?? 0) : l; };
+  const ccu = capped(ind.skills['Command Center Upgrades']);
+  const ipc = capped(ind.skills['Interplanetary Consolidation']);
   const report = () => {
     const age = marketAge(ids);
     const flat: (string | number | null)[][] = [];
@@ -120,7 +137,7 @@ function Body({ ind }: { ind: Industry }) {
         fact('Продаж', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
         fact('Рівень у таблиці', `P${tier}`, 'user'),
         ...skillFacts(ind, prefs, [ind.skills['Command Center Upgrades'], ind.skills['Interplanetary Consolidation'], ind.skills.Planetology, ind.skills['Advanced Planetology'], ind.skills['Customs Code Expertise']]),
-        fact('Планет одночасно', 1 + ipc, 'calculated'),
+        fact('Планет одночасно', 1 + ipc, 'calculated', undefined, alpha ? 'обмежено рівнями Alpha: стан клону вказав гравець' : undefined),
       ],
       sections: [
         { title: `Фабрика: доба на одному товарі (P${tier})`, tables: [{ title: 'Товари за різницею', origin: 'calculated' as const,
@@ -128,12 +145,14 @@ function Body({ ind }: { ind: Industry }) {
           rows: rows.map((d) => [typeName(d.schematic.output), d.schematic.cycle / 60, d.outputQty, isk(d.inputCost), isk(d.customs), isk(d.revenue), isk(d.margin)]) }] },
         ...(chain ? [{ title: `Ланцюг товару ${typeName(chain.typeId)}`, tables: [{ title: 'Ланцюг до сировини', origin: 'static' as const, columns: ['Товар', 'Рівень', 'На одиницю', 'Планети'], rows: flat }],
           text: planetsNeeded(ind, chain).map((x) => `- ${typeName(x.resource)}: ${x.planets.join(', ') || 'невідомо'}`) }] : []),
-        ...(colonies ? [{ title: 'Колонії персонажа', text: [`Колоній: ${colonies.value.length}, отримано з ESI ${new Date(colonies.fetchedAt).toISOString()}. Розташування не включено.`] }] : []),
+        ...(colonies ? [{ title: 'Колонії персонажа (дані ESI, не теорія)', text: [`Колоній: ${colonies.value.length}, отримано з ESI ${new Date(colonies.fetchedAt).toISOString()}. Розташування не включено.`],
+          tables: [{ title: 'Стан колоній', origin: 'character' as const, columns: ['Тип планети', 'Стан екстракторів', 'Найближча зупинка', 'Кінцеві товари за добу (план гри)'],
+            rows: colonyRows(ind, colonies.value, characterStore.get()[activeStore.get() ?? 0]?.colonyDetails?.value ?? [], clock.get()) }] }] : []),
       ],
       sources: industrySources(ind, age.at, age.stale, ['Planetary Industry', 'Planetary Commodities']),
       warnings: age.problem ? [`Частина цін збережена раніше: ${age.problem}`] : [],
       missing: rows.filter((d) => d.margin === null).map((d) => `Ціна для ${typeName(d.schematic.output)} або його сировини: різницю не пораховано.`),
-      assumptions: ['Сировина оцінюється за ринком, навіть видобута самим: її можна було продати.', 'Фабрика працює без перерв.'],
+      assumptions: ['Сировина оцінюється за ринком, навіть видобута самим: її можна було продати.', 'Фабрика працює без перерв.', 'Колонії персонажа: вихід екстрактора це запланований грою обсяг на цикл; фабрики вважаються забезпеченими сировиною.'],
       methodology: [`Мито = базова вартість одиниці (${CUSTOMS_BASE.map((v, i) => `${TIER_LABELS[i]} ${v}`).join(', ')} ISK) × ставка; ввезення половина ставки.`, 'Різниця = виручка після комісій − сировина за ринком − мито.'],
       limitations: ['Не враховано час на логістику, перевезення, вартість побудови колоній і ризик у Lowsec і Nullsec.', 'Склад ресурсів конкретної планети різний: відповідність типів планет узято з вікі.'],
       request: `Проаналізуй цей розрахунок планетарної індустрії NEXORA. Перевір мито й різницю, оціни, які товари варто робити з урахуванням кількості планет, часу на обслуговування й ліквідності. ${INDUSTRY_REQUEST_TAIL}`,
@@ -143,8 +162,9 @@ function Body({ ind }: { ind: Industry }) {
   return (
     <>
       <RegisterExport spec={{ file: 'planetary', build: report }} />
-      <Panel icon="pilot" title="Мої колонії"><Colonies ind={ind} price={price} /></Panel>
-      <Panel icon="trading" title="Ціни й податки">
+      <Panel icon="pilot" title="Мої колонії" side={<Badge tone="ok">дані персонажа з ESI</Badge>}><Colonies ind={ind} price={price} /></Panel>
+      <p className="dim">Далі теоретичний планувальник: що могла б дати фабрика чи планета за цінами ринку. Ваші справжні колонії він не враховує.</p>
+      <Panel icon="trading" title="Ціни й податки" side={<Badge tone="dim">план, теорія</Badge>}>
         <div className="fields">
           <NumberInput label="Податок митниці на вивіз, %" min={0} max={100} value={pi.exportRate} onChange={(exportRate) => setPi({ exportRate })} />
           <NumberInput label="Податок митниці на ввезення, %" min={0} max={100} value={pi.importRate} onChange={(importRate) => setPi({ importRate })} />
@@ -163,10 +183,10 @@ function Body({ ind }: { ind: Industry }) {
         <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[ind.skills['Command Center Upgrades'], ind.skills['Interplanetary Consolidation'], ind.skills.Planetology, ind.skills['Advanced Planetology'], ind.skills['Customs Code Expertise']]} /></details></ExpertOnly>
         <p className="dim">
           Планет одночасно: {1 + ipc}. Рівень командного центру до {ccu}.
-          {(ind.alpha.get(ind.skills['Interplanetary Consolidation']) ?? 0) === 0 && ' Для Alpha ці навички за SDE недоступні: колоній буде менше.'}
+          {alpha ? ' Персонаж у стані Alpha (так вказали ви): навички PI враховано лише до рівнів Alpha за SDE.' : (ind.alpha.get(ind.skills['Interplanetary Consolidation']) ?? 0) === 0 && ' Для Alpha ці навички за SDE недоступні: колоній буде менше.'}
         </p>
       </Panel>
-      <Panel icon="manufacturing" title="Фабрика: доба на одному товарі">
+      <Panel icon="manufacturing" title="Фабрика: доба на одному товарі" side={<Badge tone="dim">план, теорія</Badge>}>
         <Segmented label="Рівень" value={tier} options={[[1, 'P1'], [2, 'P2'], [3, 'P3'], [4, 'P4']]} onChange={setTier} />
         <div className="table-scroll">
           <table className="grid">
@@ -188,7 +208,7 @@ function Body({ ind }: { ind: Industry }) {
         </div>
         <p className="dim">Різниця = виручка після комісій − сировина за ринком − мито. Це потенційна різниця для фабрики, що працює без перерв, без витрат часу на логістику.</p>
       </Panel>
-      <Panel icon="net" title="Ланцюг товару">
+      <Panel icon="net" title="Ланцюг товару" side={<Badge tone="dim">план, теорія</Badge>}>
         <Select label="Товар" value={target ?? 0} options={[[0, 'оберіть'] as const, ...all.map((id) => [id, `${TIER_LABELS[ind.pi.tier.get(id) ?? 0]} ${typeName(id)}`] as const)]}
           onChange={(outputId) => setPi({ outputId })} />
         {!chain ? <Empty icon="planetary">Оберіть товар або натисніть на назву в таблиці.</Empty> : (
@@ -199,7 +219,7 @@ function Body({ ind }: { ind: Industry }) {
           </>
         )}
       </Panel>
-      <Panel icon="planetary" title="Що дає одна планета">
+      <Panel icon="planetary" title="Що дає одна планета" side={<Badge tone="dim">план, теорія</Badge>}>
         <Select label="Тип планети" value={planet} options={PLANETS.map((p) => [p, PLANET_LABELS[p]] as const)} onChange={setPlanet} />
         <ul className="plain">{planetProducts(ind, planet).map(([id]) => <li key={id}><Name id={id} /></li>)}</ul>
         <p className="dim">P1 із сировини, яка трапляється на цьому типі планет. Склад конкретної планети різний, дивіться сканер у грі.</p>

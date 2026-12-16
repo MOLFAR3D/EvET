@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  chainShopping, estimatedItemValue, jobCost, jobMaterial, manufacture, manufacturingSeconds, NPC_STATION, productionChain, readIndustry,
+  chainJobs, chainShopping, estimatedItemValue, jobCost, jobMaterial, manufacture, manufacturingSeconds, NPC_STATION, productionChain, readIndustry,
   scanManufacturing, skillGaps, demandDays, type Facility, type Industry,
 } from '../src/core/industry';
 import { baseYield, cloneRefineImplant, compareRefining, oreYield, refine, scrapYield, type Refinery, type RefineSkills } from '../src/core/refining';
@@ -158,6 +158,25 @@ describe('production chain', () => {
     expect(dear.choice).toBe('buy');
     expect(dear.slotCost).toBe(0);
     expect(dear.cost).toBe(dear.buyCost);
+  });
+
+  it('weighs only the player minutes per job, not the job run time, as player time', () => {
+    const priceOf = (id: number) => ({ unit: ({ 34: 5, 200: 5000, 100: 300 } as Record<number, number>)[id] ?? null, source: 'market' as const });
+    const free = productionChain(ind, 100, 1, { ...opts, priceOf }).children.find((c) => c.typeId === 200)!;
+    const saving = free.buyCost! - free.buildCost!;
+    // 10 minutes per job at a rate where they are worth half the saving: still build.
+    const half = productionChain(ind, 100, 1, { ...opts, priceOf, playerHourIsk: saving * 3, activeMinutesPerJob: 10 });
+    const c = half.children.find((x) => x.typeId === 200)!;
+    expect(c.choice).toBe('build');
+    expect(c.activeCost).toBeCloseTo(saving / 2, 1);
+    expect(c.cost).toBe(free.cost);
+    expect(chainJobs(half)).toBe(2);
+    // Worth twice the saving: buy.
+    const dear = productionChain(ind, 100, 1, { ...opts, priceOf, playerHourIsk: saving * 12, activeMinutesPerJob: 10 }).children.find((x) => x.typeId === 200)!;
+    expect(dear.choice).toBe('buy');
+    expect(dear.activeCost).toBe(0);
+    // No minutes: the hourly rate alone changes nothing.
+    expect(productionChain(ind, 100, 1, { ...opts, priceOf, playerHourIsk: 1e12, activeMinutesPerJob: 0 }).children.find((x) => x.typeId === 200)!.choice).toBe('build');
   });
 });
 

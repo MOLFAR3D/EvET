@@ -415,6 +415,8 @@ export interface ChainNode {
   cost: number | null;
   /** Value of the slot hours of this job and of the jobs below it that are built (ChainOptions.slotHourIsk). 0 when not built. */
   slotCost: number;
+  /** Value of the player's own minutes for this job and the built jobs below it (ChainOptions.playerHourIsk). 0 when not built. */
+  activeCost: number;
   children: ChainNode[];
   /** The item appears in its own chain: not expanded further. */
   loop: boolean;
@@ -434,6 +436,10 @@ export interface ChainOptions {
   alwaysBuy?: ReadonlySet<number>;
   /** ISK one hour of a manufacturing or reaction slot is worth to the player; it weighs building against buying. */
   slotHourIsk?: number;
+  /** ISK one hour of the player's own time is worth; with activeMinutesPerJob it weighs building against buying. */
+  playerHourIsk?: number;
+  /** Minutes of the player's own work per job: starting it, hauling, delivering. The job's run time is not player time. */
+  activeMinutesPerJob?: number;
 }
 
 /**
@@ -452,7 +458,7 @@ function node(ind: Industry, typeId: number, qty: number, o: ChainOptions, top: 
   const loop = path.includes(typeId);
   const base: ChainNode = {
     typeId, qty, kind: 'raw', blueprintId: null, runs: 0, surplus: 0, buyCost, buildCost: null, jobCost: null, seconds: 0,
-    choice: buyCost === null ? 'unknown' : 'buy', cost: buyCost, slotCost: 0, children: [], loop,
+    choice: buyCost === null ? 'unknown' : 'buy', cost: buyCost, slotCost: 0, activeCost: 0, children: [], loop,
   };
   const maker = bp ?? rx;
   if (!maker || loop || depth >= o.maxDepth || (depth > 0 && o.alwaysBuy?.has(typeId))) return base;
@@ -472,12 +478,15 @@ function node(ind: Industry, typeId: number, qty: number, o: ChainOptions, top: 
   // Slot time is weighed only for the decision: the money spent stays the cash cost.
   const rate = o.slotHourIsk && o.slotHourIsk > 0 ? o.slotHourIsk : 0;
   const slotCost = sumIsk([valueOfVolume(seconds / 3600, rate), ...children.map((c) => (c.choice === 'build' ? c.slotCost : 0))]);
-  const weighed = buildCost === null ? null : sumIsk([buildCost, slotCost]);
+  const hour = o.playerHourIsk && o.playerHourIsk > 0 ? o.playerHourIsk : 0;
+  const minutes = o.activeMinutesPerJob && o.activeMinutesPerJob > 0 ? o.activeMinutesPerJob : 0;
+  const activeCost = sumIsk([valueOfVolume(minutes / 60, hour), ...children.map((c) => (c.choice === 'build' ? c.activeCost : 0))]);
+  const weighed = buildCost === null ? null : sumIsk([buildCost, slotCost, activeCost]);
   // The top item is the one being planned, so it is built; its buy price stays for comparison.
   const choice = weighed === null ? base.choice : depth === 0 || buyCost === null || weighed < buyCost ? 'build' : 'buy';
   return {
     ...base, kind: isReaction ? 'reaction' : 'manufacturing', blueprintId: maker.id, runs, surplus: runs * maker.perRun - qty,
-    buildCost, jobCost: fee, seconds, choice, cost: choice === 'build' ? buildCost : choice === 'buy' ? buyCost : null, slotCost: choice === 'build' ? slotCost : 0, children,
+    buildCost, jobCost: fee, seconds, choice, cost: choice === 'build' ? buildCost : choice === 'buy' ? buyCost : null, slotCost: choice === 'build' ? slotCost : 0, activeCost: choice === 'build' ? activeCost : 0, children,
   };
 }
 
@@ -487,6 +496,10 @@ export function chainShopping(n: ChainNode, into = new Map<number, number>()): M
   else into.set(n.typeId, (into.get(n.typeId) ?? 0) + n.qty);
   return into;
 }
+
+/** Number of jobs on the chosen path: each needs the player to start and deliver it. */
+export const chainJobs = (n: ChainNode): number =>
+  n.choice === 'build' && n.kind !== 'raw' ? 1 + n.children.reduce((s, c) => s + chainJobs(c), 0) : 0;
 
 /** Seconds of all jobs on the chosen path, run one after another. */
 export const chainSeconds = (n: ChainNode): number =>
