@@ -1,7 +1,7 @@
 // Reading a character's own data from ESI. Every call is a GET (or the POST that ESI uses to look up
 // names); nothing here can change anything in the game.
 
-import { readAssets, readAttributes, readBlueprints, readColonies, readJobs, readJournal, readOrders, readQueue, readSkills, readTransactions, type CharacterData, type Synced } from '../core/capsuleer';
+import { readAssets, readAttributes, readBlueprints, readColonies, readColonyDetail, readJobs, readJournal, readOrders, readQueue, readSkills, readTransactions, type CharacterData, type Synced } from '../core/capsuleer';
 import { hasScope } from '../core/sso';
 import { EsiError, type EsiClient } from './esi';
 
@@ -151,7 +151,10 @@ export async function syncSection(c: SyncContext, section: Section): Promise<Pat
     }
     case 'planets': {
       // The scope is called "manage", but this ESI route only lists colonies; nothing on a planet changes.
-      return { colonies: s(readColonies(await authed(c, `/characters/${id}/planets`))) };
+      const colonies = readColonies(await authed(c, `/characters/${id}/planets`));
+      // Layout of each colony for extractor timers; a player has at most six.
+      const details = await Promise.all(colonies.slice(0, 6).map(async (x) => readColonyDetail(await authed(c, `/characters/${id}/planets/${x.planetId}`), x.planetId)));
+      return { colonies: s(colonies), colonyDetails: s(details.filter((d): d is NonNullable<typeof d> => d !== null)) };
     }
     case 'clones': {
       const r = await authed<{ home_location?: { location_id?: number }; jump_clones?: unknown[] }>(c, `/characters/${id}/clones`);

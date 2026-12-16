@@ -1031,3 +1031,10 @@ p.small, .small { font-size: 13px; }
   .op-main, .op-actions { grid-column: 1 / -1; }
   .op-actions { justify-content: start; }
 }
+/* PI colonies: one card per planet, soonest stop first. */
+.colony-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.colony { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--well); }
+.colony header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.colony p { margin: 0; }
+.colony.stopped { border-color: color-mix(in srgb, var(--red) 55%, var(--line)); }
+.colony.ending { border-color: color-mix(in srgb, var(--amber) 55%, var(--line)); }

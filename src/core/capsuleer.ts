@@ -115,6 +115,8 @@ export interface CharacterData {
   blueprints?: Synced<CharBlueprint[]>;
   jobs?: Synced<IndustryJob[]>;
   colonies?: Synced<Colony[]>;
+  /** Layout of each colony: extractors and factories, read-only. */
+  colonyDetails?: Synced<ColonyDetail[]>;
   /** Names of stations, structures and systems met in the data. */
   places?: Record<string, string>;
 }
@@ -155,6 +157,42 @@ export function readJobs(v: unknown): IndustryJob[] {
     };
   });
 }
+/** Extractor control unit: what it pulls up, how much per cycle (ESI's planned value) and when the program ends. */
+export interface PiExtractor { pinId: number; productId: number; qtyPerCycle: number; cycleSeconds: number; heads: number; install: number | null; expiry: number | null }
+/** Factory with its schematic; null schematic when none is set. */
+export interface PiFactory { pinId: number; typeId: number; schematicId: number | null }
+export interface ColonyDetail { planetId: number; extractors: PiExtractor[]; factories: PiFactory[]; stored: [typeId: number, qty: number][] }
+
+/** One colony from /characters/{id}/planets/{planet_id}, or in the form NEXORA stores it. */
+export function readColonyDetail(v: unknown, planetId?: number): ColonyDetail | null {
+  if (!isRec(v)) return null;
+  const pid = pos(planetId ?? v.planetId);
+  if (!pid) return null;
+  // Stored form already has the arrays; the ESI form has pins.
+  if (Array.isArray(v.extractors)) {
+    return {
+      planetId: pid,
+      extractors: list(v.extractors, (r) => (pos(r.pinId) && pos(r.productId) && fin(r.cycleSeconds) ? { pinId: r.pinId as number, productId: r.productId as number, qtyPerCycle: int(r.qtyPerCycle) ?? 0, cycleSeconds: r.cycleSeconds as number, heads: int(r.heads) ?? 0, install: time(r.install), expiry: time(r.expiry) } : null)),
+      factories: list(v.factories, (r) => (pos(r.pinId) && pos(r.typeId) ? { pinId: r.pinId as number, typeId: r.typeId as number, schematicId: pos(r.schematicId) } : null)),
+      stored: Array.isArray(v.stored) ? v.stored.filter((x): x is [number, number] => Array.isArray(x) && pos(x[0]) !== null && (int(x[1]) ?? -1) >= 0).map((x) => [x[0], x[1]]) : [],
+    };
+  }
+  const extractors: PiExtractor[] = [];
+  const factories: PiFactory[] = [];
+  const stored = new Map<number, number>();
+  for (const p of Array.isArray(v.pins) ? v.pins : []) {
+    if (!isRec(p) || !pos(p.pin_id) || !pos(p.type_id)) continue;
+    const e = isRec(p.extractor_details) ? p.extractor_details : null;
+    if (e && pos(e.product_type_id) && pos(e.cycle_time)) {
+      extractors.push({ pinId: p.pin_id as number, productId: e.product_type_id as number, qtyPerCycle: int(e.qty_per_cycle) ?? 0, cycleSeconds: e.cycle_time as number, heads: Array.isArray(e.heads) ? e.heads.length : 0, install: time(p.install_time), expiry: time(p.expiry_time) });
+    }
+    const schematic = pos(p.schematic_id) ?? (isRec(p.factory_details) ? pos(p.factory_details.schematic_id) : null);
+    if (!e && (schematic || isRec(p.factory_details))) factories.push({ pinId: p.pin_id as number, typeId: p.type_id as number, schematicId: schematic });
+    for (const c of Array.isArray(p.contents) ? p.contents : []) if (isRec(c) && pos(c.type_id) && (int(c.amount) ?? 0) > 0) stored.set(c.type_id as number, (stored.get(c.type_id as number) ?? 0) + (c.amount as number));
+  }
+  return { planetId: pid, extractors, factories, stored: [...stored] };
+}
+
 export function readColonies(v: unknown): Colony[] {
   return list(v, (r) => {
     const planetId = pos(field(r, 'planet_id', 'planetId'));
@@ -295,6 +333,7 @@ export function readCharacterData(v: unknown): CharacterData | null {
   out.blueprints = synced(v.blueprints, readBlueprints);
   out.jobs = synced(v.jobs, readJobs);
   out.colonies = synced(v.colonies, readColonies);
+  out.colonyDetails = synced(v.colonyDetails, (x) => (Array.isArray(x) ? x.map((d) => readColonyDetail(d)).filter((d): d is ColonyDetail => d !== null) : null));
   if (isRec(v.places)) out.places = Object.fromEntries(Object.entries(v.places).filter(([k, n]) => pos(Number(k)) && typeof n === 'string').map(([k, n]) => [k, (n as string).slice(0, 200)]));
   for (const k of Object.keys(out) as (keyof CharacterData)[]) if (out[k] === undefined) delete out[k];
   return out;

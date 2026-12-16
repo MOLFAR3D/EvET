@@ -130,6 +130,8 @@ export interface IndustryPrefs {
   reaction: FacilityPrefs;
   componentMe: number;
   componentTe: number;
+  /** ISK an hour of a job slot is worth to the player, weighed in buy versus build; 0: slot time is free. */
+  slotHourIsk: number;
   depth: number;
   pricing: MaterialPricing;
   sellMode: Mode;
@@ -161,7 +163,7 @@ const facilityDefaults = (systemId: number): FacilityPrefs => {
 };
 export const DEFAULT_INDUSTRY: IndustryPrefs = {
   blueprintId: 0, runs: 1, me: 10, te: 20, facility: facilityDefaults(JITA), reaction: { ...facilityDefaults(JITA), facilityTax: 0 },
-  componentMe: 10, componentTe: 20, depth: 5, pricing: 'buy', sellMode: 'immediate', own: {}, skills: {},
+  componentMe: 10, componentTe: 20, slotHourIsk: 0, depth: 5, pricing: 'buy', sellMode: 'immediate', own: {}, skills: {},
   scanCategories: [6, 7, 8, 18], maxDemandDays: 3,
   refinery: { kind: 'npc', stationBase: 50, rig: 0, security: 'high', tax: 5 }, implant: -1, refineTypeId: 0, refineQty: 10_000,
   pi: { importRate: 10, exportRate: 10, factories: 1, outputId: 0, importInputs: true },
@@ -197,7 +199,7 @@ export function readIndustryPrefs(v: unknown): IndustryPrefs {
   return {
     blueprintId: int(r.blueprintId, 0, 1e9, 0), runs: int(r.runs, 1, 1_000_000, 1), me: int(r.me, 0, 10, d.me), te: int(r.te, 0, 20, d.te),
     facility: readFacility(r.facility, d.facility), reaction: readFacility(r.reaction, d.reaction),
-    componentMe: int(r.componentMe, 0, 10, d.componentMe), componentTe: int(r.componentTe, 0, 20, d.componentTe), depth: int(r.depth, 1, 10, d.depth),
+    componentMe: int(r.componentMe, 0, 10, d.componentMe), componentTe: int(r.componentTe, 0, 20, d.componentTe), slotHourIsk: num(r.slotHourIsk, 0, 1e12, 0), depth: int(r.depth, 1, 10, d.depth),
     pricing: r.pricing === 'opportunity' ? 'opportunity' : 'buy', sellMode: r.sellMode === 'passive' ? 'passive' : 'immediate',
     own: costs(r.own), skills: levels(r.skills),
     scanCategories: Array.isArray(r.scanCategories) ? r.scanCategories.filter((x): x is number => Number.isInteger(x) && x > 0).slice(0, 30) : d.scanCategories,

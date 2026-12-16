@@ -7,6 +7,7 @@ import type { WalletEntry } from '../../core/capsuleer';
 import { omegaProgress, plexInAssets } from '../../core/omega';
 import { balanceSeries, periodRange } from '../../core/wallet';
 import { fmtAge, fmtPct, fmtQty, fmtSigned, plural } from '../../core/format';
+import { ENDING_HOURS } from '../../core/planetary';
 import { budgetStore, clock, go, ledgerNotesStore, sde } from '../../state/app';
 import { accountsStore, activeStore, authProblem, characterStore, omegaStore, plexPriceStore } from '../../state/capsuleer';
 import { cloneSettings } from '../../state/pilot';
@@ -60,6 +61,8 @@ export interface Notice { key: string; tone: 'neg' | 'amber' | 'pos' | 'info'; t
 export function notices(x: {
   auth: string | null; omegaLeft: number | null; cloneState: string | null; ledger: Ledger | null;
   phantom?: readonly { name: string; qty: number }[]; syncedAt?: number | null;
+  /** Extraction programs of PI colonies: ms until each ends (negative: ended). */
+  extractorsLeft?: readonly number[];
 }): Notice[] {
   const out: Notice[] = [];
   if (x.auth) out.push({ key: `auth:${x.auth}`, tone: 'neg', text: `Вхід EVE потребує оновлення: ${x.auth}`, href: '#/pilot', action: 'Увійти знову' });
@@ -75,6 +78,11 @@ export function notices(x: {
       else if (t.status === 'completed') out.push({ key: `completed:${t.key}`, tone: 'pos', text: `${t.tradeName}: цикл завершено, усе куплене продано.`, href: `#/journal/${t.experimentId}`, action: 'Результат' });
     }
   }
+  const left = x.extractorsLeft ?? [];
+  const stopped = left.filter((t) => t <= 0).length;
+  const ending = left.filter((t) => t > 0 && t <= ENDING_HOURS * 3_600_000);
+  if (stopped) out.push({ key: `pi:stopped:${stopped}`, tone: 'neg', text: `${stopped} ${plural(stopped, 'екстрактор PI зупинився', 'екстрактори PI зупинились', 'екстракторів PI зупинились')}: колонія нічого не видобуває, доки ви не перезапустите програму в грі.`, href: '#/planetary', action: 'Колонії' });
+  else if (ending.length) out.push({ key: `pi:ending:${ending.length}`, tone: 'amber', text: `${ending.length} ${plural(ending.length, 'екстрактор PI зупиниться', 'екстрактори PI зупиняться', 'екстракторів PI зупиняться')} протягом ${Math.max(1, Math.ceil(Math.min(...ending) / 3_600_000))} год.`, href: '#/planetary', action: 'Колонії' });
   for (const p of x.phantom ?? []) out.push({ key: `phantom:${p.name}:${p.qty}`, tone: 'amber', text: `Не знайдено в майні: ${fmtQty(p.qty)} × ${p.name} (потребує пояснення)`, href: '#/wallet', action: 'Пояснити' });
   if (x.syncedAt) out.push({ key: `sync:${x.syncedAt}`, tone: 'pos', text: `Фінансова синхронізація завершена (ESI: ${new Date(x.syncedAt).toISOString().slice(11, 16)} EVE)` });
   const rank = { neg: 0, amber: 1, info: 2, pos: 3 } as const;
@@ -285,7 +293,7 @@ function Trades({ ledger, connected }: { ledger: Ledger | null; connected: boole
 const NOTICE_ICON: Record<Notice['tone'], IconName> = { neg: 'warn', amber: 'warn', info: 'info', pos: 'ok' };
 
 function useNoticeList(ledger: Ledger | null, inventory: readonly InventoryRow[] | null, syncedAt: number | null): Notice[] {
-  const { acc } = useActive();
+  const { acc, data } = useActive();
   const auth = useStore(authProblem);
   const now = useStore(clock);
   const { omegaUntil } = useStore(cloneSettings);
@@ -293,6 +301,7 @@ function useNoticeList(ledger: Ledger | null, inventory: readonly InventoryRow[]
     auth, omegaLeft: omegaUntil === null ? null : omegaUntil - now, cloneState: acc?.cloneState ?? null, ledger,
     phantom: (inventory ?? []).filter((r) => r.status === 'phantom' && (r.unexplainedQty ?? 0) > 0).map((r) => ({ name: sde().name(r.typeId), qty: r.unexplainedQty! })),
     syncedAt: acc ? syncedAt : null,
+    extractorsLeft: (data?.colonyDetails?.value ?? []).flatMap((c) => c.extractors.flatMap((e) => (e.expiry === null ? [] : [e.expiry - now]))),
   });
 }
 

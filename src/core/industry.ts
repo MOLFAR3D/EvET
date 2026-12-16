@@ -1,7 +1,7 @@
 // Industry data from public/industry.json and the manufacturing arithmetic that uses it.
 // Formulas: EVE University wiki (Manufacturing, Research), checked 2026-12-15. Everything here is pure:
 // prices, adjusted prices and cost indices come in as arguments.
-import { breakEvenUnitPrice, diffIsk, lineValue, perUnit, prorate, ratioIsk, saleProceeds, scaleIsk, sumIsk, type Fees, type Mode } from './finance';
+import { breakEvenUnitPrice, diffIsk, lineValue, perUnit, prorate, ratioIsk, saleProceeds, scaleIsk, sumIsk, valueOfVolume, type Fees, type Mode } from './finance';
 
 export type Pair = [typeId: number, qty: number];
 
@@ -411,8 +411,10 @@ export interface ChainNode {
   jobCost: number | null;
   seconds: number;
   choice: 'buy' | 'build' | 'unknown';
-  /** The cheaper option where both are known; build when only it is known. */
+  /** The cheaper option where both are known; build when only it is known. Cash only: ISK that is spent. */
   cost: number | null;
+  /** Value of the slot hours of this job and of the jobs below it that are built (ChainOptions.slotHourIsk). 0 when not built. */
+  slotCost: number;
   children: ChainNode[];
   /** The item appears in its own chain: not expanded further. */
   loop: boolean;
@@ -430,6 +432,8 @@ export interface ChainOptions {
   maxDepth: number;
   /** Items always bought, never expanded. */
   alwaysBuy?: ReadonlySet<number>;
+  /** ISK one hour of a manufacturing or reaction slot is worth to the player; it weighs building against buying. */
+  slotHourIsk?: number;
 }
 
 /**
@@ -448,7 +452,7 @@ function node(ind: Industry, typeId: number, qty: number, o: ChainOptions, top: 
   const loop = path.includes(typeId);
   const base: ChainNode = {
     typeId, qty, kind: 'raw', blueprintId: null, runs: 0, surplus: 0, buyCost, buildCost: null, jobCost: null, seconds: 0,
-    choice: buyCost === null ? 'unknown' : 'buy', cost: buyCost, children: [], loop,
+    choice: buyCost === null ? 'unknown' : 'buy', cost: buyCost, slotCost: 0, children: [], loop,
   };
   const maker = bp ?? rx;
   if (!maker || loop || depth >= o.maxDepth || (depth > 0 && o.alwaysBuy?.has(typeId))) return base;
@@ -465,11 +469,15 @@ function node(ind: Industry, typeId: number, qty: number, o: ChainOptions, top: 
   const seconds = isReaction
     ? reactionSeconds(maker, runs, facility, o.skills(ind.skills.Reactions))
     : manufacturingSeconds(maker as Blueprint, runs, te, facility, o.skills(ind.skills.Industry), o.skills(ind.skills['Advanced Industry']));
+  // Slot time is weighed only for the decision: the money spent stays the cash cost.
+  const rate = o.slotHourIsk && o.slotHourIsk > 0 ? o.slotHourIsk : 0;
+  const slotCost = sumIsk([valueOfVolume(seconds / 3600, rate), ...children.map((c) => (c.choice === 'build' ? c.slotCost : 0))]);
+  const weighed = buildCost === null ? null : sumIsk([buildCost, slotCost]);
   // The top item is the one being planned, so it is built; its buy price stays for comparison.
-  const choice = buildCost === null ? base.choice : depth === 0 || buyCost === null || buildCost < buyCost ? 'build' : 'buy';
+  const choice = weighed === null ? base.choice : depth === 0 || buyCost === null || weighed < buyCost ? 'build' : 'buy';
   return {
     ...base, kind: isReaction ? 'reaction' : 'manufacturing', blueprintId: maker.id, runs, surplus: runs * maker.perRun - qty,
-    buildCost, jobCost: fee, seconds, choice, cost: choice === 'build' ? buildCost : choice === 'buy' ? buyCost : null, children,
+    buildCost, jobCost: fee, seconds, choice, cost: choice === 'build' ? buildCost : choice === 'buy' ? buyCost : null, slotCost: choice === 'build' ? slotCost : 0, children,
   };
 }
 

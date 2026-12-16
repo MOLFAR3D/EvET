@@ -1,6 +1,6 @@
 // Shared fixture for tests/visual/shoot.cjs. Needs Playwright with Chromium (not a project dependency).
 const { chromium } = require('playwright');
-const SCOPES = ['esi-assets.read_assets.v1','esi-characters.read_blueprints.v1','esi-characters.read_standings.v1','esi-clones.read_clones.v1','esi-clones.read_implants.v1','esi-industry.read_character_jobs.v1','esi-location.read_location.v1','esi-location.read_online.v1','esi-location.read_ship_type.v1','esi-markets.read_character_orders.v1','esi-skills.read_skillqueue.v1','esi-skills.read_skills.v1','esi-universe.read_structures.v1','esi-wallet.read_character_wallet.v1'];
+const SCOPES = ['esi-assets.read_assets.v1','esi-characters.read_blueprints.v1','esi-characters.read_standings.v1','esi-clones.read_clones.v1','esi-clones.read_implants.v1','esi-industry.read_character_jobs.v1','esi-location.read_location.v1','esi-location.read_online.v1','esi-location.read_ship_type.v1','esi-markets.read_character_orders.v1','esi-planets.manage_planets.v1','esi-skills.read_skillqueue.v1','esi-skills.read_skills.v1','esi-universe.read_structures.v1','esi-wallet.read_character_wallet.v1'];
 async function setup(p, empty) {
   const now = Date.now();
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');

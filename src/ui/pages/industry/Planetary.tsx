@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fmtAge, fmtDateTime, fmtQty } from '../../../core/format';
+import { lineValue, sumIsk } from '../../../core/finance';
+import { fmtAge, fmtDateTime, fmtDuration, fmtQty } from '../../../core/format';
 import type { Industry, PlanetType } from '../../../core/industry';
-import { commoditiesOfTier, CUSTOMS_BASE, factoryDay, PLANET_LABELS, piChain, planetProducts, planetsNeeded, TIER_LABELS, type PiChainNode } from '../../../core/planetary';
+import { colonyPlan, commoditiesOfTier, CUSTOMS_BASE, type ExtractorState, factoryDay, PLANET_LABELS, piChain, planetProducts, planetsNeeded, TIER_LABELS, type PiChainNode } from '../../../core/planetary';
 import { batch, cancelBatch, clock, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
 import { activeStore, characterStore } from '../../../state/capsuleer';
-import { industryPrefs, productPrice, setIndustry, skillLevel, industryStore, typeName } from '../../../state/industry';
+import { industryPrefs, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
@@ -24,22 +25,59 @@ function ChainView({ n }: { n: PiChainNode }) {
   );
 }
 
-function Colonies() {
+const STATE_BADGE: Record<ExtractorState, ['ok' | 'warn' | 'bad' | 'dim', string]> = {
+  running: ['ok', 'працює'], ending: ['warn', 'скоро зупиниться'], stopped: ['bad', 'зупинено'], unknown: ['dim', 'без екстракторів'],
+};
+
+/** "через 5 год" or "6 год тому". */
+const until = (t: number, now: number) => (t > now ? `через ${fmtDuration(t - now)}` : `${fmtDuration(now - t)} тому`);
+
+/** The character's colonies: when extractors stop, what each makes a day and its value at market. */
+function Colonies({ ind, price }: { ind: Industry; price: (id: number) => number | null }) {
   const chars = useStore(characterStore);
   const active = useStore(activeStore);
-  const ind = useStore(industryStore);
   const now = useStore(clock);
-  const c = chars[active ?? 0]?.colonies;
-  if (!c) return <p className="dim">Колонії персонажа не завантажено. Дозвіл «Планети» на сторінці <a href="#/pilot">Пілот</a> показує список колоній; керувати ними NEXORA не вміє й не буде.</p>;
+  const data = chars[active ?? 0];
+  const c = data?.colonies;
+  if (!c) return <p className="dim">Колонії персонажа не завантажено. Потрібен дозвіл «Планети» на сторінці <a href="#/pilot">Пілот</a>. NEXORA лише читає колонії й нічого на планетах не змінює.</p>;
+  if (!c.value.length) return <p className="dim">У персонажа немає колоній. ESI, отримано {fmtAge(now - c.fetchedAt)}.</p>;
+  const details = new Map((data?.colonyDetails?.value ?? []).map((d) => [d.planetId, d]));
+  const plans = c.value.map((x) => ({ x, plan: details.has(x.planetId) ? colonyPlan(ind, details.get(x.planetId)!, now) : null }))
+    .sort((a, b) => (a.plan?.nextExpiry ?? Infinity) - (b.plan?.nextExpiry ?? Infinity));
   return (
     <>
-      <p className="dim">Колонії з ESI, отримано {fmtAge(now - c.fetchedAt)}. Лише список: що на планеті будується, ESI віддає окремо, і NEXORA цього не змінює.</p>
-      <table className="grid">
-        <thead><tr><th>Планета</th><th>Система</th><th>Тип</th><th>Рівень центру</th><th>Споруд</th><th>Оновлено в грі</th></tr></thead>
-        <tbody>{c.value.map((x) => (
-          <tr key={x.planetId}><td>{x.planetId}</td><td>{ind?.systems.get(x.systemId)?.name ?? x.systemId}</td><td>{x.planetType}</td><td>{x.upgradeLevel}</td><td>{x.pins}</td><td>{fmtDateTime(x.lastUpdate)}</td></tr>
-        ))}</tbody>
-      </table>
+      <div className="colony-list">
+        {plans.map(({ x, plan }) => {
+          const [tone, label] = STATE_BADGE[plan?.state ?? 'unknown'];
+          const finals = plan?.lines.filter((l) => l.final) ?? [];
+          const values = finals.map((l) => { const p = price(l.typeId); return p === null ? null : lineValue(p, Math.floor(l.perDay)); });
+          const value = values.length && values.every((v) => v !== null) ? sumIsk(values as number[]) : null;
+          return (
+            <section key={x.planetId} className={`colony ${plan?.state ?? 'unknown'}`}>
+              <header>
+                <b>{x.planetType.charAt(0).toUpperCase() + x.planetType.slice(1)} · {ind.systems.get(x.systemId)?.name ?? x.systemId}</b>
+                {plan && plan.extractors.length > 0 && <Badge tone={tone}>{label}</Badge>}
+              </header>
+              {!plan && <p className="dim">Схему колонії ще не отримано: синхронізуйте персонажа.</p>}
+              {plan && plan.nextExpiry !== null && (
+                <p className={plan.state === 'stopped' ? 'notice danger' : plan.state === 'ending' ? 'notice warn' : 'dim'}>
+                  {plan.state === 'stopped' ? 'Екстрактор зупинився ' : 'Перший екстрактор зупиниться '}{until(plan.nextExpiry, now)}, {fmtDateTime(plan.nextExpiry)}.
+                </p>
+              )}
+              {plan && plan.lines.length > 0 && (
+                <ul className="plain">
+                  {plan.lines.map((l) => (
+                    <li key={`${l.source}${l.typeId}`}><Name id={l.typeId} /> <span className="dim">≈ {fmtQty(Math.floor(l.perDay))} за добу · {l.source === 'extractor' ? `екстракторів ${l.pins}` : `фабрик ${l.pins}`}{l.final ? '' : ' · іде у фабрики'}</span></li>
+                  ))}
+                </ul>
+              )}
+              {plan && plan.idleFactories > 0 && <p className="dim">Фабрик без схеми: {plan.idleFactories}.</p>}
+              {finals.length > 0 && <p>Готова продукція за добу: {value === null ? <span className="dim">немає цін, оновіть ціни нижче</span> : <><Isk v={value} /> <span className="dim">потенційно, до мита й податків</span></>}</p>}
+            </section>
+          );
+        })}
+      </div>
+      <p className="dim">ESI, отримано {fmtAge(now - c.fetchedAt)}; CCP оновлює колонії раз на 10 хвилин. Вихід екстракторів за планом ESI: справжній вихід змінюється від циклу до циклу й зазвичай менший. Фабрики рахуються так, ніби сировини вистачає. NEXORA лише читає колонії.</p>
     </>
   );
 }
@@ -105,6 +143,7 @@ function Body({ ind }: { ind: Industry }) {
   return (
     <>
       <RegisterExport spec={{ file: 'planetary', build: report }} />
+      <Panel icon="pilot" title="Мої колонії"><Colonies ind={ind} price={price} /></Panel>
       <Panel icon="trading" title="Ціни й податки">
         <div className="fields">
           <NumberInput label="Податок митниці на вивіз, %" min={0} max={100} value={pi.exportRate} onChange={(exportRate) => setPi({ exportRate })} />
@@ -165,7 +204,6 @@ function Body({ ind }: { ind: Industry }) {
         <ul className="plain">{planetProducts(ind, planet).map(([id]) => <li key={id}><Name id={id} /></li>)}</ul>
         <p className="dim">P1 із сировини, яка трапляється на цьому типі планет. Склад конкретної планети різний, дивіться сканер у грі.</p>
       </Panel>
-      <Panel icon="pilot" title="Мої колонії"><Colonies /></Panel>
       <DataNote sources={['sde', 'esi', 'pi', 'piCommodities']}>Відповідність сировини й типів планет узято з вікі, бо в SDE її немає.</DataNote>
     </>
   );

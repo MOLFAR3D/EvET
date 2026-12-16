@@ -8,7 +8,8 @@ import {
 } from '../src/core/industry';
 import { baseYield, cloneRefineImplant, compareRefining, oreYield, refine, scrapYield, type Refinery, type RefineSkills } from '../src/core/refining';
 import { analyzeInvention, inventionChance, researchSeconds } from '../src/core/invention';
-import { exportFee, factoryDay, importFee, piChain, planetsNeeded } from '../src/core/planetary';
+import { colonyPlan, exportFee, factoryDay, importFee, piChain, planetsNeeded } from '../src/core/planetary';
+import { readColonyDetail } from '../src/core/capsuleer';
 import { bandOf, cargoSummary, hubTrade, routeSummary, shownSecurity } from '../src/core/logistics';
 import type { TypeBook } from '../src/core/types';
 
@@ -141,6 +142,22 @@ describe('production chain', () => {
     const component = tree.children.find((c) => c.typeId === 200)!;
     expect(component.choice).toBe('build');
     expect(component.buildCost).toBeLessThan(component.buyCost!);
+    expect(component.slotCost).toBe(0);
+  });
+
+  it('buys a cheaper-to-build component when its slot hours cost more than the saving', () => {
+    const priceOf = (id: number) => ({ unit: ({ 34: 5, 200: 5000, 100: 300 } as Record<number, number>)[id] ?? null, source: 'market' as const });
+    const free = productionChain(ind, 100, 1, { ...opts, priceOf }).children.find((c) => c.typeId === 200)!;
+    const saving = free.buyCost! - free.buildCost!;
+    const hours = free.seconds / 3600;
+    const cheap = productionChain(ind, 100, 1, { ...opts, priceOf, slotHourIsk: (saving / hours) * 0.5 }).children.find((c) => c.typeId === 200)!;
+    expect(cheap.choice).toBe('build');
+    expect(cheap.slotCost).toBeCloseTo(saving * 0.5, 1);
+    expect(cheap.cost).toBe(free.cost);
+    const dear = productionChain(ind, 100, 1, { ...opts, priceOf, slotHourIsk: (saving / hours) * 2 }).children.find((c) => c.typeId === 200)!;
+    expect(dear.choice).toBe('buy');
+    expect(dear.slotCost).toBe(0);
+    expect(dear.cost).toBe(dear.buyCost);
   });
 });
 
@@ -285,5 +302,42 @@ describe('blueprint cost share', () => {
     expect(blueprintShare(1_000, 9, 3)).toBe(1_000);
     expect(blueprintShare(0, 5, 10)).toBe(0);
     expect(blueprintShare(100, 1, 3)).toBe(33.33);
+  });
+});
+
+describe('colonies over time', () => {
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  const esi = {
+    links: [], routes: [],
+    pins: [
+      { pin_id: 1, type_id: 2848, latitude: 0, longitude: 0, install_time: '2026-12-15T12:00:00Z', expiry_time: '2026-12-17T06:00:00Z', extractor_details: { product_type_id: 2268, cycle_time: 1800, qty_per_cycle: 3000, heads: [{ head_id: 0, latitude: 0, longitude: 0 }, { head_id: 1, latitude: 0, longitude: 0 }] } },
+      { pin_id: 2, type_id: 2848, latitude: 0, longitude: 0, expiry_time: '2026-12-16T06:00:00Z', extractor_details: { product_type_id: 2268, cycle_time: 1800, qty_per_cycle: 3000, heads: [] } },
+      { pin_id: 3, type_id: 2473, latitude: 0, longitude: 0, schematic_id: 121 },
+      { pin_id: 4, type_id: 2473, latitude: 0, longitude: 0, factory_details: { schematic_id: 999 } },
+      { pin_id: 5, type_id: 2541, latitude: 0, longitude: 0, contents: [{ type_id: 2393, amount: 500 }] },
+    ],
+  };
+
+  it('reads the ESI layout and the stored form alike', () => {
+    const d = readColonyDetail(esi, 40000001)!;
+    expect(d.extractors).toHaveLength(2);
+    expect(d.extractors[0]).toMatchObject({ productId: 2268, qtyPerCycle: 3000, cycleSeconds: 1800, heads: 2 });
+    expect(d.factories.map((f) => f.schematicId)).toEqual([121, 999]);
+    expect(d.stored).toEqual([[2393, 500]]);
+    expect(readColonyDetail(JSON.parse(JSON.stringify(d)))).toEqual(d);
+    expect(readColonyDetail({ pins: 'x' }, 0)).toBeNull();
+  });
+
+  it('flags stopped and ending extractors and counts output once', () => {
+    const p = colonyPlan(ind, readColonyDetail(esi, 40000001)!, now);
+    expect(p.state).toBe('stopped');
+    expect(p.extractors.map((e) => e.state)).toEqual(['ending', 'stopped']);
+    expect(p.nextExpiry).toBe(Date.parse('2026-12-16T06:00:00Z'));
+    const raw = p.lines.find((l) => l.typeId === 2268)!;
+    expect(raw.perDay).toBe(3000 * 48);
+    expect(raw.final).toBe(false);
+    const p1 = p.lines.find((l) => l.typeId === 2393)!;
+    expect(p1).toMatchObject({ perDay: 20 * 48, source: 'factory', final: true });
+    expect(p.idleFactories).toBe(1);
   });
 });

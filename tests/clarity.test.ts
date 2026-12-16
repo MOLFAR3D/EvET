@@ -42,6 +42,18 @@ describe('Command Center notifications', () => {
   it('stays silent when nothing needs attention', () => {
     expect(notices(base)).toEqual([]);
   });
+  it('warns about stopped and ending PI extractors', () => {
+    const H = 3_600_000;
+    expect(notices({ ...base, extractorsLeft: [48 * H] })).toEqual([]);
+    const ending = notices({ ...base, extractorsLeft: [48 * H, 5 * H + 1] });
+    expect(ending).toHaveLength(1);
+    expect(ending[0]!.tone).toBe('amber');
+    expect(ending[0]!.text).toMatch(/6 год/);
+    const stopped = notices({ ...base, extractorsLeft: [-1, 5 * H] });
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0]!.tone).toBe('neg');
+    expect(stopped[0]!.href).toBe('#/planetary');
+  });
   it('warns about Omega only within seven days, from the date the player entered', () => {
     expect(notices({ ...base, omegaLeft: 8 * DAY })).toEqual([]);
     const n = notices({ ...base, omegaLeft: 3 * DAY - 1000 });
