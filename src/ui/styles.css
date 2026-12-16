@@ -829,3 +829,26 @@ html.awaken .app main > *:nth-child(n+4) { animation-delay: .18s; }
 .reasons li { margin: 2px 0; }
 .fit { margin: 4px 0 10px; padding-left: 18px; }
 .fit li.warn { color: #f1cf94; }
+
+/* Exploration: find, sortie, library */
+.explore { display: grid; gap: 18px; }
+.explore h2.part { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--steel); font-weight: 600; margin-bottom: 10px; }
+.explore-find { display: grid; gap: 12px; }
+.explore-find h2.part { margin-bottom: 0; }
+.sig-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s var(--ease); }
+.chip-btn:hover { border-color: var(--accent); }
+.intel-card { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--raised); }
+.intel-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.intel-card h3 { font-size: 19px; }
+.intel-card .marks { display: flex; gap: 6px; flex-wrap: wrap; }
+.ref-library { border-top: 1px solid var(--line); padding-top: 14px; }
+.ref-library > summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; }
+.ref-library > summary::-webkit-details-marker { display: none; }
+.ref-library > summary::before { content: '▸'; color: var(--steel); }
+.ref-library[open] > summary::before { content: '▾'; }
+.ref-library > summary h2.part { margin: 0; }
+.ref-library[open] > summary { margin-bottom: 12px; }
+.ref-library > * + * { margin-top: var(--gap); }
+.explore.flying .ref-search { font-size: 20px; min-height: 56px; }
+.explore.flying .intel-card { font-size: 17px; }

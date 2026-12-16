@@ -6,10 +6,14 @@ import { SCAN_LEVELS, SCAN_STEPS, SCAN_TIPS, SIGNATURES } from '../../core/intel
 import { SITE_KIND_LABELS, SITES, UNARMED_LABELS, type Site, type SiteKind } from '../../core/intel/sites';
 import { SURVIVAL } from '../../core/intel/survival';
 import { CATEGORY_LABELS, categoryOf, destinationText, INDICATORS, originText, SIZES, sizeOf, WH_RULES, WORMHOLES, type Category, type Wormhole } from '../../core/intel/wormholes';
-import { fmtQty } from '../../core/format';
-import { focusGasSite, refQuery } from '../../state/app';
-import { createStore, useStore } from '../../state/store';
-import { Badge, Empty, NumberInput, Panel, Segmented, Select, SubNav } from '../components';
+import { fmtAge, fmtQty, plural } from '../../core/format';
+import { ADVANCED_HACKERS, shipVerdict, T1_HACKERS, VERDICT_LABELS, type Verdict } from '../../core/intel/expedition';
+import { summarizeOperations } from '../../core/operations';
+import { focusGasSite, operationStore, refQuery, sde } from '../../state/app';
+import { accountsStore, activeShip, activeSkillLevels, activeStore, characterStore } from '../../state/capsuleer';
+import { pilotName } from '../../state/pilot';
+import { createStore, localStore, useStore } from '../../state/store';
+import { Badge, Empty, Isk, NumberInput, Panel, Segmented, Select, SubNav } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
 import { Loot } from './Loot';
 
@@ -17,52 +21,167 @@ const TABS = [
   ['signatures', 'Сигнатури'], ['sites', 'Relic і data'], ['wormholes', 'Червоточини'], ['hacking', 'Злом'], ['survival', 'Виживання'], ['loot', 'Оцінка здобичі'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+const virus = createStore({ analyzer: 0, skill: 3, ship: 5, rigs: 0 });
+
+/** Phone mode for flying: only the search and the card. Remembered. */
+const inFlightStore = localStore<boolean>('nexora.inflight', (v) => v === true);
 
 export function Exploration({ arg }: { arg: string }) {
   const tab: Tab = TABS.some(([t]) => t === arg) ? (arg as Tab) : 'signatures';
   const q = useStore(refQuery);
+  const flying = useStore(inFlightStore);
+  const searching = q.trim().length > 1;
   return (
-    <>
+    <div className={flying ? 'explore flying' : 'explore'}>
       <div className="page-head">
-        <div><h1>Розвідка</h1><p>Назва зі сканера або код червоточини одразу дає ризики й план дій.</p></div>
+        <div><h1>Розвідка</h1>{!flying && <p>Введіть назву зі сканера або код червоточини: картка скаже, наскільки небезпечно, чи можна на Alpha і чи годиться ваш корабель.</p>}</div>
+        <button type="button" className={flying ? 'btn primary' : 'btn'} aria-pressed={flying} onClick={() => inFlightStore.set(!flying)} title="Лише пошук і картка, для телефону під час польоту">{flying ? 'Вийти з режиму польоту' : 'У польоті'}</button>
       </div>
-      <input type="search" className="ref-search" aria-label="Пошук у довіднику" placeholder="Назва сайту, код червоточини, підсистема злому" autoComplete="off" value={q} onChange={(e) => refQuery.set(e.target.value)} />
-      {q.trim().length > 1 ? <Results q={q} /> : (
+      <section className="explore-find" aria-label="Що я знайшов">
+        {!flying && <h2 className="part">1. Що я знайшов</h2>}
+        <input type="search" className="ref-search" aria-label="Пошук сигнатури" placeholder="Назва сайту, код червоточини, підсистема злому" autoComplete="off" value={q} onChange={(e) => refQuery.set(e.target.value)} autoFocus={flying} />
+        {searching ? <Results q={q} /> : (
+          <div className="sig-picks">
+            {SIGNATURES.map((s) => <button key={s.id} type="button" className="chip-btn" onClick={() => refQuery.set(s.name)}>{s.name} <ThreatBadge v={s.threat} /></button>)}
+          </div>
+        )}
+      </section>
+      {!flying && (
         <>
-          <SubNav label="Розділи розвідки" items={TABS.map(([t, l]) => [`exploration/${t}`, l] as const)} current={`exploration/${tab}`} />
-          {tab === 'signatures' && <Signatures />}
-          {tab === 'sites' && <Sites />}
-          {tab === 'wormholes' && <Wormholes />}
-          {tab === 'hacking' && <Hacking />}
-          {tab === 'survival' && <Survival />}
-          {tab === 'loot' && <Loot />}
+          <section aria-label="Мій виліт">
+            <h2 className="part">2. Мій виліт</h2>
+            <Expedition />
+          </section>
+          <details className="ref-library" open={TABS.some(([t]) => t === arg)}>
+            <summary><h2 className="part">3. Довідник</h2><span className="dim">сигнатури, сайти, червоточини, злом, виживання, оцінка здобичі</span></summary>
+            <SubNav label="Розділи довідника" items={TABS.map(([t, l]) => [`exploration/${t}`, l] as const)} current={`exploration/${tab}`} />
+            {tab === 'signatures' && <Signatures />}
+            {tab === 'sites' && <Sites />}
+            {tab === 'wormholes' && <Wormholes />}
+            {tab === 'hacking' && <Hacking />}
+            {tab === 'survival' && <Survival />}
+            {tab === 'loot' && <Loot />}
+          </details>
         </>
       )}
-    </>
+    </div>
   );
 }
 
 function Results({ q }: { q: string }) {
   const r = useMemo(() => searchReference(q), [q]);
   const total = r.sites.length + r.wormholes.length + r.other.length;
+  const sig = SIGNATURES.find((s) => s.name.toLowerCase() === q.trim().toLowerCase());
   return (
-    <Panel title="Знайдено" side={<button type="button" className="link" onClick={() => refQuery.set('')}>Очистити пошук</button>}>
-      {total === 0 && (
+    <Panel title="Знайдено" side={<button type="button" className="link" onClick={() => refQuery.set('')}>Очистити</button>}>
+      {sig && <SignatureCard s={sig} />}
+      {total === 0 && !sig && (
         <Empty>
           <p>У довіднику немає такої назви.</p>
           <p>Невідомий сайт вважайте небезпечним. Пошук розуміє назву англійською повністю або частинами, зокрема з назвою фракції.</p>
         </Empty>
       )}
       <div className="refs">
+        {r.sites.length <= 3 && r.sites.map((s) => <SiteCard key={s.id} s={s} />)}
         {r.wormholes.map((w) => <WormholeRow key={w.code} w={w} open={r.wormholes.length === 1} />)}
-        {r.sites.map((s) => <SiteRow key={s.id} s={s} open={r.sites.length <= 3} />)}
-        {r.other.map((o) => (
+        {r.sites.length > 3 && r.sites.map((s) => (
+          <RefRow key={s.id} name={s.name} marks={<><Badge>{SITE_KIND_LABELS[s.kind]}</Badge>{s.level && <Badge>Рівень {s.level}</Badge>}<ThreatBadge v={s.threat} /></>}><SiteFacts s={s} /></RefRow>
+        ))}
+        {!sig && r.other.map((o) => (
           <RefRow key={o.kind + o.title} name={o.title} marks={<><Badge>{o.kind}</Badge>{o.threat && <ThreatBadge v={o.threat} />}</>} open={total <= 3}>
             <p>{o.text}</p><p><a href={`#/${o.path}`} onClick={() => { refQuery.set(''); if (o.focus) focusGasSite(o.focus); }}>Відкрити розділ</a></p>
           </RefRow>
         ))}
       </div>
     </Panel>
+  );
+}
+
+function SignatureCard({ s }: { s: (typeof SIGNATURES)[number] }) {
+  return (
+    <article className="intel-card">
+      <header><h3>{s.name}</h3><ThreatBadge v={s.threat} /></header>
+      <p>{s.contents}</p>
+      <Facts rows={[['Що потрібно', s.equipment], ['Небезпеки', s.hazards], ['Alpha', s.alpha]]} />
+      {s.link && <p><a href={`#/${s.link}`}>{s.linkText}</a></p>}
+    </article>
+  );
+}
+
+const VERDICT_TONE: Record<Verdict, 'ok' | 'warn' | 'bad' | 'dim'> = { good: 'ok', ok: 'warn', poor: 'bad', unknown: 'dim' };
+
+/** The intelligence card: what it is, how dangerous, Alpha, the current ship, what to know, the reward. */
+function SiteCard({ s }: { s: Site }) {
+  return (
+    <article className="intel-card">
+      <header>
+        <h3>{s.name}</h3>
+        <span className="marks"><Badge>{SITE_KIND_LABELS[s.kind]}</Badge>{s.level && <Badge>Рівень {s.level}</Badge>}<ThreatBadge v={s.threat} /></span>
+      </header>
+      <SiteFacts s={s} />
+    </article>
+  );
+}
+
+function SiteFacts({ s }: { s: Site }) {
+  useStore(characterStore);
+  const ops = useStore(operationStore);
+  const ship = activeShip();
+  const sig = SIGNATURES.find((x) => x.id === s.kind);
+  const verdict = ship ? shipVerdict(s.kind, s.unarmed, ship.name, sde().groupPath(ship.typeId)) : null;
+  const mine = useMemo(() => summarizeOperations(ops).kinds.find((k) => k.kind === 'exploration') ?? null, [ops]);
+  return (
+      <Facts rows={[
+        ['Небезпека', <>{UNARMED_LABELS[s.unarmed]}. {s.hazard}</>],
+        ['NPC', s.npc],
+        ['Alpha', sig?.alpha ?? 'Немає даних.'],
+        ['Ваш корабель', verdict ? <><Badge tone={VERDICT_TONE[verdict.verdict]}>{VERDICT_LABELS[verdict.verdict]}</Badge> {verdict.text}{verdict.alphaNote && <> <b>{verdict.alphaNote}</b></>} <small className="dim">({ship!.name} з ESI, {fmtAge(Date.now() - ship!.at)}; фіт не перевірено)</small></> : <span className="dim">Невідомо: підключіть персонажа з дозволом на місцезнаходження.</span>],
+        sig && ['Що взяти', sig.equipment],
+        ['Нагорода', <>{sig?.contents ?? ''}{s.containers ? ` Контейнерів: ${s.containers}.` : ''} {mine ? <span className="dim">Ваші записи «Дослідження космосу»: {mine.count} {plural(mine.count, 'виліт', 'вильоти', 'вильотів')}, разом <Isk v={mine.net} signed />{mine.netPerHour !== null ? <>, <Isk v={mine.netPerHour} signed /> за годину</> : ''}.</span> : <span className="dim">Ціну здобичі наперед NEXORA не вгадує. Запишіть виліт у журнал операцій, і тут з'явиться ваш досвід.</span>}</>],
+        ['Де', `${spacesText(s.spaces)}${s.where ? `. ${s.where}` : ''}`],
+        s.tip && ['Порада', s.tip],
+      ]} />
+  );
+}
+
+const SKILLS = ['Hacking', 'Archaeology'] as const;
+
+function Expedition() {
+  useStore(characterStore);
+  const v = useStore(virus);
+  const ship = activeShip();
+  const skills = activeSkillLevels(SKILLS, pilotName);
+  const accounts = useStore(accountsStore);
+  const active = useStore(activeStore);
+  const acc = accounts.find((a) => a.characterId === active) ?? null;
+  const a = ANALYZERS[v.analyzer]!;
+  const level = skills ? Math.max(skills.levels.Hacking ?? 0, skills.levels.Archaeology ?? 0) : v.skill;
+  const bonus = ship ? (T1_HACKERS.has(ship.name) ? HACK_SHIPS[0].bonus : ADVANCED_HACKERS.has(ship.name) ? HACK_SHIPS[1].bonus : 0) : v.ship;
+  const out = virusOf(a.coherence, a.strength, level, bonus, v.rigs);
+  const checked = useStore(surviveStore);
+  const all = SURVIVAL.reduce((n, g) => n + g.items.length, 0);
+  return (
+    <div className="split">
+      <Panel title="Корабель і клон" side={<a className="link" href="#/operations">Записати виліт</a>}>
+        <dl className="lines">
+          <div><dt>Корабель</dt><dd>{ship ? `${ship.name}, ${fmtAge(Date.now() - ship.at)}` : <span className="dim">невідомо (потрібен вхід і дозвіл на місцезнаходження)</span>}</dd></div>
+          <div><dt>Бонус до злому</dt><dd>{ship ? (bonus ? `+${bonus} virus strength` : 'немає') : '—'}</dd></div>
+          <div><dt>Клон</dt><dd>{!acc ? '—' : acc.cloneState === 'unknown' ? 'не вказано' : `${acc.cloneState === 'omega' ? 'Omega' : 'Alpha'}, вказано вручну`}</dd></div>
+          {acc?.cloneState === 'alpha' && <div><dt>Межі Alpha</dt><dd>Hacking і Archaeology до III, лише аналізатори I, без Covert Ops. <a href="#/clone">Деталі</a></dd></div>}
+        </dl>
+      </Panel>
+      <Panel title="Мій вірус" side={<a className="link" href="#/exploration/hacking">Злом детально</a>}>
+        <div className="fields">
+          <Select label="Аналізатор" value={v.analyzer} options={ANALYZERS.map((x, i) => [i, x.name] as const)} onChange={(analyzer) => virus.set({ ...v, analyzer })} />
+          <NumberInput label="Риги T1 на coherence" whole max={3} value={v.rigs} onChange={(rigs) => virus.set({ ...v, rigs })} />
+        </div>
+        <dl className="lines big"><div><dt>Coherence</dt><dd>{out.coherence}</dd></div><div><dt>Strength</dt><dd>{out.strength}</dd></div></dl>
+        <p className="dim">{skills ? `Навичка ${level} з ESI (${skills.who}).` : `Навичка ${level}: введена на вкладці «Злом», персонажа не підключено.`} {ship ? 'Бонус корабля з поточного корабля.' : ''}</p>
+      </Panel>
+      <Panel title="Чекліст" side={<a className="link" href="#/exploration/survival">{checked.length} з {all}</a>}>
+        <ul className="tips">{SURVIVAL.flatMap((g) => g.items).filter((i) => i.level === 'danger').slice(0, 5).map((i) => <li key={i.title}><b>{i.title}.</b> {i.text}</li>)}</ul>
+      </Panel>
+    </div>
   );
 }
 
@@ -216,7 +335,7 @@ function Wormholes() {
 
 // ---------- hacking
 
-const virus = createStore({ analyzer: 0, skill: 3, ship: 5, rigs: 0 });
+
 const SHIP_OPTIONS = [[0, 'Без бонусу'], [HACK_SHIPS[0].bonus, HACK_SHIPS[0].name], [HACK_SHIPS[1].bonus, HACK_SHIPS[1].name]] as [number, string][];
 
 function Hacking() {
@@ -257,19 +376,17 @@ function Hacking() {
 
 // ---------- survival
 
-const done = createStore<ReadonlySet<string>>(new Set());
+/** Ticked checklist items, kept between visits. */
+const surviveStore = localStore<string[]>('nexora.survival', (v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []));
 
 function Survival() {
-  const set = useStore(done);
+  const list = useStore(surviveStore);
+  const set = new Set(list);
   const all = SURVIVAL.reduce((n, g) => n + g.items.length, 0);
-  const toggle = (id: string) => done.set((s) => {
-    const next = new Set(s);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
+  const toggle = (id: string) => surviveStore.set((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   return (
     <>
-      <Panel title="Чекліст вильоту" side={<><span className="dim">{set.size} з {all}</span><button type="button" className="link" disabled={set.size === 0} onClick={() => done.set(new Set())}>Почати заново</button></>}>
+      <Panel title="Чекліст вильоту" side={<><span className="dim">{set.size} з {all}</span><button type="button" className="link" disabled={set.size === 0} onClick={() => surviveStore.set([])}>Почати заново</button></>}>
         <div className="checklists">
           {SURVIVAL.map((g) => (
             <section key={g.title}>
