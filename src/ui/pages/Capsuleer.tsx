@@ -80,13 +80,14 @@ export function Pilot() {
       {problem && <p className="notice danger" role="alert">{problem} <button type="button" className="btn small" onClick={() => authProblem.set(null)}>Закрити</button></p>}
       {acc && data ? <Profile acc={acc} d={data} /> : (
         <Panel>
-          <Empty icon="pilot" title="Персонажа не підключено">
-            <p>Увійдіть через EVE Online нижче: NEXORA покаже місце, корабель, навички, гаманець і майно. Вхід на сайті CCP, пароль NEXORA не бачить, і нічого в грі не змінюється.</p>
+          <Empty icon="pilot" title="Персонажа не підключено" action={<LoginButton />}>
+            <p>Увійдіть своїм обліковим записом EVE Online: NEXORA покаже місце, корабель, навички, гаманець і майно. Реєструвати нічого не потрібно. Вхід на сайті CCP, пароль NEXORA не бачить, і нічого в грі не змінюється.</p>
+            {!clientId() && <p className="notice warn">Вхід на цьому сайті тимчасово недоступний: не налаштовано застосунок EVE. Повідомте власника NEXORA.</p>}
           </Empty>
         </Panel>
       )}
-      <details className="fold" open={!accounts.length}>
-        <summary><b>Персонажі й вхід</b> <span className="dim">{accounts.length ? `${accounts.length} ${plural(accounts.length, 'персонаж', 'персонажі', 'персонажів')}, дозволи, вихід` : 'вхід через EVE Online'}</span></summary>
+      <details className="fold">
+        <summary><b>Персонажі й вхід</b> <span className="dim">{accounts.length ? `${accounts.length} ${plural(accounts.length, 'персонаж', 'персонажі', 'персонажів')}, дозволи, вихід, ще один персонаж` : 'що NEXORA зможе читати, власний застосунок EVE'}</span></summary>
         <div className="split">
           <LoginPanel />
           <Panel title="Персонажі" icon="pilot">
@@ -102,28 +103,41 @@ export function Pilot() {
   );
 }
 
+function LoginButton() {
+  const prefs = useStore(ssoPrefs);
+  return (
+    <button type="button" className="btn primary big" disabled={!clientId() || !prefs.groups.length} onClick={() => login(prefs.groups).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), 'error'))}>
+      Увійти через EVE Online
+    </button>
+  );
+}
+
 function LoginPanel() {
   const prefs = useStore(ssoPrefs);
   const [own, setOwn] = useState(prefs.clientId);
   const id = clientId();
+  const shared = builtInClientId();
   const toggle = (g: string) => ssoPrefs.set((p) => ({ ...p, groups: p.groups.includes(g) ? p.groups.filter((x) => x !== g) : [...p.groups, g] }));
   return (
-    <Panel title="Вхід через EVE Online">
-      <p className="dim">Вхід іде на сайті CCP. NEXORA не бачить пароля, не має секрету застосунку і лише читає дані. Виберіть, що дозволити:</p>
-      <ul className="checks">
-        {SCOPE_GROUPS.map((g) => (
-          <li key={g.id}>
-            <label><input type="checkbox" checked={prefs.groups.includes(g.id)} onChange={() => toggle(g.id)} /> <b>{g.label}</b></label>
-            <small className="dim">{g.what}.{g.note ? ` ${g.note}.` : ''}</small>
-          </li>
-        ))}
-      </ul>
-      <button type="button" className="btn primary" disabled={!id || !prefs.groups.length} onClick={() => login(prefs.groups).catch((e: unknown) => toast(e instanceof Error ? e.message : String(e), 'error'))}>
-        Увійти через EVE Online
-      </button>
-      {!id && <p className="notice warn">Застосунок ще не зареєстрований у CCP, тому вхід вимкнено. Інструкція нижче.</p>}
+    <Panel title="Вхід через EVE Online" icon="pilot">
+      <p>Увійдіть своїм обліковим записом EVE: реєструвати нічого не потрібно. Вхід відбувається на сайті CCP, NEXORA не бачить пароля й лише читає дані.</p>
+      <LoginButton />
+      {!id && <p className="notice warn">Вхід на цьому сайті тимчасово недоступний: не налаштовано застосунок EVE. Повідомте власника NEXORA або вкажіть власний Client ID у розділі «Розширено» нижче.</p>}
       <details>
-        <summary>Власний застосунок EVE {builtInClientId() ? '(необов\'язково)' : ''}</summary>
+        <summary>Що NEXORA зможе читати: {prefs.groups.length} з {SCOPE_GROUPS.length}</summary>
+        <ul className="checks">
+          {SCOPE_GROUPS.map((g) => (
+            <li key={g.id}>
+              <label><input type="checkbox" checked={prefs.groups.includes(g.id)} onChange={() => toggle(g.id)} /> <b>{g.label}</b></label>
+              <small className="dim">{g.what}.{g.note ? ` ${g.note}.` : ''}</small>
+            </li>
+          ))}
+        </ul>
+        <small className="dim">Усі дозволи лише на читання. Змінити їх можна будь-коли: увійдіть ще раз з іншим набором.</small>
+      </details>
+      <details>
+        <summary>Розширено: власний застосунок EVE {shared ? '(необов\'язково)' : ''}</summary>
+        <p className="dim">{shared ? 'Сайт уже має спільний застосунок, тож це потрібно лише тим, хто хоче вхід через свій. ' : ''}Дані все одно лишаються лише у вашому браузері.</p>
         <ol className="dim">
           <li>Відкрийте developers.eveonline.com, увійдіть і створіть застосунок типу «Authentication & API Access».</li>
           <li>Callback URL: <code>{redirectUri()}</code></li>
@@ -132,8 +146,9 @@ function LoginPanel() {
         </ol>
         <div className="row">
           <input aria-label="Client ID" value={own} onChange={(e) => setOwn(e.target.value)} placeholder="32 символи" />
-          <button type="button" className="btn" disabled={!!own && !isClientId(own)} onClick={() => { ssoPrefs.set((p) => ({ ...p, clientId: own.trim() })); toast(own ? 'Client ID збережено' : 'Використовується вбудований Client ID'); }}>Зберегти</button>
+          <button type="button" className="btn" disabled={!!own && !isClientId(own)} onClick={() => { ssoPrefs.set((p) => ({ ...p, clientId: own.trim() })); toast(own ? 'Client ID збережено' : shared ? 'Використовується спільний застосунок NEXORA' : 'Client ID очищено'); }}>Зберегти</button>
         </div>
+        {prefs.clientId && <small className="dim">Зараз використовується ваш власний застосунок. Щоб повернутися до спільного, очистіть поле й збережіть. Уже підключені персонажі продовжать працювати через той застосунок, яким увійшли.</small>}
       </details>
     </Panel>
   );

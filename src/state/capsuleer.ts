@@ -6,6 +6,7 @@ import type { CharacterContext } from '../core/report';
 import { readGoal, DEFAULT_GOAL, type OmegaGoal } from '../core/omega';
 import type { CostMethod } from '../core/reconcile';
 import { isClientId, needsRefresh, scopesFor } from '../core/sso';
+import { BRAND } from '../core/brand';
 import { resolvePlaces, syncSection, type Section, SECTION_SCOPES } from '../data/character';
 import { beginLogin, finishLogin, isCallback, refreshTokens, revokeToken, SsoError, type Tokens } from '../data/sso';
 import { esi, toast, walletStore } from './app';
@@ -39,12 +40,16 @@ export const plexPriceStore = localStore<{ ask: number; at: number } | null>('ne
 });
 export const omegaStore = localStore<OmegaGoal>('nexora.omega', (v) => (v ? readGoal(v) : DEFAULT_GOAL));
 
-/** The published site has its Client ID built in. The player may use an own application instead. */
-const BUILT_IN_CLIENT_ID = String(import.meta.env.VITE_EVE_CLIENT_ID ?? '').trim();
+/**
+ * The published site has one shared public EVE application, so any player logs in with an own EVE account and
+ * registers nothing. The Client ID is public (it is in every login address); the application has no secret here.
+ * A build variable may override it; the player may still use an own application under the advanced settings.
+ */
+const BUILT_IN_CLIENT_ID = String(import.meta.env.VITE_EVE_CLIENT_ID || BRAND.eveClientId || '').trim();
 export const clientId = (): string => ssoPrefs.get().clientId || (isClientId(BUILT_IN_CLIENT_ID) ? BUILT_IN_CLIENT_ID : '');
 export const builtInClientId = (): boolean => isClientId(BUILT_IN_CLIENT_ID);
 /** The address the SSO sends the player back to. Must equal the callback registered for the application. */
-export const redirectUri = (): string => `${location.origin}${location.pathname}`;
+export const redirectUri = (): string => `${location.origin}${location.pathname.replace(/index\.html$/, '')}`;
 
 export const authProblem = createStore<string | null>(null);
 
@@ -100,7 +105,7 @@ function saveTokens(t: Tokens, base?: Account): void {
     const sameOwner = old && (!old.owner || old.owner === t.owner);
     const next: Account = {
       characterId: t.characterId, name: t.name, scopes: t.scopes, accessToken: t.accessToken, accessExpires: t.expiresAt,
-      refreshToken: t.refreshToken, owner: t.owner, addedAt: sameOwner ? old.addedAt : now, cloneState: sameOwner ? old.cloneState : 'unknown',
+      refreshToken: t.refreshToken, owner: t.owner, addedAt: sameOwner ? old.addedAt : now, cloneState: sameOwner ? old.cloneState : 'unknown', clientId: t.clientId,
     };
     return [...list.filter((a) => a.characterId !== t.characterId), next].sort((a, b) => a.addedAt - b.addedAt);
   });
@@ -113,6 +118,20 @@ function saveTokens(t: Tokens, base?: Account): void {
 
 const refreshing = new Map<number, Promise<string>>();
 
+/**
+ * The application a character's tokens belong to. Older logins did not record it: the access token names it in
+ * `azp` (our own stored token, read only to pick the id; the SSO verifies the refresh itself).
+ */
+export function tokenClient(acc: Account): string {
+  if (acc.clientId) return acc.clientId;
+  try {
+    const part = acc.accessToken.split('.')[1] ?? '';
+    const azp = (JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as { azp?: unknown }).azp;
+    if (typeof azp === 'string' && isClientId(azp)) return azp;
+  } catch { /* not a JWT: fall back to the current application */ }
+  return clientId();
+}
+
 /** A valid access token, refreshed when it is about to expire. Simultaneous callers share one refresh. */
 export function accessToken(characterId: number): Promise<string> {
   const acc = accountsStore.get().find((a) => a.characterId === characterId);
@@ -122,7 +141,7 @@ export function accessToken(characterId: number): Promise<string> {
   if (!p) {
     p = (async () => {
       try {
-        const t = await refreshTokens(acc.refreshToken, clientId());
+        const t = await refreshTokens(acc.refreshToken, tokenClient(acc));
         if (t.characterId !== characterId) throw new SsoError('state', 'EVE SSO повернув токен іншого персонажа.');
         saveTokens(t, acc);
         return t.accessToken;
@@ -145,7 +164,7 @@ export function setCloneState(characterId: number, cloneState: CloneState): void
 /** Revokes the refresh token at the SSO, then forgets the character and everything synchronized for it. */
 export async function logout(characterId: number): Promise<boolean> {
   const acc = accountsStore.get().find((a) => a.characterId === characterId);
-  const revoked = acc ? await revokeToken(acc.refreshToken, clientId()) : true;
+  const revoked = acc ? await revokeToken(acc.refreshToken, tokenClient(acc)) : true;
   accountsStore.set((list) => list.filter((a) => a.characterId !== characterId));
   characterStore.set((all) => {
     const { [characterId]: _gone, ...rest } = all;

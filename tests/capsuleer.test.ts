@@ -121,6 +121,7 @@ describe('SSO in the browser', () => {
     const s = await fakeSso();
     const deps = { fetchFn: s.fetchFn, now: () => T0 };
     expect((await refreshTokens('r-old', CLIENT, deps)).refreshToken).toBe('r-new');
+    expect((await refreshTokens('r-old', CLIENT, deps)).clientId).toBe(CLIENT);
     s.setAnswer(async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }));
     await expect(refreshTokens('r-old', CLIENT, deps)).rejects.toMatchObject({ kind: 'revoked' });
     expect(await revokeToken('r-new', CLIENT, deps)).toBe(true);
@@ -319,6 +320,10 @@ describe('stored character data', () => {
     const ok = { characterId: 5, name: 'A', scopes: ['x'], accessToken: 'a', refreshToken: 'r', accessExpires: 1, owner: 'o', addedAt: 1, cloneState: 'omega' };
     expect(readAccounts([ok, { ...ok }, { ...ok, characterId: 6, refreshToken: 1 }, null])).toHaveLength(1);
     expect(readAccounts([{ ...ok, cloneState: 'gold' }])[0]!.cloneState).toBe('unknown');
+    // The issuing application is kept so refresh and revoke use it; anything else is dropped.
+    expect(readAccounts([{ ...ok, clientId: 'a'.repeat(32) }])[0]!.clientId).toBe('a'.repeat(32));
+    expect(readAccounts([{ ...ok, clientId: 'secret' }])[0]!.clientId).toBeUndefined();
+    expect(readAccounts([ok])[0]!.clientId).toBeUndefined();
   });
   it('survives a save and load round trip', () => {
     const journal = readJournal([{ id: 1, date: '2026-12-01T00:00:00Z', ref_type: 'bounty_prizes', amount: 10, balance: 20, description: 'x', context_id: 5, context_id_type: 'system_id' }]);

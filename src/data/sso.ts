@@ -6,6 +6,8 @@ import { authorizeUrl, base64url, decodeJwt, readClaims, SSO, type TokenClaims }
 export interface Tokens extends TokenClaims {
   accessToken: string;
   refreshToken: string;
+  /** The application the tokens were issued to: refresh and revoke must use the same one. */
+  clientId: string;
 }
 
 export interface SsoDeps {
@@ -81,7 +83,7 @@ async function tokenRequest(form: Record<string, string>, clientId: string, deps
     throw new SsoError('server', `EVE SSO відхилив запит (HTTP ${r.status}${code ? `: ${code}` : ''}).`);
   }
   const claims = await verifyAccessToken(body.access_token, clientId, deps);
-  return { ...claims, accessToken: body.access_token, refreshToken: body.refresh_token };
+  return { ...claims, accessToken: body.access_token, refreshToken: body.refresh_token, clientId };
 }
 
 export class SsoError extends Error {

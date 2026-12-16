@@ -18,6 +18,8 @@ export interface Account {
   addedAt: number;
   /** Set by the player. ESI does not tell whether an account is Alpha or Omega. */
   cloneState: CloneState;
+  /** The EVE application that issued the tokens. Absent for logins made before 0.9.0-beta.5. */
+  clientId?: string;
 }
 
 export interface WalletEntry {
@@ -183,6 +185,7 @@ export function readAccounts(v: unknown): Account[] {
       accessToken: r.accessToken, accessExpires: fin(r.accessExpires) ?? 0, refreshToken: r.refreshToken,
       owner: str(r.owner, 200), addedAt: fin(r.addedAt) ?? 0,
       cloneState: r.cloneState === 'alpha' || r.cloneState === 'omega' ? r.cloneState : 'unknown',
+      ...(typeof r.clientId === 'string' && /^[0-9a-f]{32}$/i.test(r.clientId) ? { clientId: r.clientId } : {}),
     };
   });
 }
