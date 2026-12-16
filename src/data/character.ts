@@ -183,9 +183,9 @@ export async function resolvePlaces(c: SyncContext, ids: readonly number[], know
 }
 
 /** Public orders of one item in one region, to compare with the character's own. */
-export async function regionOrders(esi: EsiClient, regionId: number, typeId: number, signal?: AbortSignal): Promise<{ orders: import('../core/types').EsiOrder[]; fetchedAt: number }> {
+export async function regionOrders(esi: EsiClient, regionId: number, typeId: number, signal?: AbortSignal): Promise<{ orders: import('../core/types').EsiOrder[]; fetchedAt: number; expires: number }> {
   const first = await esi.get<import('../core/types').EsiOrder[]>(`/markets/${regionId}/orders?type_id=${typeId}&order_type=all&page=1`, { signal });
   const out = [...(first.data ?? [])];
   for (let p = 2; p <= Math.min(first.pages, 10); p++) out.push(...((await esi.get<import('../core/types').EsiOrder[]>(`/markets/${regionId}/orders?type_id=${typeId}&order_type=all&page=${p}`, { signal })).data ?? []));
-  return { orders: out, fetchedAt: first.fetchedAt };
+  return { orders: out, fetchedAt: first.fetchedAt, expires: first.expires };
 }

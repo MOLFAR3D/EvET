@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildAssetTree, totalOf, typeTotals, type AssetNode } from '../../core/assets';
 import type { Account, CharacterData, CloneState } from '../../core/capsuleer';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty, plural } from '../../core/format';
-import { omegaProgress, plexInAssets, PLEX_REGION_ID, PLEX_TYPE_ID } from '../../core/omega';
+import { omegaProgress, plexInAssets } from '../../core/omega';
 import { competitionFor, FLAG_LABELS, summarizePortfolio, viewOrder, type Competition } from '../../core/portfolio';
 import { METHOD_LABELS } from '../../core/reconcile';
 import { CONFIDENCE_LABELS, heldUnitCosts, tradingBetween } from '../../core/ledger';
@@ -13,7 +13,7 @@ import { regionOrders } from '../../data/character';
 import type { EsiOrder } from '../../core/types';
 import { budgetStore, clock, esi, loadPrices, marketStore, sde, settingsStore, toast } from '../../state/app';
 import {
-  accountsStore, activeStore, authProblem, autoSyncStore, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, plexPriceStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
+  accountsStore, activeStore, authProblem, autoSyncStore, plexLoading, refreshPlex, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, plexPriceStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
 } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { RegisterExport } from '../AiExport';
@@ -57,7 +57,7 @@ export function SyncBar({ acc }: { acc: Account }) {
       <button type="button" className="btn primary" disabled={st?.running} onClick={() => void syncCharacter(acc.characterId)}>
         {st?.running ? `Синхронізуємо: ${st.section}` : 'Синхронізувати з ESI'}
       </button>
-      <label className="check" title="Раз на хвилину перевіряє, які дані застаріли, і просить у ESI лише їх: місце й корабель щохвилини, навички й баланс раз на 2 хв, ордери раз на 20 хв, журнал і майно раз на годину. Лише поки сторінка відкрита й є мережа.">
+      <label className="check" title="Раз на хвилину перевіряє, які дані застаріли, і просить у ESI лише їх: місце й корабель щохвилини, навички й баланс раз на 2 хв, ордери раз на 20 хв, журнал і майно раз на годину. Ціну PLEX перевіряє щохвилини. Лише поки сторінка відкрита й є мережа.">
         <input type="checkbox" checked={auto} onChange={(e) => autoSyncStore.set(e.target.checked)} /> Автоматично
       </label>
       {st?.at && <span className="dim">востаннє {fmtAge(now - st.at)}</span>}
@@ -529,25 +529,14 @@ export function Omega() {
   const now = useStore(clock);
   const budget = useStore(budgetStore);
   const { omegaUntil } = useStore(cloneSettings);
-  const [plex, setPlex] = useState<{ ask: number | null; bid: number | null; at: number } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const plex = useStore(plexPriceStore);
+  const loading = useStore(plexLoading);
+  const autoSync = useStore(autoSyncStore);
   const set = (p: Partial<typeof goal>) => omegaStore.set((g) => ({ ...g, ...p }));
   const series = useMemo(() => (data?.journal ? balanceSeries(data.journal.value) : []), [data?.journal]);
   const inAssets = plexInAssets(data?.assets?.value ?? null);
   const p = omegaProgress(goal, { plexPrice: plex?.ask ?? null, balance: data?.balance?.value ?? null, tradingBudget: budget.budget, plexInAssets: inAssets, omegaUntil }, series, now);
-  const loadPlex = async () => {
-    setLoading(true);
-    try {
-      const r = await regionOrders(esi, PLEX_REGION_ID, PLEX_TYPE_ID);
-      const sells = r.orders.filter((o) => !o.is_buy_order).map((o) => o.price);
-      const buys = r.orders.filter((o) => o.is_buy_order).map((o) => o.price);
-      setPlex({ ask: sells.length ? Math.min(...sells) : null, bid: buys.length ? Math.max(...buys) : null, at: r.fetchedAt });
-      if (sells.length) plexPriceStore.set({ ask: Math.min(...sells), at: r.fetchedAt });
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), 'error');
-    }
-    setLoading(false);
-  };
+  const loadPlex = () => refreshPlex();
   return (
     <>
       <PageHeader icon="omega" title="Omega" lead="Скільки ще потрібно на наступну Omega і як швидко ви туди дійдете." actions={<button type="button" className="btn" disabled={loading} onClick={() => void loadPlex()}>{loading ? 'Завантажуємо' : 'Оновити ціну PLEX'}</button>} />
@@ -596,7 +585,7 @@ export function Omega() {
             <Stat label="Купити зараз" note="найдешевший ордер на продаж"><Isk v={plex?.ask ?? null} /></Stat>
             <Stat label="Ордер на купівлю"><Isk v={plex?.bid ?? null} /></Stat>
           </dl>
-          <p className="dim">PLEX продається на єдиному ринку для всього всесвіту, а не в регіонах.</p>
+          <p className="dim">PLEX продається на єдиному ринку для всього всесвіту. {autoSync ? 'Ціна перевіряється щохвилини, поки NEXORA відкрита; ESI оновлює ринок приблизно раз на 5 хвилин.' : 'Автооновлення вимкнено на сторінці «Пілот», ціна оновлюється лише кнопкою.'}</p>
         </Panel>
       </div>
     </>

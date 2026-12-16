@@ -212,7 +212,7 @@ function OmegaCard() {
           <div className="meter big" role="progressbar" aria-label="Зібрано на Omega" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><span style={{ width: `${share * 100}%` }} /></div>
           <span className="num">{fmtPct(share * 100, 0)}</span>
         </div>
-      ) : <p className="dim">{goal.plexNeeded === null ? 'Ціль не задана: вкажіть ціну пакета в PLEX на сторінці Omega.' : 'Прогрес з\'явиться, коли буде ціна PLEX: оновіть її на сторінці Omega.'}</p>}
+      ) : <p className="dim">{goal.plexNeeded === null ? 'Ціль не задана: вкажіть ціну пакета в PLEX на сторінці Omega.' : 'Прогрес з\'явиться, коли буде ціна PLEX: вона завантажується сама щохвилини, поки ввімкнено автооновлення.'}</p>}
       <div className="omega-foot">
         <div><span className="dim">Потрібно</span><strong>{p.remaining !== null ? <><Isk v={p.remaining} /> ISK</> : '—'}</strong></div>
         <div><span className="dim">Або</span><strong>{p.plexToBuy === null ? '—' : `${fmtQty(p.plexToBuy)} PLEX`}</strong></div>

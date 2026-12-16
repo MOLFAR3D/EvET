@@ -3,11 +3,11 @@
 import { readAccounts, readCharacterData, type Account, type CharacterData, type CloneState } from '../core/capsuleer';
 import { dueSections, type SyncRule } from '../core/autosync';
 import type { CharacterContext } from '../core/report';
-import { readGoal, DEFAULT_GOAL, type OmegaGoal } from '../core/omega';
+import { readGoal, DEFAULT_GOAL, PLEX_REGION_ID, PLEX_TYPE_ID, type OmegaGoal } from '../core/omega';
 import type { CostMethod } from '../core/reconcile';
 import { isClientId, needsRefresh, scopesFor } from '../core/sso';
 import { BRAND } from '../core/brand';
-import { resolvePlaces, syncSection, type Section, SECTION_SCOPES } from '../data/character';
+import { regionOrders, resolvePlaces, syncSection, type Section, SECTION_SCOPES } from '../data/character';
 import { beginLogin, finishLogin, isCallback, refreshTokens, revokeToken, SsoError, type Tokens } from '../data/sso';
 import { esi, toast, walletStore } from './app';
 import { createStore, localStore, persistentStore } from './store';
@@ -33,11 +33,38 @@ export const ssoPrefs = localStore<SsoPrefs>('nexora.sso', (v) => {
   };
 });
 export const costMethodStore = localStore<CostMethod>('nexora.costMethod', (v) => (v === 'wac' ? 'wac' : 'fifo'));
-/** Last PLEX price the Omega page loaded, shown elsewhere with its age. Never refreshed by itself. */
-export const plexPriceStore = localStore<{ ask: number; at: number } | null>('nexora.plexPrice', (v) => {
+export interface PlexPrice { ask: number; bid: number | null; at: number }
+/** Last PLEX price from the global market (ESI), shown with its age. Refreshed by the minute timer below. */
+export const plexPriceStore = localStore<PlexPrice | null>('nexora.plexPrice', (v) => {
   const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
-  return r && typeof r.ask === 'number' && r.ask > 0 && Number.isFinite(r.ask) && typeof r.at === 'number' && Number.isFinite(r.at) ? { ask: r.ask, at: r.at } : null;
+  const ok = (x: unknown): x is number => typeof x === 'number' && x > 0 && Number.isFinite(x);
+  return r && ok(r.ask) && typeof r.at === 'number' && Number.isFinite(r.at) ? { ask: r.ask, bid: ok(r.bid) ? r.bid : null, at: r.at } : null;
 });
+export const plexLoading = createStore(false);
+let plexExpires = 0;
+
+/** Best PLEX sell and buy on the global market. A failed refresh keeps the last price with its age. */
+export async function refreshPlex(quiet = false): Promise<void> {
+  if (plexLoading.get()) return;
+  plexLoading.set(true);
+  try {
+    const r = await regionOrders(esi, PLEX_REGION_ID, PLEX_TYPE_ID);
+    plexExpires = r.expires;
+    const sells = r.orders.filter((o) => !o.is_buy_order).map((o) => o.price);
+    const buys = r.orders.filter((o) => o.is_buy_order).map((o) => o.price);
+    if (sells.length) plexPriceStore.set({ ask: Math.min(...sells), bid: buys.length ? Math.max(...buys) : null, at: r.fetchedAt });
+  } catch (e) {
+    if (!quiet) toast(e instanceof Error ? e.message : String(e), 'error');
+  }
+  plexLoading.set(false);
+}
+
+/** Checked every minute; ESI renews market orders about every 5 minutes, so a request goes out only once its copy has expired. */
+export function plexTick(now = Date.now()): boolean {
+  if (!autoSyncStore.get() || document.visibilityState !== 'visible' || !navigator.onLine || now < plexExpires) return false;
+  void refreshPlex(true);
+  return true;
+}
 export const omegaStore = localStore<OmegaGoal>('nexora.omega', (v) => (v ? readGoal(v) : DEFAULT_GOAL));
 
 /**
@@ -261,10 +288,11 @@ let timer: ReturnType<typeof setInterval> | null = null;
 /** Starts the minute timer once. A tab that comes back into view or online checks at once. */
 export function startAutoSync(): void {
   if (timer !== null) return;
-  timer = setInterval(() => autoSyncTick(), AUTO_SYNC_TICK);
-  document.addEventListener('visibilitychange', () => autoSyncTick());
-  addEventListener('online', () => autoSyncTick());
-  autoSyncTick();
+  const tick = () => { autoSyncTick(); plexTick(); };
+  timer = setInterval(tick, AUTO_SYNC_TICK);
+  document.addEventListener('visibilitychange', tick);
+  addEventListener('online', tick);
+  tick();
 }
 
 /**
