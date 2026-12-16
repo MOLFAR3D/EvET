@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BACKUP_FORMAT, BACKUP_VERSION, readBackup, readSettingsFile } from '../../core/backup';
 import { BRAND, FILE_PREFIX } from '../../core/brand';
 import { BUDGET_MODES, capitalBreakdown } from '../../core/capital';
@@ -7,7 +7,9 @@ import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type Score
 import { PERIODS } from '../../core/stats';
 import { cacheCount } from '../../data/db';
 import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore, budgetStore, clock } from '../../state/app';
-import { accountsStore, activeStore, characterStore } from '../../state/capsuleer';
+import { accountsStore, activeStore, characterStore, costMethodStore } from '../../state/capsuleer';
+import { realizedBetween, reconcile } from '../../core/reconcile';
+import { sumIsk } from '../../core/finance';
 import { applyUpdate, checkForUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
 import { BOOT_MODE_LABELS, type BootMode } from '../../core/boot';
@@ -28,8 +30,15 @@ function CapitalPanel({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
   const active = useStore(activeStore);
   const chars = useStore(characterStore);
   const acc = accounts.find((a) => a.characterId === active) ?? null;
-  const orders = acc ? chars[acc.characterId]?.orders : undefined;
-  const c = capitalBreakdown(b.balance, orders?.value ?? [], b, s.budgetReserve);
+  const data = acc ? chars[acc.characterId] : undefined;
+  const orders = data?.orders;
+  const method = useStore(costMethodStore);
+  const ledger = useMemo(() => {
+    if (!data?.transactions || !data.journal) return null;
+    const r = reconcile(data.transactions.value, data.journal.value, method);
+    return { inventoryAtCost: sumIsk(r.types.map((t) => t.openCost)), realized30: realizedBetween(r, now - 30 * 86_400_000, now).realized };
+  }, [data?.transactions, data?.journal, method]); // eslint-disable-line react-hooks/exhaustive-deps
+  const c = capitalBreakdown(b.balance, orders?.value ?? [], b, s.budgetReserve, ledger);
   return (
     <Panel title="Торговий бюджет">
       <Segmented label="Як рахувати бюджет" value={s.budgetMode} options={BUDGET_MODES} onChange={(budgetMode) => set({ budgetMode })} />
@@ -40,6 +49,7 @@ function CapitalPanel({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
       </div>
       <dl className="stats">
         <Stat label="Бюджет для торгівлі" tone="accent" note={b.note}><Isk v={b.budget} /></Stat>
+        {acc && <Stat label="Вільно для нових угод" note={c.availableNote}><Isk v={c.available} /></Stat>}
         {b.fetchedAt !== null && <Stat label="Баланс гаманця" note={`ESI, отримано ${fmtAge(now - b.fetchedAt)}`}><Isk v={b.balance} /></Stat>}
       </dl>
       {b.source === 'fallback' && <p className="notice warn">{b.note}</p>}
@@ -53,6 +63,8 @@ function CapitalPanel({ s, set }: { s: S; set: (p: Partial<S>) => void }) {
             <Stat label="В ордерах купівлі" note={`ескроу, ${c.buyOrders} ордерів`}><Isk v={c.escrow} /></Stat>
             <Stat label="Ще доплатити за купівлі" note="понад ескроу, якщо всі виконаються"><Isk v={c.buyOutstanding} /></Stat>
             <Stat label="Виставлено на продаж" note={`${c.sellOrders} ордерів, за їхніми цінами до податку`}><Isk v={c.sellListed} /></Stat>
+            <Stat label="Товар за собівартістю" note="за обліком угод; з реальним майном не звірено">{c.inventoryAtCost === null ? 'не звірено' : <Isk v={c.inventoryAtCost} />}</Stat>
+            <Stat label="Реалізований прибуток, 30 днів" note="з угод, де відома ціна купівлі">{c.realized30 === null ? 'не звірено' : <Isk v={c.realized30} signed />}</Stat>
             <Stat label="Разом" note="гаманець + ескроу + ордери продажу"><Isk v={c.total} /></Stat>
           </dl>
           <p className="dim">{orders ? `Ордери з ESI, отримано ${fmtAge(now - orders.fetchedAt)}. Ордери корпорації не враховано.` : 'Ордери не синхронізовано: потрібен дозвіл «Ринок».'} Майно поза ордерами тут не рахується, його оцінка на сторінці <a href="#/assets">Майно</a>.</p>

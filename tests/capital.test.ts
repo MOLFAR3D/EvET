@@ -53,9 +53,19 @@ describe('capital breakdown', () => {
       order({ price: 999, volumeRemain: 1000, state: 'expired' }),
     ];
     const b = effectiveBudget({ ...base, budgetMode: 'walletReserve' }, wallet);
-    expect(capitalBreakdown(200_000_000, orders, b, base.budgetReserve)).toEqual({
+    expect(capitalBreakdown(200_000_000, orders, b, base.budgetReserve)).toMatchObject({
       balance: 200_000_000, reserve: 50_000_000, budget: 150_000_000, escrow: 20_000, buyOutstanding: 30_000, sellListed: 5000, sellOrders: 1, buyOrders: 1, total: 200_025_000,
+      inventoryAtCost: null, realized30: null,
+      // From the wallet: escrow already left the wallet, only the rest of the buy orders is taken off.
+      available: 150_000_000 - 30_000,
     });
+  });
+  it('takes escrow, unpaid buys and held goods off a typed budget, once each', () => {
+    const orders = [order({ isBuy: true, price: 500, volumeRemain: 100, escrow: 20_000 })];
+    const c = capitalBreakdown(200_000_000, orders, effectiveBudget(base, wallet), 0, { inventoryAtCost: 1_000_000, realized30: 250_000 });
+    expect(c.available).toBe(30_000_000 - 20_000 - 30_000 - 1_000_000);
+    expect(c.realized30).toBe(250_000);
+    expect(capitalBreakdown(null, orders, effectiveBudget({ ...base, budget: 10 }, null), 0).available).toBe(0);
   });
   it('has no total without a wallet and no reserve outside the reserve mode', () => {
     const b = effectiveBudget(base, null);

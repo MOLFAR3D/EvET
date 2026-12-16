@@ -50,28 +50,49 @@ export interface CapitalBreakdown {
   balance: number | null;
   reserve: number;
   budget: number;
-  /** ISK held by open buy orders. */
+  /** ISK held by open buy orders. It has left the wallet already. */
   escrow: number;
   /** ISK still to pay for open buy orders above the escrow. */
   buyOutstanding: number;
-  /** Open sell orders at their own prices, before tax. */
+  /** Open sell orders at their own prices, before tax. Goods, not ISK. */
   sellListed: number;
   sellOrders: number;
   buyOrders: number;
+  /** Units still held from known purchases, at what they cost, per the transaction ledger. Null when not reconciled. */
+  inventoryAtCost: number | null;
+  /** Budget not yet tied up in buy orders or (for a typed budget) in held goods. */
+  available: number;
+  /** How `available` was worked out, for the player. */
+  availableNote: string;
+  /** Realized trading profit of the last 30 days from the reconciliation. Null when not reconciled. */
+  realized30: number | null;
   /** Balance + escrow + listed sell orders. Assets outside orders are not counted. */
   total: number | null;
 }
 
-/** Character orders count only when personal: corporation orders do not use the character's wallet. */
-export function capitalBreakdown(balance: number | null, orders: readonly CharOrder[], budget: BudgetResult, reserve: number): CapitalBreakdown {
+/**
+ * Character orders count only when personal: corporation orders do not use the character's wallet.
+ * A budget from the wallet is free ISK: escrow and goods already bought have left the wallet, so only what is
+ * still to pay for buy orders is taken off. A typed budget is the whole trading allocation, so escrow, what is
+ * still to pay and held goods at cost are all taken off. Nothing is counted twice.
+ */
+export function capitalBreakdown(balance: number | null, orders: readonly CharOrder[], budget: BudgetResult, reserve: number, ledger: { inventoryAtCost: number; realized30: number } | null = null): CapitalBreakdown {
   const own = orders.filter((o) => o.state === 'open' && !o.isCorporation);
   const buys = own.filter((o) => o.isBuy);
   const sells = own.filter((o) => !o.isBuy);
   const escrow = buys.reduce((a, o) => a + (o.escrow ?? 0), 0);
   const buyTotal = buys.reduce((a, o) => a + o.price * o.volumeRemain, 0);
   const sellListed = sells.reduce((a, o) => a + o.price * o.volumeRemain, 0);
+  const buyOutstanding = Math.max(0, buyTotal - escrow);
+  const fromWallet = budget.source === 'wallet';
+  const inventory = ledger?.inventoryAtCost ?? null;
+  const available = Math.max(0, fromWallet ? budget.budget - buyOutstanding : budget.budget - escrow - buyOutstanding - (inventory ?? 0));
+  const availableNote = fromWallet
+    ? 'Бюджет із гаманця мінус те, що ще доплатити за ордери купівлі. Ескроу й куплений товар уже не в гаманці.'
+    : `Бюджет мінус ескроу, доплата за ордери купівлі${inventory === null ? '' : ' і товар за собівартістю'}.${inventory === null ? ' Товар не звірено: синхронізуйте угоди.' : ''}`;
   return {
-    balance, reserve: budget.mode === 'walletReserve' ? reserve : 0, budget: budget.budget, escrow, buyOutstanding: Math.max(0, buyTotal - escrow), sellListed,
-    sellOrders: sells.length, buyOrders: buys.length, total: balance === null ? null : balance + escrow + sellListed,
+    balance, reserve: budget.mode === 'walletReserve' ? reserve : 0, budget: budget.budget, escrow, buyOutstanding, sellListed,
+    sellOrders: sells.length, buyOrders: buys.length, inventoryAtCost: inventory, available, availableNote, realized30: ledger?.realized30 ?? null,
+    total: balance === null ? null : balance + escrow + sellListed,
   };
 }
