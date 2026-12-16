@@ -12,6 +12,7 @@ import { readCharacterData, type Account, type CharacterData, type CloneState } 
 import { analyzeQueue, analyzeSkills, cloneOverview, STATUS_LABELS } from './clone';
 import { fleetJson, ownedDependents, reconstructFleet, refitSuggestions, shipReadiness } from './fleet';
 import type { Experiment } from './journal';
+import { EMPTY_NOTES, readLedgerNotes, type LedgerNotes } from './ledger';
 import { readGoal, type OmegaGoal } from './omega';
 import type { Operation } from './operations';
 import type { PilotData } from './pilotData';
@@ -123,6 +124,8 @@ export interface Snapshot {
   /** End of Omega typed by the player. ESI does not report it. */
   omegaUntil: number | null;
   capital: SnapshotCapital | null;
+  /** Activities and dispositions the player confirmed (with the wallet). Version 2 from 0.8.0-beta.2. */
+  ledgerNotes: LedgerNotes;
   provenance: { staticData: string | null; localizedLanguage: 'ru'; notes: string[] };
   limitations: string[];
 }
@@ -138,6 +141,7 @@ export interface SnapshotInput {
   omegaUntil?: number | null;
   /** Budget and breakdown of the active character, as the app shows them. */
   capital?: SnapshotCapital | null;
+  ledgerNotes?: LedgerNotes;
   /** Static data and names for the readable block. Without it the file has ids only. */
   pilot?: { data: PilotData; nameOf: (id: number) => string | null; ruOf: (id: number) => string | null } | null;
 }
@@ -191,6 +195,7 @@ export function buildSnapshot(x: SnapshotInput, categories: readonly ShareCatego
     omega: share.has('omega') ? x.omega : null,
     omegaUntil: share.has('omega') ? x.omegaUntil ?? null : null,
     capital: share.has('capital') ? x.capital ?? null : null,
+    ledgerNotes: share.has('wallet') ? x.ledgerNotes ?? EMPTY_NOTES : EMPTY_NOTES,
     provenance: { staticData: pilot ? `${pilot.data.sdeBuild}; Alpha: ${pilot.data.alphaSource}` : null, localizedLanguage: 'ru', notes },
     limitations: LIMITATIONS,
   };
@@ -299,6 +304,7 @@ export function readSnapshot(v: unknown): Snapshot {
     omega: cats.includes('omega') && r.omega ? readGoal(r.omega) : null,
     omegaUntil: cats.includes('omega') && typeof until === 'number' && Number.isFinite(until) && until > 0 ? until : null,
     capital: cats.includes('capital') && r.capital && typeof r.capital === 'object' ? (r.capital as SnapshotCapital) : null,
+    ledgerNotes: cats.includes('wallet') ? readLedgerNotes(r.ledgerNotes) : EMPTY_NOTES,
     provenance: { staticData: null, localizedLanguage: 'ru', notes: [], ...(r.provenance && typeof r.provenance === 'object' ? r.provenance as object : {}) } as Snapshot['provenance'],
     limitations: Array.isArray(r.limitations) ? r.limitations.filter((s): s is string => typeof s === 'string').slice(0, 20) : LIMITATIONS,
   };

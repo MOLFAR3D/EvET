@@ -28,6 +28,8 @@ export interface Trade {
   sellMode: Mode;
   fees: Fees;
   fills: Fill[];
+  /** Wallet transactions the player linked to this trade. They belong to it alone in the financial engine. */
+  txIds: number[];
   cancelled: boolean;
   /** The player stopped buying, so a smaller quantity counts as complete. */
   closed: boolean;
@@ -73,6 +75,7 @@ export function experimentFromBasket(items: BasketItem[], s: Settings, name: str
       sellMode: i.sellMode,
       fees: { ...i.fees },
       fills: [],
+      txIds: [],
       cancelled: false,
       closed: false,
       notes: '',

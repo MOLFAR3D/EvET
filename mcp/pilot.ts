@@ -2,13 +2,16 @@
 // core engines as the NEXORA pages on the snapshot data, with the skill and ship data bundled from
 // public/capsuleer.json. Read-only like the rest of the server.
 import type { z as Z } from 'zod';
-import { capitalBreakdown, effectiveBudget, tradingLedger } from '../src/core/capital';
+import { capitalBreakdown, effectiveBudget } from '../src/core/capital';
+import { ACTIVITY_LABELS, buildLedger, CONFIDENCE_LABELS, DISPOSITION_LABELS, ledgerCapital, PROVENANCE_LABELS, reconcileInventory, resultsByActivity, type TradeCycle } from '../src/core/ledger';
+import { FEE_LINK_LABELS } from '../src/core/fees';
+import { itemClassOf } from '../src/core/pilotData';
+import { periodRange } from '../src/core/wallet';
 import type { SkillRow } from '../src/core/capsuleer';
 import { analyzeQueue, analyzeSkills, cloneOverview, STATUS_HINTS, STATUS_LABELS } from '../src/core/clone';
 import { boostedSkills, fleetJson, ownedDependents, READINESS_LABELS, reconstructFleet, refitSuggestions, shipReadiness, toEft, type Scenario, type ShipFit } from '../src/core/fleet';
 import { summarizeJournal, summarizeTrade } from '../src/core/journal';
 import type { PilotData } from '../src/core/pilotData';
-import type { CostMethod } from '../src/core/reconcile';
 import type { Snapshot, SnapshotCharacter } from '../src/core/snapshot';
 
 export interface PilotDeps {
@@ -58,6 +61,72 @@ export function registerPilot(d: PilotDeps): void {
     if (!hit) throw new Problem(`Корабля «${q}» немає серед майна. Є: ${list.slice(0, 30).map((f) => f.name ?? f.hull).join(', ')}.`);
     return hit;
   };
+
+  const ledgerFor = (c: SnapshotCharacter) => {
+    const x = c.data;
+    if (!x.transactions || !x.journal) return null;
+    const s = d.snapshot();
+    const ledger = buildLedger({
+      transactions: x.transactions.value, journal: x.journal.value, orders: [...(x.orders?.value ?? []), ...(x.orderHistory?.value ?? [])], experiments: s.experiments, notes: s.ledgerNotes,
+      method: s.costMethod, salesTaxRate: s.settings.fees.salesTax, item: itemClassOf(d.pilot), now: d.now(),
+    });
+    return { ledger, inventory: reconcileInventory(ledger, x.assets?.value ?? null, x.orders?.value ?? [], s.ledgerNotes) };
+  };
+  const needLedger = (c: SnapshotCharacter) => {
+    const b = ledgerFor(c);
+    if (!b) throw new Problem('Угод і журналу гаманця немає у знімку: гравець не поділився категорією «Гаманець».');
+    return b;
+  };
+  const cycleJson = (c: TradeCycle) => ({
+    key: c.key, item: name(c.typeId), typeId: c.typeId, source: c.source, experiment: c.experiment, start: d.iso(c.start), end: d.iso(c.end), durationHours: Math.round(c.durationMs / 36e5 * 10) / 10,
+    activity: ACTIVITY_LABELS[c.classification.activity], classifiedBy: PROVENANCE_LABELS[c.classification.provenance], classificationReason: c.classification.reason, suggestedActivity: c.classification.suggested && ACTIVITY_LABELS[c.classification.suggested],
+    boughtQty: c.boughtQty, acquisitionCost: c.acquisitionCost, soldQty: c.soldQty, matchedQty: c.matchedQty, unmatchedQty: c.unmatchedQty, grossRevenue: c.grossRevenue, matchedCost: c.matchedCost,
+    salesTax: c.salesTax, brokerFees: c.brokerFees, totalTradingCosts: c.totalTradingCosts, expensesIncurred: c.expensesIncurred,
+    confirmedSubtotal: c.confirmedSubtotal, estimatedAdjustment: c.estimatedAdjustment, realizedNet: c.realizedNet, netPerUnit: c.netPerUnit, investedCapital: c.investedCapital, roiPercent: c.roi, roiPerDayPercent: c.roiPerDay,
+    remainingQty: c.remainingQty, remainingCost: c.remainingCost, confidence: CONFIDENCE_LABELS[c.confidence], missing: c.missing, estimates: c.estimates,
+    sales: c.sales.map((x) => ({ transactionId: x.transactionId, date: d.iso(x.date), qty: x.qty, matchedQty: x.matchedQty, gross: x.gross, cost: x.cost, tax: x.taxOfMatched, taxSource: x.tax ? FEE_LINK_LABELS[x.tax.link] : 'немає запису, оцінка за ставкою' })),
+    buyTransactionIds: c.buyTransactionIds, orderIds: c.orderIds,
+  });
+  const METHOD = {
+    realizedNet: 'Gross revenue − cost of the sold units (FIFO or average cost inside the cycle) − sales tax − broker fees. Buy-side broker fees count in proportion to the units sold.',
+    roi: 'Realized net ÷ (cost of sold units + their buy-side broker fees) × 100.',
+    fees: 'Sales tax: the journal entry linked by ESI context or booked in the same second as the sale. Broker fee: tied to the order placed or changed in that second; ESI shows only the last change of an order, so earlier fees are split by the day\'s turnover (ESTIMATED).',
+    links: 'Transactions linked to a trading experiment belong to it alone; FIFO never moves them.',
+  };
+
+  tool('get_trade_cycles', 'Trade cycles of the character from the NEXORA financial engine: per item from first purchase until nothing is held, or exactly the transactions linked to a trading experiment. Realized net with confidence (CONFIRMED / ESTIMATED / INCOMPLETE), fees, taxes and what is missing.', {
+    character: who, item: z.string().max(120).optional(), experimentOnly: z.boolean().default(false), limit: z.number().int().min(1).max(200).default(30),
+  }, ({ character: c, item, experimentOnly, limit }) => {
+    const ch = d.character(c);
+    const { ledger } = needLedger(ch);
+    const q = item?.toLowerCase();
+    const list = ledger.cycles.filter((x) => (!experimentOnly || x.source === 'experiment') && (!q || name(x.typeId).toLowerCase().includes(q)));
+    return {
+      meta: d.snapMeta({ method: METHOD, costMethod: ledger.method, transactionsFetchedAt: d.iso(ch.data.transactions?.fetchedAt), note: 'Realized means sold. A cycle classified "Невідомо" is not trading profit until the player confirms it.' }),
+      total: list.length, cycles: list.slice(0, limit).map(cycleJson), warnings: ledger.warnings, unallocatedBrokerFees: ledger.unallocatedFees, itemFeesOutsideCycles: ledger.itemFees,
+    };
+  });
+
+  tool('get_activity_results', 'Income, expenses and net result by economic activity (trading, PvE, mining, PLEX, personal expenses…) for a period, with confidence. Unclassified results are counted apart, never as trading.', {
+    character: who, period: z.enum(['today', '24h', '7d', '30d']).default('30d'),
+  }, ({ character: c, period }) => {
+    const ch = d.character(c);
+    const { ledger } = needLedger(ch);
+    const r = periodRange(period, d.now());
+    const j = ch.data.journal!.value;
+    const oldest = j.length ? Math.min(...j.map((e) => e.date)) : null;
+    const res = resultsByActivity(ledger, j, d.snapshot().ledgerNotes, r.from, r.to, oldest);
+    return { meta: d.snapMeta({ period, from: d.iso(r.from), to: d.iso(r.to), partial: res.partial, note: 'Market purchases are capital put into goods, not expenses; their cost counts when the goods are sold or used up.' }), ...res, lines: res.lines.map((l) => ({ ...l, activity: ACTIVITY_LABELS[l.activity], confidence: CONFIDENCE_LABELS[l.confidence] })), confidence: CONFIDENCE_LABELS[res.confidence] };
+  });
+
+  tool('get_inventory_reconciliation', 'Goods the wallet history says are held, compared with the real ESI assets and sell orders: where they are, and units that are missing (phantom inventory). NEXORA never decides where missing units went; only the player can.', { character: who }, ({ character: c }) => {
+    const ch = d.character(c);
+    const { inventory } = needLedger(ch);
+    return {
+      meta: d.snapMeta({ assetsFetchedAt: d.iso(ch.data.assets?.fetchedAt), note: ch.data.assets ? 'Accounting inventory comes from known purchases minus sales; ESI keeps about 30 days of transactions.' : 'Assets not shared: physical inventory unknown.' }),
+      rows: inventory.map((r) => ({ ...r, item: name(r.typeId), disposed: r.disposed.map((x) => ({ ...x, label: DISPOSITION_LABELS[x.kind] })) })),
+    };
+  });
 
   tool('get_snapshot_metadata', 'What the NEXORA snapshot holds: version, profile, shared categories, export time, places hidden or not, data provenance and known limitations.', {}, () => {
     const s = d.snapshot();
@@ -146,8 +215,9 @@ export function registerPilot(d: PilotDeps): void {
     if (s.capital && (!c || s.characters[0] === ch)) return { meta: d.snapMeta({ source: 'computed by NEXORA at export' }), ...s.capital };
     const bal = ch.data.balance;
     const budget = effectiveBudget(s.settings, bal ? { balance: bal.value, fetchedAt: bal.fetchedAt, character: ch.name } : null);
-    const ledger = tradingLedger(ch.data.transactions?.value, ch.data.journal?.value, s.costMethod as CostMethod, d.now());
-    return { meta: d.snapMeta({ source: 'computed by the server from the snapshot with NEXORA formulas' }), budget, breakdown: capitalBreakdown(budget.balance, ch.data.orders?.value ?? [], budget, s.settings.budgetReserve, ledger) };
+    const b = ledgerFor(ch);
+    const ledger = b ? ledgerCapital(b.ledger, b.inventory, d.now()) : null;
+    return { meta: d.snapMeta({ source: 'computed by the server from the snapshot with NEXORA formulas' }), budget, breakdown: capitalBreakdown(budget.balance, ch.data.orders?.value ?? [], budget, s.settings.budgetReserve, ledger), phantomInventoryCost: ledger?.phantomCost ?? null };
   });
 
   tool('get_trading_experiments', 'Trading experiments the player tracks in NEXORA: buys and sells per item, realized and unrealized results.', { limit: z.number().int().min(1).max(100).default(20) }, ({ limit }) => {

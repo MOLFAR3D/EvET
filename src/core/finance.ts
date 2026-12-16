@@ -278,3 +278,27 @@ export function breakEvenUnitPrice(cost: number, units: number, fees: Fees, mode
   const cents = (c * 1_000_000n + denom - 1n) / denom;
   return ceilToTick(toIsk(cents));
 }
+
+/**
+ * Splits `amount` in proportion to `weights` (ISK amounts or quantities), exact to 0.01 ISK: the parts
+ * always add up to the amount, the leftover cents go to the largest remainders. All weights zero: equal parts.
+ */
+export function allocateIsk(amount: number, weights: readonly number[]): number[] {
+  if (!weights.length) return [];
+  const total = toCents(amount);
+  const w = weights.map((x) => (Number.isFinite(x) && x > 0 ? toCents(x) : 0n));
+  const sum = w.reduce((a, b) => a + b, 0n);
+  const ws = sum === 0n ? w.map(() => 1n) : w;
+  const base = sum === 0n ? BigInt(w.length) : sum;
+  const sign = total < 0n ? -1n : 1n;
+  const abs = total * sign;
+  const parts = ws.map((x) => (abs * x) / base);
+  let left = abs - parts.reduce((a, b) => a + b, 0n);
+  const order = ws.map((x, i) => ({ i, rem: (abs * x) % base })).sort((a, b) => (b.rem > a.rem ? 1 : b.rem < a.rem ? -1 : a.i - b.i));
+  for (const o of order) {
+    if (left <= 0n) break;
+    parts[o.i]! += 1n;
+    left -= 1n;
+  }
+  return parts.map((p) => toIsk(p * sign));
+}

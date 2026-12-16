@@ -2,7 +2,7 @@
 
 export const NEURAL_TOOLS: { group: string; tools: string[] }[] = [
   { group: 'Персонаж', tools: ['get_character_profile', 'get_character_skills', 'get_skill_queue', 'get_character_assets', 'get_character_wallet'] },
-  { group: 'Фінанси', tools: ['get_wallet_summary', 'get_wallet_transactions', 'get_financial_performance', 'get_trading_portfolio', 'get_active_market_orders', 'get_order_competition', 'get_realized_profit', 'get_capital_exposure', 'get_omega_progress'] },
+  { group: 'Фінанси', tools: ['get_wallet_summary', 'get_wallet_transactions', 'get_financial_performance', 'get_trading_portfolio', 'get_active_market_orders', 'get_order_competition', 'get_realized_profit', 'get_capital_exposure', 'get_omega_progress', 'get_trade_cycles', 'get_activity_results', 'get_inventory_reconciliation'] },
   { group: 'Ринок', tools: ['search_market_items', 'get_item_market_data', 'get_market_history', 'discover_market_opportunities', 'analyze_trading_opportunity', 'calculate_trading_profit', 'compare_market_items'] },
   { group: 'Розвідка', tools: ['lookup_exploration_site', 'lookup_wormhole', 'lookup_cosmic_signature', 'estimate_loot_value'] },
   { group: 'Руда', tools: ['get_ore_prices', 'compare_ore_profitability', 'calculate_mining_profitability', 'get_mining_ship_presets'] },

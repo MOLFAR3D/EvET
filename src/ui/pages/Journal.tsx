@@ -6,6 +6,8 @@ import {
 } from '../../core/journal';
 import { basketStore, go, journalStore, settingsStore, toast } from '../../state/app';
 import { useStore } from '../../state/store';
+import { accountsStore, activeStore, characterStore } from '../../state/capsuleer';
+import { lineValue } from '../../core/finance';
 import { Badge, Confirm, Dialog, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat } from '../components';
 import { journalSource, legacySpec } from '../ExportDialog';
 import { usePageExport } from '../AiExport';
@@ -94,8 +96,54 @@ function PlanDialog({ exp, trade, onClose }: { exp: string; trade: Trade; onClos
   );
 }
 
+/** Links wallet transactions of the active character to a trade, so the finance engine counts them here and only here. */
+function LinkDialog({ exp, trade, onClose }: { exp: string; trade: Trade; onClose: () => void }) {
+  const accounts = useStore(accountsStore);
+  const active = useStore(activeStore);
+  const chars = useStore(characterStore);
+  const all = useStore(journalStore);
+  const acc = accounts.find((a) => a.characterId === active) ?? null;
+  const txs = (acc ? chars[acc.characterId]?.transactions?.value ?? [] : []).filter((t) => t.typeId === trade.typeId && t.isPersonal).sort((a, b) => b.date - a.date);
+  const elsewhere = new Map<number, string>();
+  for (const e of all) for (const t of e.trades) if (!(e.id === exp && t.id === trade.id)) for (const id of t.txIds) elsewhere.set(id, `${e.name} / ${t.name}`);
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(trade.txIds));
+  const toggle = (id: number) => setPicked((p) => {
+    const n = new Set(p);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    return n;
+  });
+  const save = () => {
+    editTrade(exp, trade.id, { txIds: [...picked] });
+    onClose();
+  };
+  const missing = trade.txIds.filter((id) => !txs.some((t) => t.id === id)).length;
+  return (
+    <Dialog wide title={`Угоди з гаманця: ${trade.name}`} onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Скасувати</button><button type="button" className="btn primary" onClick={save}>Зберегти</button></>}>
+      <p className="dim">Позначте купівлі й продажі, що належать цій угоді. На сторінці «Фінанси» вони утворять окремий цикл і не потраплять у FIFO інших купівель цього предмета. Одна угода гаманця може належати лише одному експерименту.</p>
+      {!acc && <Empty>Підключіть персонажа на сторінці <a href="#/pilot">Пілот</a>.</Empty>}
+      {missing > 0 && <p className="warn">{missing} прив'язаних угод немає в гаманці активного персонажа (інший персонаж або старші за 30 днів). Вони лишаться прив'язаними.</p>}
+      {acc && (txs.length ? (
+        <div className="table-scroll tall"><table className="grid">
+          <thead><tr><th /><th>Коли</th><th>Дія</th><th>Кількість</th><th>Ціна</th><th>Сума</th></tr></thead>
+          <tbody>{txs.map((t) => {
+            const other = elsewhere.get(t.id);
+            return (
+              <tr key={t.id}>
+                <td><input type="checkbox" aria-label={`Угода ${t.id}`} checked={picked.has(t.id)} disabled={!!other} title={other ? `Вже в «${other}»` : undefined} onChange={() => toggle(t.id)} /></td>
+                <td>{fmtDateTime(t.date)}{other && <small className="dim"><br />в «{other}»</small>}</td>
+                <td>{t.isBuy ? 'Купівля' : 'Продаж'}</td><td className="num">{fmtQty(t.qty)}</td><td className="num">{fmtPrice(t.unitPrice)}</td><td><Isk v={lineValue(t.unitPrice, t.qty)} /></td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
+      ) : <Empty>У гаманці {acc.name} немає угод з цим предметом. Синхронізуйте гаманець на сторінці «Пілот».</Empty>)}
+    </Dialog>
+  );
+}
+
 function TradeCard({ exp, trade }: { exp: string; trade: Trade }) {
-  const [dialog, setDialog] = useState<'plan' | 'new' | Fill | null>(null);
+  const [dialog, setDialog] = useState<'plan' | 'new' | 'link' | Fill | null>(null);
   const [remove, setRemove] = useState(false);
   const s = summarizeTrade(trade);
   const set = (p: Partial<Trade>) => editTrade(exp, trade.id, p);
@@ -141,12 +189,14 @@ function TradeCard({ exp, trade }: { exp: string; trade: Trade }) {
       <div className="row wrap">
         <button type="button" className="btn small primary" onClick={() => setDialog('new')}>Додати запис</button>
         <button type="button" className="btn small" onClick={() => setDialog('plan')}>План і нотатки</button>
+        <button type="button" className="btn small" title="Прив'язані угоди рахуються лише в цьому експерименті на сторінці «Фінанси»" onClick={() => setDialog('link')}>Угоди з гаманця{trade.txIds.length ? `: ${trade.txIds.length}` : ''}</button>
         {s.boughtQty > 0 && s.boughtQty < trade.plannedQty && <button type="button" className="btn small" aria-pressed={trade.closed} onClick={() => set({ closed: !trade.closed })}>{trade.closed ? 'Продовжити купівлю' : 'Купівлю завершено'}</button>}
         {s.boughtQty === 0 && <button type="button" className="btn small" onClick={() => set({ cancelled: !trade.cancelled })}>{trade.cancelled ? 'Відновити' : 'Скасувати угоду'}</button>}
         <button type="button" className="btn small ghost" onClick={() => setRemove(true)}>Видалити</button>
       </div>
       {dialog === 'plan' && <PlanDialog exp={exp} trade={trade} onClose={() => setDialog(null)} />}
-      {dialog && dialog !== 'plan' && <FillDialog exp={exp} trade={trade} fill={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} />}
+      {dialog === 'link' && <LinkDialog exp={exp} trade={trade} onClose={() => setDialog(null)} />}
+      {dialog && dialog !== 'plan' && dialog !== 'link' && <FillDialog exp={exp} trade={trade} fill={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} />}
       {remove && <Confirm title="Видалити угоду?" confirm="Видалити" danger onClose={() => setRemove(false)} onConfirm={() => editExperiment(exp, (e) => ({ ...e, trades: e.trades.filter((t) => t.id !== trade.id) }))}><p>Угода «{trade.name}» і всі її записи ({trade.fills.length}) зникнуть із журналу.</p></Confirm>}
     </li>
   );

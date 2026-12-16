@@ -163,3 +163,11 @@ export function categoryOf(d: PilotData, typeId: number): number | null {
   const g = d.typeGroup.get(typeId);
   return g === undefined ? null : d.groups.get(g)?.category ?? null;
 }
+
+/** Inventory category and group of an item (for the financial engine), null when unknown or without data. */
+export const itemClassOf = (d: PilotData | null) => (typeId: number): { group: string; category: string } | null => {
+  if (!d) return null;
+  const g = d.typeGroup.get(typeId);
+  const group = g === undefined ? undefined : d.groups.get(g);
+  return group ? { group: group.name, category: d.categories.get(group.category) ?? '' } : null;
+};

@@ -5,6 +5,7 @@
 
 import { diffIsk, lineValue, prorate, sumIsk } from './finance';
 import type { WalletEntry, WalletTransaction } from './capsuleer';
+import { attributeTaxes } from './fees';
 
 export type CostMethod = 'fifo' | 'wac';
 
@@ -57,12 +58,8 @@ export interface Reconciliation {
 interface Lot { qty: number; cost: number }
 
 export function reconcile(transactions: readonly WalletTransaction[], journal: readonly WalletEntry[], method: CostMethod): Reconciliation {
-  const taxByTx = new Map<number, number>();
-  for (const e of journal) {
-    if (e.refType === 'transaction_tax' && e.contextType === 'market_transaction_id' && e.contextId !== null) {
-      taxByTx.set(e.contextId, sumIsk([taxByTx.get(e.contextId) ?? 0, Math.abs(e.amount)]));
-    }
-  }
+  // Tax entries carry the transaction id only sometimes; attributeTaxes also matches them by time.
+  const taxByTx = new Map([...attributeTaxes(transactions, journal)].map(([id, t]) => [id, t.amount]));
   const ordered = [...transactions].sort((a, b) => a.date - b.date || a.id - b.id);
   const lots = new Map<number, Lot[]>();
   const ledgers = new Map<number, TypeLedger>();

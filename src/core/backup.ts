@@ -4,6 +4,7 @@ import { newId, type Experiment, type Fill, type Trade } from './journal';
 import { OPERATION_LABELS, type Operation, type OperationKind } from './operations';
 import { STATUS_LABELS, type OrderStatus, type PlannedOrder } from './orderGen';
 import { DEFAULT_SETTINGS, sanitizeSettings, type Settings } from './settings';
+import { readLedgerNotes, type LedgerNotes } from './ledger';
 import type { WatchItem } from './watch';
 
 export const BACKUP_FORMAT = 'nexora';
@@ -20,6 +21,8 @@ export interface Backup {
   queue: PlannedOrder[];
   journal: Experiment[];
   watchlist: WatchItem[];
+  /** Since 0.8.0-beta.2. Older files have none and leave the current notes alone. */
+  ledgerNotes?: LedgerNotes;
   operations: Operation[];
 }
 
@@ -89,6 +92,7 @@ const readTrade = (r: Rec): Trade | null => {
   return {
     ...id, id: str(r.id, 80) || newId(), plannedBuy: num(r.plannedBuy), plannedSell: num(r.plannedSell), plannedQty: int(r.plannedQty), plannedProfit: any(r.plannedProfit) ?? 0,
     buyMode: mode(r.buyMode), sellMode: mode(r.sellMode), fees: fees(r.fees), fills: unique(list(r.fills, readFill), (f) => f.id),
+    txIds: Array.isArray(r.txIds) ? [...new Set(r.txIds.filter((n): n is number => Number.isSafeInteger(n) && (n as number) > 0))].slice(0, 2000) : [],
     cancelled: r.cancelled === true, closed: r.closed === true, notes: str(r.notes),
   };
 };
@@ -140,7 +144,7 @@ function parse(text: string): Rec {
 export function readBackup(text: string): Omit<Backup, 'format' | 'version' | 'exportedAt'> {
   const v = parse(text);
   if (!('journal' in v) && !('basket' in v) && !('operations' in v)) throw new Error('У файлі лише налаштування. Скористайтеся імпортом налаштувань.');
-  return { settings: sanitizeSettings(v.settings ?? DEFAULT_SETTINGS), basket: readBasket(v.basket), queue: readQueue(v.queue), journal: readJournal(v.journal), watchlist: readWatchlist(v.watchlist), operations: readOperations(v.operations) };
+  return { settings: sanitizeSettings(v.settings ?? DEFAULT_SETTINGS), basket: readBasket(v.basket), queue: readQueue(v.queue), journal: readJournal(v.journal), watchlist: readWatchlist(v.watchlist), operations: readOperations(v.operations), ...(v.ledgerNotes ? { ledgerNotes: readLedgerNotes(v.ledgerNotes) } : {}) };
 }
 
 export function readSettingsFile(text: string): Settings {

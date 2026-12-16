@@ -6,7 +6,7 @@ import type { CharacterData } from '../../core/capsuleer';
 import type { OmegaGoal, OmegaProgress } from '../../core/omega';
 import type { OrderView, PortfolioSummary } from '../../core/portfolio';
 import { FLAG_LABELS } from '../../core/portfolio';
-import { METHOD_LABELS, type CostMethod, type Reconciliation, type TradingDay } from '../../core/reconcile';
+import { METHOD_LABELS, type CostMethod } from '../../core/reconcile';
 import { fact, isk, num, type DataSource, type ReportInput } from '../../core/report';
 import type { WalletEntry } from '../../core/capsuleer';
 import type { WalletSummary } from '../../core/wallet';
@@ -72,29 +72,6 @@ export function portfolioReport(d: CharacterData, views: readonly OrderView[], s
     limitations: ['NEXORA не змінює й не скасовує ордери: це лише підказки. ESI не показує черговість ордерів з однаковою ціною.'],
     request: 'Переглянь мої ордери за звітом NEXORA: які перебиті, які скоро завершаться, де продаж нижче собівартості, скільки капіталу заморожено. Порадь, що перевиставити, а що закрити, з урахуванням комісії за зміну ціни. Дії в грі виконую я сам.',
     payload: { summary: sum, orders: views },
-  };
-}
-
-export function tradingReport(d: CharacterData, rec: Reconciliation, days: readonly TradingDay[]): Built {
-  return {
-    module: { id: 'trading', title: 'Результати торгівлі (реконсиляція угод)' },
-    parameters: [fact('Метод собівартості', METHOD_LABELS[rec.method], 'user')],
-    sections: [
-      { title: 'Підсумок', facts: [
-        fact('Реалізований прибуток після податку, до брокерських', isk(rec.realized), 'calculated', 'ISK'),
-        fact('Продажів без відомої купівлі', rec.unmatchedSales, 'calculated', undefined, 'прибуток для них не рахується'),
-        fact('Продажів без запису податку', rec.salesWithoutTax, 'calculated'), fact('Угод корпорації (пропущено)', rec.skippedCorporate, 'calculated'),
-      ] },
-      { title: 'За днями', tables: [{ title: 'Дні (UTC)', origin: 'calculated', columns: ['День', 'Виручка, ISK', 'Собівартість, ISK', 'Податок, ISK', 'Брокерські, ISK', 'Чистий результат, ISK', 'Продажів', 'Без купівлі'],
-        rows: days.map((x) => [x.day, isk(x.gross), isk(x.cost), isk(x.salesTax), isk(x.brokerFees), isk(x.net), x.sales, x.unmatched]) }] },
-      { title: 'За предметами', tables: [{ title: 'Предмети', origin: 'calculated', columns: ['Предмет', 'Куплено', 'Куплено на, ISK', 'Продано', 'Продано на, ISK', 'Зіставлено', 'Без купівлі', 'Реалізовано, ISK', 'Залишок, шт.', 'Собівартість залишку, ISK'],
-        rows: rec.types.map((t) => [sde().name(t.typeId), t.boughtQty, isk(t.boughtValue), t.soldQty, isk(t.soldValue), t.matchedQty, t.unmatchedQty, t.matchedQty ? isk(t.realized) : null, t.openQty, isk(t.openCost)]) }] },
-    ],
-    sources: [esi('угоди ринку', d.transactions?.fetchedAt), esi('журнал гаманця', d.journal?.fetchedAt)],
-    methodology: [`${METHOD_LABELS[rec.method]}.`, 'Продаж зіставляється лише з купівлями з історії ESI. Податок з продажу з журналу. Брокерські віднімаються по днях: ESI не прив\'язує їх до предмета.'],
-    limitations: ['Історія угод близько 30 днів: старіші купівлі невідомі. Залишок оцінено за собівартістю, а не за ринком.'],
-    request: 'Проаналізуй результати торгівлі за звітом NEXORA. Які предмети приносять реалізований прибуток, які ні, де бракує даних про купівлю, і як змінити торгівлю. Реалізований прибуток відділи від потенційного.',
-    payload: { reconciliation: rec, days },
   };
 }
 

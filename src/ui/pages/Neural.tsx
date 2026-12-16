@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fmtAge, fmtDateTime } from '../../core/format';
 import { clientConfig, NEURAL_PROMPTS, NEURAL_TOOLS } from '../../core/neural';
-import { capitalBreakdown, tradingLedger } from '../../core/capital';
+import { capitalBreakdown } from '../../core/capital';
+import { ledgerCapital } from '../../core/ledger';
+import { ledgerOf } from '../../state/ledger';
 import { assertNoSecrets, buildSnapshot, previewSnapshot, PROFILE_CATEGORIES, PROFILE_HINTS, PROFILE_LABELS, SHARE_LABELS, type ShareCategory, type SnapshotInput, type SnapshotProfile } from '../../core/snapshot';
-import { budgetStore, clock, journalStore, operationStore, sde, toast, tradeSettingsStore } from '../../state/app';
+import { budgetStore, clock, journalStore, ledgerNotesStore, operationStore, sde, toast, tradeSettingsStore } from '../../state/app';
 import { accountsStore, activeStore, characterStore, costMethodStore, omegaStore } from '../../state/capsuleer';
 import { cloneSettings, loadPilotData, pilotDataStore } from '../../state/pilot';
 import { localStore, useStore } from '../../state/store';
@@ -139,11 +141,12 @@ function snapshotInput(): SnapshotInput {
   const data = active ? characters[active.characterId] : undefined;
   const budget = budgetStore.get();
   const now = clock.get();
-  const ledger = tradingLedger(data?.transactions?.value, data?.journal?.value, costMethodStore.get(), now);
+  const built = ledgerOf(data);
+  const ledger = built ? ledgerCapital(built.ledger, built.inventory, now) : null;
   const pilot = pilotDataStore.get();
   return {
     accounts, characters, settings, costMethod: costMethodStore.get(), operations: operationStore.get(), experiments: journalStore.get(), omega: omegaStore.get(),
-    omegaUntil: cloneSettings.get().omegaUntil,
+    omegaUntil: cloneSettings.get().omegaUntil, ledgerNotes: ledgerNotesStore.get(),
     capital: { budget, breakdown: data ? capitalBreakdown(budget.balance, data.orders?.value ?? [], budget, settings.budgetReserve, ledger) : null },
     pilot: pilot ? { data: pilot, nameOf: (id) => sde().types.get(id)?.name ?? pilot.skills.get(id)?.name ?? pilot.names.get(id) ?? null, ruOf: (id) => pilot.skills.get(id)?.ru ?? null } : null,
   };

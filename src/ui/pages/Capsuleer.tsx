@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildAssetTree, totalOf, typeTotals, type AssetNode } from '../../core/assets';
 import type { Account, CharacterData, CloneState } from '../../core/capsuleer';
-import { sumIsk } from '../../core/finance';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty, plural } from '../../core/format';
-import { emptyOperation } from '../../core/operations';
 import { omegaProgress, plexInAssets, PLEX_REGION_ID, PLEX_TYPE_ID } from '../../core/omega';
 import { competitionFor, FLAG_LABELS, summarizePortfolio, viewOrder, type Competition } from '../../core/portfolio';
-import { METHOD_LABELS, realizedBetween, reconcile, tradingDays } from '../../core/reconcile';
+import { METHOD_LABELS, realizedBetween, reconcile } from '../../core/reconcile';
 import { groupsOf, isClientId, SCOPE_GROUPS } from '../../core/sso';
 import { balanceSeries, PERIOD_LABELS, periodRange, summarizeWallet, type PeriodId } from '../../core/wallet';
 import { regionOrders } from '../../data/character';
 import type { EsiOrder } from '../../core/types';
-import { budgetStore, clock, esi, loadPrices, marketStore, operationStore, sde, settingsStore, toast } from '../../state/app';
+import { budgetStore, clock, esi, loadPrices, marketStore, sde, settingsStore, toast } from '../../state/app';
 import {
   accountsStore, activeStore, authProblem, autoSyncStore, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
 } from '../../state/capsuleer';
@@ -19,13 +17,13 @@ import { useStore } from '../../state/store';
 import { RegisterExport } from '../AiExport';
 import { OmegaUntilField } from '../OmegaUntil';
 import { cloneSettings } from '../../state/pilot';
-import { assetsReport, omegaReport, portfolioReport, tradingReport, walletReport } from '../reports/capsuleer';
+import { assetsReport, omegaReport, portfolioReport, walletReport } from '../reports/capsuleer';
 import { Badge, Confirm, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat, cx } from '../components';
 
 const portrait = (id: number, size = 64) => `https://images.evetech.net/characters/${id}/portrait?size=${size}`;
 const DAY = 86_400_000;
 
-function useActive(): { acc: Account | null; data: CharacterData | null } {
+export function useActive(): { acc: Account | null; data: CharacterData | null } {
   const accounts = useStore(accountsStore);
   const active = useStore(activeStore);
   const all = useStore(characterStore);
@@ -34,20 +32,20 @@ function useActive(): { acc: Account | null; data: CharacterData | null } {
 }
 
 /** Where a value came from and how old it is. Synchronized data always carries this. */
-function Source({ at, what = 'ESI' }: { at: number | undefined; what?: string }) {
+export function Source({ at, what = 'ESI' }: { at: number | undefined; what?: string }) {
   const now = useStore(clock);
   if (!at) return <small className="dim">{what}: ще не синхронізовано</small>;
   return <small className={cx('dim', now - at > 6 * 3600_000 && 'warn')} title={fmtDateTime(at)}>{what}, отримано {fmtAge(now - at)}</small>;
 }
 
-function NeedCharacter({ group }: { group?: string }) {
+export function NeedCharacter({ group }: { group?: string }) {
   const { acc } = useActive();
   if (!acc) return <Empty>Підключіть персонажа на сторінці <a href="#/pilot">Пілот</a>. Без входу через EVE SSO ці дані недоступні.</Empty>;
   const g = SCOPE_GROUPS.find((x) => x.id === group);
   return <Empty>Персонаж {acc.name} не надав дозвіл «{g?.label ?? group}». Додайте його на сторінці <a href="#/pilot">Пілот</a>: увійдіть ще раз з цією групою.</Empty>;
 }
 
-function SyncBar({ acc }: { acc: Account }) {
+export function SyncBar({ acc }: { acc: Account }) {
   const st = useStore(syncState)[acc.characterId];
   const auto = useStore(autoSyncStore);
   const now = useStore(clock);
@@ -410,55 +408,6 @@ export function Portfolio() {
 }
 
 // ---------- trading performance
-
-export function Trading() {
-  const { acc, data } = useActive();
-  const method = useStore(costMethodStore);
-  const ops = useStore(operationStore);
-  const rec = useMemo(() => (data?.transactions && data.journal ? reconcile(data.transactions.value, data.journal.value, method) : null), [data?.transactions, data?.journal, method]);
-  const days = useMemo(() => (rec && data?.journal ? tradingDays(rec, data.journal.value) : []), [rec, data?.journal]);
-  if (!acc || !data) return <><h1>Результати торгівлі</h1><NeedCharacter /></>;
-  if (!rec) return <><h1>Результати торгівлі</h1><SyncBar acc={acc} /><NeedCharacter group="wallet" /></>;
-  const keys = new Set(ops.map((o) => o.syncKey));
-  const fresh = days.filter((d) => !keys.has(`esi:${acc.characterId}:${d.day}`));
-  const addDays = () => {
-    operationStore.set((list) => [...list, ...fresh.map((d) => ({
-      ...emptyOperation('trading', d.start), end: d.start + DAY - 1, grossRevenue: d.gross, expenses: d.cost, marketFees: sumIsk([d.salesTax, d.brokerFees]),
-      location: '', notes: `З гаманця ${acc.name}: продажів ${d.sales}${d.unmatched ? `, без відомої купівлі ${d.unmatched} (не враховано)` : ''}. ${METHOD_LABELS[method].split(':')[0]}.`, syncKey: `esi:${acc.characterId}:${d.day}`,
-    }))]);
-    toast(`Додано днів у журнал операцій: ${fresh.length}`);
-  };
-  return (
-    <>
-      <h1>Результати торгівлі: {acc.name}</h1>
-      <RegisterExport spec={{ file: 'trading', build: () => tradingReport(data, rec, days) }} />
-      <SyncBar acc={acc} />
-      <Panel title="Метод собівартості" side={<Source at={data.transactions?.fetchedAt} />}>
-        <Segmented label="Метод" value={method} options={[['fifo', 'FIFO'], ['wac', 'Середня ціна']]} onChange={(m) => costMethodStore.set(m)} />
-        <p className="dim">{METHOD_LABELS[method]}. Продаж зіставляється лише з купівлями з історії ESI (близько 30 днів). Якщо купівлі немає, прибуток для цих одиниць не рахується. Податок з продажу береться з журналу гаманця. Брокерські комісії не прив'язані в ESI до предмета, тому вони віднімаються по днях, а не по предметах.</p>
-        <dl className="stats">
-          <Stat label="Реалізований прибуток" note="після податку, до брокерських"><Isk v={rec.realized} signed /></Stat>
-          <Stat label="Продажів без відомої купівлі" tone={rec.unmatchedSales ? 'neg' : undefined}>{rec.unmatchedSales}</Stat>
-          <Stat label="Продажів без запису податку">{rec.salesWithoutTax}</Stat>
-          <Stat label="Угод корпорації (пропущено)">{rec.skippedCorporate}</Stat>
-        </dl>
-      </Panel>
-      <Panel title="За днями" side={<button type="button" className="btn small" disabled={!fresh.length} onClick={addDays}>{fresh.length ? `Записати в журнал операцій: ${fresh.length}` : 'Усе вже в журналі'}</button>}>
-        {days.length ? (
-          <div className="table-scroll"><table className="grid"><thead><tr><th>День (UTC)</th><th>Виручка</th><th>Собівартість</th><th>Податок</th><th>Брокерські</th><th>Чистий результат</th></tr></thead>
-            <tbody>{days.map((d) => <tr key={d.day}><td>{d.day}{d.unmatched > 0 && <Badge tone="warn">неповно</Badge>}</td><td><Isk v={d.gross} /></td><td><Isk v={d.cost} /></td><td><Isk v={d.salesTax} /></td><td><Isk v={d.brokerFees} /></td><td><Isk v={d.net} signed /></td></tr>)}</tbody>
-          </table></div>
-        ) : <Empty>Зіставлених продажів немає.</Empty>}
-      </Panel>
-      <Panel title="За предметами">
-        <div className="table-scroll tall"><table className="grid">
-          <thead><tr><th>Предмет</th><th>Куплено</th><th>Продано</th><th>Без купівлі</th><th>Реалізовано</th><th>Залишок і його собівартість</th></tr></thead>
-          <tbody>{rec.types.map((t) => <tr key={t.typeId}><td><ItemLink id={t.typeId} name={sde().name(t.typeId)} /></td><td className="num">{fmtQty(t.boughtQty)}</td><td className="num">{fmtQty(t.soldQty)}</td><td className={cx('num', t.unmatchedQty > 0 && 'warn')}>{fmtQty(t.unmatchedQty)}</td><td><Isk v={t.matchedQty ? t.realized : null} signed /></td><td>{t.openQty ? <>{fmtQty(t.openQty)} шт., <Isk v={t.openCost} /></> : '—'}</td></tr>)}</tbody>
-        </table></div>
-      </Panel>
-    </>
-  );
-}
 
 // ---------- assets
 

@@ -6,6 +6,7 @@ import { itemFromAnalysis, type BasketItem } from '../core/basket';
 import { effectiveBudget, withBudget, type BudgetResult, type WalletBalance } from '../core/capital';
 import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilters, type PrefilterResult } from '../core/discover';
 import type { Experiment } from '../core/journal';
+import { EMPTY_NOTES, readLedgerNotes, type LedgerNotes } from '../core/ledger';
 import { GAS_SITES } from '../core/intel/gas';
 import { GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
 import type { Operation } from '../core/operations';
@@ -44,6 +45,8 @@ export const queueStore = persistentStore<PlannedOrder[]>('queue', [], readQueue
 export const journalStore = persistentStore<Experiment[]>('journal', [], readJournal);
 export const operationStore = persistentStore<Operation[]>('operations', [], readOperations);
 export const watchStore = persistentStore<WatchItem[]>('watchlist', [], readWatchlist);
+/** What the player confirmed about the money: activities and where missing units went (core/ledger.ts). */
+export const ledgerNotesStore = persistentStore<LedgerNotes>('ledgerNotes', EMPTY_NOTES, readLedgerNotes);
 
 const readIds = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => Number.isSafeInteger(x) && (x as number) > 0) : []);
 /** Recently analyzed items, newest first. */
@@ -635,7 +638,7 @@ export async function clearMarketCache(): Promise<void> {
 }
 
 export const backupNow = () =>
-  makeBackup({ settings: settingsStore.get(), basket: basketStore.get(), queue: queueStore.get(), journal: journalStore.get(), watchlist: watchStore.get(), operations: operationStore.get() }, Date.now());
+  makeBackup({ settings: settingsStore.get(), basket: basketStore.get(), queue: queueStore.get(), journal: journalStore.get(), watchlist: watchStore.get(), operations: operationStore.get(), ledgerNotes: ledgerNotesStore.get() }, Date.now());
 
 export async function restoreBackup(text: string): Promise<void> {
   const b = readBackup(text);
@@ -644,6 +647,7 @@ export async function restoreBackup(text: string): Promise<void> {
   queueStore.set(b.queue);
   journalStore.set(b.journal);
   watchStore.set(b.watchlist);
+  if (b.ledgerNotes) ledgerNotesStore.set(b.ledgerNotes);
   operationStore.set(b.operations);
   await Promise.all([basketStore, queueStore, journalStore, watchStore, operationStore].map((s) => s.flush()));
   await loadCached();

@@ -18,9 +18,10 @@ const Settings = page(() => import('./pages/Settings'), 'Settings');
 const Watchlist = page(() => import('./pages/Watchlist'), 'Watchlist');
 const News = page(() => import('./pages/News'), 'News');
 
-const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Trading' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
+const cap = (name: 'Pilot' | 'Wallet' | 'Portfolio' | 'Assets' | 'Omega') => lazy(() => import('./pages/Capsuleer').then((m) => ({ default: m[name] })));
 const Clone = page(() => import('./pages/Clone'), 'Clone');
 const Fleet = page(() => import('./pages/Fleet'), 'Fleet');
+const Finance = page(() => import('./pages/Finance'), 'Finance');
 const Neural = lazy(() => import('./pages/Neural').then((m) => ({ default: m.Neural })));
 const INDUSTRY = {
   Manufacturing: () => import('./pages/industry/Manufacturing'),
@@ -62,7 +63,7 @@ export const MODULES: ModuleDef[] = [
       { page: 'pilot', label: 'Пілот', render: cap('Pilot') },
       { page: 'wallet', label: 'Гаманець', render: cap('Wallet') },
       { page: 'portfolio', label: 'Мої ордери', short: 'Ордери', render: cap('Portfolio') },
-      { page: 'trading', label: 'Результати торгівлі', short: 'Результати', render: cap('Trading') },
+      { page: 'trading', label: 'Фінанси', render: Finance },
       { page: 'assets', label: 'Майно', render: cap('Assets') },
       { page: 'omega', label: 'Ціль Omega', short: 'Omega', render: cap('Omega') },
       { page: 'clone', label: 'Перехід клону', short: 'Клон', render: Clone },

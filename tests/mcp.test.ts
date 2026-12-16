@@ -204,11 +204,24 @@ describe('IMMORTALITY tools', () => {
     expect(m).toMatchObject({ version: 2, profile: 'custom' });
     expect(JSON.stringify(m)).not.toMatch(/SECRET/);
   });
+  it('financial engine tools share the same ledger', async () => {
+    const { call } = await connect(full());
+    const c = (await call('get_trade_cycles')).json();
+    expect(c.cycles[0]).toMatchObject({ item: 'Tritanium', boughtQty: 100, soldQty: 100, grossRevenue: 1500, matchedCost: 1000, confidence: 'INCOMPLETE', activity: 'Невідомо' });
+    expect(c.cycles[0].missing.join(' ')).toMatch(/податку/);
+    expect(c.meta.method.realizedNet).toMatch(/Gross revenue/);
+    const r = (await call('get_activity_results', { period: '30d' })).json();
+    expect(r.unclassified.cycles).toBe(1);
+    expect(r.lines.find((l: { activity: string }) => l.activity === 'Станційна торгівля')).toBeUndefined();
+    const inv = (await call('get_inventory_reconciliation')).json();
+    expect(inv.rows).toEqual([]);
+  });
   it('refuses categories the player did not share', async () => {
     const { call } = await connect(snapshotFile(false, ['profile']).path);
     expect((await call('get_fleet_overview')).text).toMatch(/Майно/);
     expect((await call('get_trading_experiments')).error).toBe(true);
     expect((await call('get_omega_status')).json().omegaUntil).toBeNull();
+    expect((await call('get_trade_cycles')).text).toMatch(/Гаманець/);
   });
 });
 
