@@ -192,7 +192,7 @@ export async function start(): Promise<void> {
   const r = await fetch(`${import.meta.env.BASE_URL}sde.json`);
   if (!r.ok) throw new Error(`Не вдалося завантажити довідник предметів (HTTP ${r.status}).`);
   sdeInstance = new Sde((await r.json()) as SdeFile);
-  await Promise.all([basketStore, queueStore, journalStore, operationStore, watchStore, recentStore, scannerText, lootText, savedDiscovery].map((s) => s.hydrate()));
+  await Promise.all([basketStore, queueStore, journalStore, operationStore, watchStore, ledgerNotesStore, recentStore, scannerText, lootText, savedDiscovery].map((s) => s.hydrate()));
   setInterval(() => clock.set(Date.now()), 30_000);
   setInterval(() => document.visibilityState === 'visible' && void checkApi(), 5 * 60_000);
   void checkApi();

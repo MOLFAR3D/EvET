@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { Market } from '../mcp/market';
 import { createNexoraServer, type AccessEvent } from '../mcp/nexora';
 import type { Account, CharacterData } from '../src/core/capsuleer';
+import { buildLedger, EMPTY_NOTES } from '../src/core/ledger';
 import { DEFAULT_GOAL } from '../src/core/omega';
 import { emptyOperation } from '../src/core/operations';
 import { DEFAULT_SETTINGS } from '../src/core/settings';
@@ -215,6 +216,39 @@ describe('IMMORTALITY tools', () => {
     expect(r.lines.find((l: { activity: string }) => l.activity === 'Станційна торгівля')).toBeUndefined();
     const inv = (await call('get_inventory_reconciliation')).json();
     expect(inv.rows).toEqual([]);
+  });
+  it('fractional ISK from ESI gives the same cycle in the snapshot, the engine and the tools', async () => {
+    const S = T - 2 * DAY;
+    const frac: CharacterData = {
+      ...data,
+      journal: { value: [
+        { id: 21, date: T - 3 * DAY, refType: 'market_transaction', amount: -213_519_802.5, balance: null, description: '', contextId: 31, contextType: 'market_transaction_id', tax: null },
+        { id: 22, date: S, refType: 'market_transaction', amount: 92_400_001.48, balance: null, description: '', contextId: 32, contextType: 'market_transaction_id', tax: null },
+        { id: 23, date: S, refType: 'market_transaction', amount: 138_600_002.22, balance: null, description: '', contextId: 33, contextType: 'market_transaction_id', tax: null },
+        { id: 24, date: S, refType: 'transaction_tax', amount: -7_785_000.12, balance: null, description: '', contextId: null, contextType: null, tax: null },
+      ], fetchedAt: T },
+      transactions: { value: [
+        { id: 31, date: T - 3 * DAY, typeId: 31788, qty: 10, unitPrice: 21_351_980.25, isBuy: true, locationId: 60003760, journalRefId: 21, isPersonal: true },
+        { id: 32, date: S, typeId: 31788, qty: 4, unitPrice: 23_100_000.37, isBuy: false, locationId: 60003760, journalRefId: 22, isPersonal: true },
+        { id: 33, date: S, typeId: 31788, qty: 6, unitPrice: 23_100_000.37, isBuy: false, locationId: 60003760, journalRefId: 23, isPersonal: true },
+      ], fetchedAt: T },
+      orders: { value: [], fetchedAt: T },
+    };
+    const input = { ...snapInput(), characters: { [account.characterId]: frac } };
+    const snap = buildSnapshot(input, ['profile', 'wallet', 'orders'], false, T);
+    const text = JSON.stringify(snap);
+    expect(readSnapshot(JSON.parse(text))).not.toBeNull();
+    const dir = mkdtempSync(join(tmpdir(), 'nexora-'));
+    writeFileSync(join(dir, 'snap.json'), text);
+    const engine = buildLedger({ transactions: frac.transactions!.value, journal: frac.journal!.value, orders: [], experiments: [], notes: EMPTY_NOTES, method: 'fifo', salesTaxRate: DEFAULT_SETTINGS.fees.salesTax, item: () => null, now: T }).cycles[0]!;
+    // 231,000,003.70 − 213,519,802.50 − 7,785,000.12
+    expect(engine.realizedNet).toBe(9_695_201.08);
+    const { call } = await connect(join(dir, 'snap.json'));
+    const c = (await call('get_trade_cycles')).json().cycles[0];
+    expect(c).toMatchObject({ grossRevenue: engine.grossRevenue, matchedCost: engine.matchedCost, realizedNet: engine.realizedNet, totalTradingCosts: engine.totalTradingCosts });
+    expect(c.salesTax.recorded).toBe(7_785_000.12);
+    const cap = (await call('get_capital_breakdown')).json();
+    expect(JSON.stringify(cap)).not.toMatch(/BigInt|NaN/);
   });
   it('refuses categories the player did not share', async () => {
     const { call } = await connect(snapshotFile(false, ['profile']).path);

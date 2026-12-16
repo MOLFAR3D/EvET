@@ -239,8 +239,12 @@ export function lineValue(unitPrice: number, qty: number): number {
 /** a − b, exact to 0.01 ISK. */
 export const diffIsk = (a: number, b: number): number => toIsk(toCents(a) - toCents(b));
 
-/** The part of `amount` that falls on `part` of `whole` units, rounded half up to 0.01 ISK. */
+/**
+ * The part of `amount` that falls on `part` of `whole` units, rounded half up to 0.01 ISK.
+ * `part` and `whole` are counts (units, runs). To split by ISK amounts use allocateIsk.
+ */
 export function prorate(amount: number, part: number, whole: number): number {
+  if (!Number.isSafeInteger(part) || !Number.isSafeInteger(whole)) throw new RangeError('prorate takes whole units; split ISK amounts with allocateIsk');
   if (!(whole > 0) || part < 0 || part > whole) throw new RangeError('Part must be between zero and the whole');
   const a = toCents(amount);
   const sign = a < 0n ? -1n : 1n;
@@ -272,7 +276,7 @@ export function perUnit(total: number, units: number): number {
  */
 export function breakEvenUnitPrice(cost: number, units: number, fees: Fees, mode: Mode): number | null {
   const keepPpm = 1_000_000n - percentToPpm(fees.salesTax) - (mode === 'passive' ? percentToPpm(fees.sellBroker) : 0n);
-  if (keepPpm <= 0n || !(units > 0)) return null;
+  if (keepPpm <= 0n || !Number.isSafeInteger(units) || !(units > 0)) return null;
   const c = toCents(cost);
   const denom = keepPpm * BigInt(units);
   const cents = (c * 1_000_000n + denom - 1n) / denom;

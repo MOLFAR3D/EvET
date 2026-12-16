@@ -9,7 +9,7 @@
 //   3. otherwise the fee stays unattributed and is reported, never dropped and never invented.
 
 import type { CharOrder, WalletEntry, WalletTransaction } from './capsuleer';
-import { lineValue, prorate, sumIsk } from './finance';
+import { allocateIsk, lineValue, sumIsk } from './finance';
 
 /** How a fee was tied to its transaction or order. */
 export type FeeLink = 'context' | 'time' | 'shared';
@@ -65,10 +65,9 @@ export function attributeTaxes(transactions: readonly WalletTransaction[], journ
         continue;
       }
     }
-    const total = sumIsk(amounts);
-    const gross = group.map((t) => lineValue(t.unitPrice, t.qty));
-    const all = sumIsk(gross);
-    group.forEach((t, i) => out.set(t.id, { amount: prorate(total, gross[i]!, all), link: 'shared' }));
+    // Weights are ISK amounts with cents, so the split goes through allocateIsk, not prorate (whole units only).
+    const parts = allocateIsk(sumIsk(amounts), group.map((t) => lineValue(t.unitPrice, t.qty)));
+    group.forEach((t, i) => out.set(t.id, { amount: parts[i]!, link: 'shared' }));
   }
   return out;
 }
