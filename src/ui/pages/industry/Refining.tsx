@@ -6,7 +6,7 @@ import { compareRefining, REFINERY_LABELS, refine, yieldFor, type RefineryKind, 
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
 import { adjustedOf, adjustedStore, industryPrefs, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { industrySources, INDUSTRY_REQUEST_TAIL, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
 import { fact, isk, num } from '../../../core/report';
@@ -107,7 +107,7 @@ function Body({ ind }: { ind: Industry }) {
           <NumberInput label="Податок переробки, %" min={0} max={100} value={prefs.refinery.tax} onChange={(tax) => setRef({ tax })} />
           <Select label="Імплант RX-80x" value={prefs.implant} options={[[0, 'Немає'], [1, '1%'], [2, '2%'], [4, '4%']]} onChange={(implant) => setIndustry({ implant })} />
         </div>
-        <details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={skillIds} /></details>
+        <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={skillIds} /></details></ExpertOnly>
         <div className="toolbar">
           <Segmented label="Продаж" value={prefs.sellMode} options={[['immediate', 'Продати зараз'], ['passive', 'Через ордер']]} onChange={(sellMode) => setIndustry({ sellMode })} />
           <button type="button" className="btn primary" onClick={() => (running ? cancelBatch() : void loadPrices(ids, 'industry', []))}>{running ? 'Зупинити' : `Оновити ціни (${ids.length})`}</button>

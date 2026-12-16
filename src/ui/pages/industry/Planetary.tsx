@@ -6,7 +6,7 @@ import { batch, cancelBatch, clock, loadPrices, marketStore, settingsStore, show
 import { activeStore, characterStore } from '../../../state/capsuleer';
 import { industryPrefs, productPrice, setIndustry, skillLevel, industryStore, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Select, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { INDUSTRY_REQUEST_TAIL, industrySources, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
 import { fact, isk } from '../../../core/report';
@@ -121,7 +121,7 @@ function Body({ ind }: { ind: Industry }) {
           Мито: базова вартість одиниці ({CUSTOMS_BASE.map((v, i) => `${TIER_LABELS[i]} ${fmtQty(v)}`).join(', ')} ISK) × ставка; ввезення половина ставки, вивіз через командний центр у 1,5 раза дорожчий.
           Сировина оцінюється за ринком, навіть видобута самим: її можна було продати.
         </p>
-        <details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[ind.skills['Command Center Upgrades'], ind.skills['Interplanetary Consolidation'], ind.skills.Planetology, ind.skills['Advanced Planetology'], ind.skills['Customs Code Expertise']]} /></details>
+        <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[ind.skills['Command Center Upgrades'], ind.skills['Interplanetary Consolidation'], ind.skills.Planetology, ind.skills['Advanced Planetology'], ind.skills['Customs Code Expertise']]} /></details></ExpertOnly>
         <p className="dim">
           Планет одночасно: {1 + ipc}. Рівень командного центру до {ccu}.
           {(ind.alpha.get(ind.skills['Interplanetary Consolidation']) ?? 0) === 0 && ' Для Alpha ці навички за SDE недоступні: колоній буде менше.'}

@@ -9,7 +9,7 @@ import {
   adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, skillLevel, typeName, MATERIAL_PRICING_LABELS,
 } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { chainTable, facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, jobFacts, marketFeeFacts, materialsTable, skillFacts } from '../../reports/industry';
 import { fact, isk, num } from '../../../core/report';
@@ -214,7 +214,7 @@ function Calculator({ ind }: { ind: Industry }) {
           {bp.maxRuns > 0 && prefs.runs > bp.maxRuns && <Badge tone="warn">Більше {bp.maxRuns} прогонів однією роботою гра не дозволить</Badge>}
         </p>
         <FacilityFields ind={ind} value={prefs.facility} onChange={(facility) => setIndustry({ facility })} activity="manufacturing" kind="manufacturing" />
-        <details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[...new Set([ind.skills.Industry, ind.skills['Advanced Industry'], ind.skills.Reactions, ...bp.skills.map(([id]) => id)])]} /></details>
+        <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[...new Set([ind.skills.Industry, ind.skills['Advanced Industry'], ind.skills.Reactions, ...bp.skills.map(([id]) => id)])]} /></details></ExpertOnly>
         {(gaps.missing.length > 0 || gaps.omegaOnly.length > 0) && (
           <p className="notice warn">
             {gaps.missing.length > 0 && <>Бракує навичок: {gaps.missing.map(([id, l]) => `${typeName(id)} ${l}`).join(', ')}. </>}

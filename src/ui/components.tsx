@@ -5,7 +5,7 @@ import { parseNumber } from '../core/parseNumber';
 import type { ItemType } from '../core/sde';
 import { ceilToTick, floorToTick, isValidPrice } from '../core/ticks';
 import { sde, settingsStore, toast } from '../state/app';
-import { useStore } from '../state/store';
+import { localStore, useStore } from '../state/store';
 import { hintFor, ROI } from './hints';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -389,5 +389,34 @@ export function SubNav({ label, items, current, className }: { label: string; it
     <nav ref={ref} className={cx('subnav', className)} aria-label={label}>
       {items.map(([path, text]) => <a key={path} href={`#/${path}`} aria-current={path === current ? 'page' : undefined}>{text}</a>)}
     </nav>
+  );
+}
+
+// ---------- simple and expert mode
+
+type Mode = 'simple' | 'expert';
+/** Mode of each page that has one. Simple by default; the calculation is the same in both. */
+export const modeStore = localStore<Record<string, Mode>>('nexora.modes', (v) => {
+  const out: Record<string, Mode> = {};
+  if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, m] of Object.entries(v)) if (m === 'expert' || m === 'simple') out[k] = m;
+  return out;
+});
+export const useExpert = (page: string): boolean => useStore(modeStore)[page] === 'expert';
+const setMode = (page: string, m: Mode) => modeStore.set((s) => ({ ...s, [page]: m }));
+
+export function ModeSwitch({ page }: { page: string }) {
+  const expert = useExpert(page);
+  return <Segmented label="Режим сторінки" value={expert ? 'expert' : 'simple'} options={[['simple', 'Простий'], ['expert', 'Експертний']]} onChange={(m) => setMode(page, m)} />;
+}
+
+/** Shown only in expert mode. In simple mode one line says what is hidden and that it still counts. */
+export function ExpertOnly({ page, what, changed, summary, children }: { page: string; what: string; changed?: boolean; summary?: ReactNode; children: ReactNode }) {
+  const expert = useExpert(page);
+  if (expert) return <>{children}</>;
+  return (
+    <p className="expert-hidden">
+      <span>{summary ? <>{summary}. </> : null}{what}: приховано в простому режимі{changed ? <>, <b>змінено вручну</b></> : ''}. Розрахунок {changed ? 'враховує ваші значення' : 'їх враховує'}.</span>
+      <button type="button" className="link" onClick={() => setMode(page, 'expert')}>Показати</button>
+    </p>
   );
 }

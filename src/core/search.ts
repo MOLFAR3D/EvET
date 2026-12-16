@@ -9,9 +9,9 @@ import { GASES, ORES } from './mining';
 import { OPERATION_LABELS, type Operation } from './operations';
 import type { ItemType, Sde } from './sde';
 
-export type HitKind = 'item' | 'blueprint' | 'ore' | 'gas' | 'gas-site' | 'site' | 'wormhole' | 'pi' | 'journal';
+export type HitKind = 'page' | 'item' | 'blueprint' | 'ore' | 'gas' | 'gas-site' | 'site' | 'wormhole' | 'pi' | 'journal';
 export const HIT_LABELS: Record<HitKind, string> = {
-  item: 'Предмет', blueprint: 'Виробництво', ore: 'Руда', gas: 'Газ', 'gas-site': 'Газовий сайт', site: 'Сайт розвідки', wormhole: 'Червоточина', pi: 'PI', journal: 'Журнал',
+  page: 'Сторінка', item: 'Предмет', blueprint: 'Виробництво', ore: 'Руда', gas: 'Газ', 'gas-site': 'Газовий сайт', site: 'Сайт розвідки', wormhole: 'Червоточина', pi: 'PI', journal: 'Журнал',
 };
 
 export interface Hit {
@@ -34,6 +34,8 @@ export interface SearchSources {
   operations: readonly Operation[];
   /** Date text for journal hits. */
   date: (ms: number) => string;
+  /** Pages and tabs of the app, so the search also opens tools. */
+  pages?: readonly { label: string; sub: string; path: string }[];
 }
 
 const CODE = /^[a-z]\d{3}$/i;
@@ -48,6 +50,7 @@ export function globalSearch(query: string, s: SearchSources, limit = 24): Hit[]
   if (CODE.test(q)) for (const w of WORMHOLES.filter((x) => x.code.startsWith(q.toUpperCase())).slice(0, 4)) add({ kind: 'wormhole', label: w.code, sub: `клас ${w.target}`, path: 'exploration/wormholes', focus: w.code });
 
   const lower = q.toLowerCase();
+  for (const p of (s.pages ?? []).filter((x) => `${x.label} ${x.sub}`.toLowerCase().includes(lower)).slice(0, 5)) add({ kind: 'page', label: p.label, sub: p.sub, path: p.path });
   for (const o of ORES.filter((x) => x.name.toLowerCase().includes(lower)).slice(0, 4)) add({ kind: 'ore', label: o.name, sub: o.family, path: 'ore', typeId: o.id });
   for (const g of GASES.filter((x) => x.name.toLowerCase().includes(lower)).slice(0, 3)) add({ kind: 'gas', label: g.name, sub: g.family, path: 'gas/prices', typeId: g.id });
   for (const g of findGasSites(q).slice(0, 3)) add({ kind: 'gas-site', label: g.name, sub: g.where, path: 'gas/sites', focus: g.name });

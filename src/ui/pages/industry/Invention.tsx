@@ -5,7 +5,7 @@ import { analyzeInvention, copySeconds, inventionSkillRoles, researchSeconds } f
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
 import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Empty, Isk, NumberInput, Panel, Progress, Select, Stat } from '../../components';
+import { Empty, Isk, NumberInput, Panel, Progress, Select, Stat, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, marketAge, skillFacts } from '../../reports/industry';
 import { fact, isk, num, type Fact, type Section } from '../../../core/report';
@@ -68,7 +68,7 @@ function InventionPanel({ ind }: { ind: Industry }) {
         <button type="button" className="btn primary" onClick={() => (running ? cancelBatch() : void loadPrices(ids, 'industry', []))}>{running ? 'Зупинити' : `Оновити ціни (${ids.length})`}</button>
       </div>
       {running && <Progress done={b.done} total={b.total} label={`Завантажено ${b.done} з ${b.total}`} />}
-      <details className="facility"><summary>Навички винаходу</summary><SkillFields ind={ind} ids={row.skills.map(([id]) => id)} /></details>
+      <ExpertOnly page="industry" what="Навички винаходу"><details className="facility"><summary>Навички винаходу</summary><SkillFields ind={ind} ids={row.skills.map(([id]) => id)} /></details></ExpertOnly>
       <FacilityFields ind={ind} value={prefs.facility} onChange={(facility) => setIndustry({ facility })} activity="invention" kind="manufacturing" />
       <dl className="stats">
         <Stat label="Шанс однієї спроби" note={`база ${fmtPct(product.chance * 100, 0)}`}>{fmtPct(r.chance * 100)}</Stat>
@@ -167,7 +167,7 @@ function ResearchPanel({ ind }: { ind: Industry }) {
             <Stat label={`TE ${te[0] * 2}% → ${te[1] * 2}%`} note="Research">{durationText(researchSeconds(bp.teTime, te[0], te[1], { advancedIndustry: adv, specific: lvl('Research') }, structureTe))}</Stat>
             <Stat label={`${copies} коп. × ${runs} прог.`} note="Science">{durationText(copySeconds(bp, copies, runs, { advancedIndustry: adv, specific: lvl('Science') }, structureTe))}</Stat>
           </dl>
-          <details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[ind.skills['Advanced Industry'], ind.skills.Metallurgy, ind.skills.Research, ind.skills.Science]} /></details>
+          <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[ind.skills['Advanced Industry'], ind.skills.Metallurgy, ind.skills.Research, ind.skills.Science]} /></details></ExpertOnly>
           <p className="dim">Рівень n триває базовий час × таблиця рівнів (105, 250, 595 … 256 000 с) ÷ 105. Бонус часу споруди береться з налаштувань виробництва. Вартість дослідження й копій залежить від індексу системи й тут не рахується.</p>
         </>
       )}

@@ -5,7 +5,7 @@ import { BUDGET_MODES, capitalBreakdown } from '../../core/capital';
 import { ledgerCapital } from '../../core/ledger';
 import { useLedger } from '../../state/ledger';
 import { fmtAge, fmtQty } from '../../core/format';
-import { PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type ScoreKey, type Settings as S } from '../../core/settings';
+import { DEFAULT_SETTINGS, PROFILES, sanitizeSettings, WEIGHT_LABELS, type RiskProfile, type ScoreKey, type Settings as S } from '../../core/settings';
 import { PERIODS } from '../../core/stats';
 import { cacheCount } from '../../data/db';
 import { backupNow, basketStore, clearMarketCache, journalStore, queueStore, resetSettings, restoreBackup, sde, settingsStore, toast, watchStore, budgetStore, clock } from '../../state/app';
@@ -14,7 +14,7 @@ import { applyUpdate, checkForUpdate, install, pwa } from '../../pwa/register';
 import { useStore } from '../../state/store';
 import { BOOT_MODE_LABELS, type BootMode } from '../../core/boot';
 import { bootStore, bootSound, playBoot } from '../boot';
-import { Confirm, download, fileStamp, Isk, NumberInput, Panel, Segmented, Select, Stat } from '../components';
+import { Confirm, download, ExpertOnly, fileStamp, Isk, ModeSwitch, NumberInput, Panel, Segmented, Select, Stat } from '../components';
 
 const CHECK_TEXT = {
   latest: 'У вас найновіша версія.',
@@ -164,7 +164,7 @@ export function Settings() {
 
   return (
     <>
-      <h1>Налаштування</h1>
+      <div className="page-head"><h1>Налаштування</h1><ModeSwitch page="settings" /></div>
       <div className="split">
         <Panel title="Торговий профіль">
           <div className="fields">
@@ -192,6 +192,7 @@ export function Settings() {
           <p className="dim">Нові ставки діють для нових розрахунків. Предмети в кошику зберігають власні ставки, їх можна змінити там.</p>
         </Panel>
       </div>
+      <ExpertOnly page="settings" what="Ринок і аналіз, вага чинників оцінки" changed={(['stationId', 'period', 'riskProfile', 'staleMinutes', 'historyPerMinute', 'historyBatch'] as const).some((k) => s[k] !== DEFAULT_SETTINGS[k]) || (Object.keys(s.weights) as ScoreKey[]).some((k) => s.weights[k] !== DEFAULT_SETTINGS.weights[k])}>
       <div className="split">
         <Panel title="Ринок і аналіз">
           <div className="fields">
@@ -212,6 +213,7 @@ export function Settings() {
           <p className="dim">Сума ваг {fmtQty(weightSum)}. Вона може бути будь-якою: оцінка зводиться до 100.</p>
         </Panel>
       </div>
+      </ExpertOnly>
       <div className="split">
         <Panel title="Вигляд">
           <label className="check"><input type="checkbox" checked={s.fullNumbers} onChange={(e) => set({ fullNumbers: e.target.checked })} /> Повні суми замість скорочених (30 000 000 замість 30 млн)</label>
@@ -219,11 +221,13 @@ export function Settings() {
         </Panel>
         <AppPanel />
         <StartupPanel />
+        <ExpertOnly page="settings" what="Кеш ринку" changed={s.cacheDays !== DEFAULT_SETTINGS.cacheDays}>
         <Panel title="Кеш ринку">
           <div className="fields"><NumberInput label="Зберігати ринкові дані" suffix="дн." whole min={1} max={120} value={s.cacheDays} onChange={(cacheDays) => set({ cacheDays })} /></div>
           <p className="dim">{cached === null ? 'Кеш недоступний.' : `Записів у кеші: ${fmtQty(cached)}.`} Вік даних завжди видно поруч із цінами.</p>
           <button type="button" className="btn" onClick={() => setAsk({ title: 'Очистити кеш ринку?', confirm: 'Очистити', text: <p>Збережені ордери й історію цін доведеться завантажити знову. Кошик, журнал і налаштування лишаться.</p>, run: async () => { await clearMarketCache(); setCached(await cacheCount()); toast('Кеш очищено'); } })}>Очистити кеш</button>
         </Panel>
+        </ExpertOnly>
       </div>
       <Panel title="Резервна копія">
         <p>Усі дані зберігаються лише в цьому браузері. Очищення даних сайту їх знищить, тож час від часу зберігайте копію.</p>

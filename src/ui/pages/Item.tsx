@@ -8,7 +8,7 @@ import type { Level } from '../../core/types';
 import { clock, currentHub, go, loadItem, marketStore, rememberItem, sde, settingsStore, useAnalyses } from '../../state/app';
 import { useStore } from '../../state/store';
 import { DepthChart, HistoryChart } from '../charts';
-import { cx, Empty, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat, RoiTerm } from '../components';
+import { cx, Empty, ExpertOnly, ModeSwitch, FlagList, FreshBadge, Isk, ItemIcon, ItemSearch, LiquidityBadge, Panel, RiskBadge, ScoreBar, Segmented, Stat, RoiTerm } from '../components';
 import { ActionButtons } from '../ResultsTable';
 import { usePageExport } from '../AiExport';
 
@@ -162,7 +162,7 @@ export function Item({ arg }: { arg: string }) {
       <div className="item-title">
         <ItemIcon id={id} size={64} />
         <div><h1>{type.name}</h1><p className="dim">{sde().groupPath(id)}</p></div>
-        <div className="item-tools">{search}<button type="button" className="btn small" disabled={state.busy} onClick={() => setTries((n) => n + 1)}>{state.busy ? 'Оновлюємо' : 'Оновити'}</button></div>
+        <div className="item-tools"><ModeSwitch page="item" />{search}<button type="button" className="btn small" disabled={state.busy} onClick={() => setTries((n) => n + 1)}>{state.busy ? 'Оновлюємо' : 'Оновити'}</button></div>
       </div>
       {state.error && <p className="notice danger" role="alert">{state.error}</p>}
       {input?.problem && <p className="notice warn">Показано раніше збережені дані. {input.problem}</p>}
@@ -207,6 +207,7 @@ export function Item({ arg }: { arg: string }) {
           </div>
 
           <LiquidityPanel a={a} />
+          <ExpertOnly page="item" what="Глибина ринку, ордери станції, сценарії, витрати, складники оцінки">
           <div className="split">
             <Panel title="Глибина ринку станції"><DepthChart buys={a.book.book.buys} sells={a.book.book.sells} /></Panel>
             <Panel title="Ордери, доступні на станції">
@@ -239,6 +240,7 @@ export function Item({ arg }: { arg: string }) {
               <p className="dim">Історію створено ESI {a.history ? fmtDateTime(a.history.lastModified) : '—'}. Джерело: EVE Swagger Interface.</p>
             </Panel>
           </div>
+          </ExpertOnly>
         </>
       )}
     </>

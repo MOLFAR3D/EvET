@@ -4,7 +4,7 @@ import { react, skillGaps, type Industry } from '../../../core/industry';
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
 import { adjustedOf, adjustedStore, facilityOf, indicesStore, industryPrefs, materialPrice, productPrice, setIndustry, skillLevel, typeName, MATERIAL_PRICING_LABELS } from '../../../state/industry';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, RoiTerm } from '../../components';
+import { Badge, Empty, Isk, NumberInput, Panel, Progress, Segmented, RoiTerm, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, JOB_COLUMNS, jobRow, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
 import { fact } from '../../../core/report';
@@ -77,7 +77,7 @@ function Body({ ind }: { ind: Industry }) {
         </div>
         {running && <Progress done={b.done} total={b.total} label={`Завантажено ${b.done} з ${b.total}`} />}
         <FacilityFields ind={ind} value={prefs.reaction} onChange={(reaction) => setIndustry({ reaction })} activity="reaction" kind="reaction" />
-        <details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[...new Set([ind.skills.Reactions, ...list.flatMap((r) => r.skills.map(([id]) => id))])]} /></details>
+        <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={[...new Set([ind.skills.Reactions, ...list.flatMap((r) => r.skills.map(([id]) => id))])]} /></details></ExpertOnly>
       </Panel>
       <Panel title={`Реакції: ${list.length}, з цінами ${priced}`}>
         {priced === 0 ? <Empty>Цін ще немає. Оновіть ціни: потрібні ордери продуктів і сировини, близько {ids.length} запитів.</Empty> : (

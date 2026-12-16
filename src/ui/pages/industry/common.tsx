@@ -8,7 +8,7 @@ import {
 } from '../../../state/industry';
 import { characterStore } from '../../../state/capsuleer';
 import { useStore } from '../../../state/store';
-import { Badge, Empty, ItemIcon, NumberInput, Select } from '../../components';
+import { Badge, Empty, ExpertOnly, ItemIcon, ModeSwitch, NumberInput, Select, useExpert } from '../../components';
 import { Sources } from '../../intel';
 import type { SourceId } from '../../../core/intel/common';
 import type { CostActivity } from '../../../data/industry';
@@ -28,7 +28,7 @@ export function IndustryPage({ title, lead, children }: { page?: string; title: 
   const error = useStore(industryError);
   return (
     <>
-      <div className="page-head"><div><h1>{title}</h1><p>{lead}</p></div></div>
+      <div className="page-head"><div><h1>{title}</h1><p>{lead}</p></div><ModeSwitch page="industry" /></div>
       {error ? <p className="notice bad">{error}</p> : !ind ? <Empty>Завантаження промислових даних (близько 260 КБ)…</Empty> : children(ind)}
     </>
   );
@@ -86,11 +86,14 @@ export function FacilityFields({ ind, value, onChange, activity, kind }: { ind: 
   const indices = useStore(indicesStore);
   const esiIndex = indices?.value.get(value.systemId)?.[activity];
   const set = (patch: Partial<FacilityPrefs>) => onChange({ ...value, ...patch });
+  const expert = useExpert('industry');
+  const line = <>Споруда: {ind.systems.get(value.systemId)?.name ?? '—'}, індекс {value.manualIndex !== null ? `${fmtPct(value.manualIndex, 2)} (ваш)` : esiIndex !== undefined ? fmtPct(esiIndex * 100, 2) : 'невідомий'},
+        податок {fmtPct(value.facilityTax, 2)}, SCC {fmtPct(value.scc, 2)}</>;
+  if (!expert) return <ExpertOnly page="industry" what="Зміна споруди, ригів і податків" summary={line} changed={value.manualIndex !== null}>{null}</ExpertOnly>;
   return (
     <details className="facility">
       <summary>
-        Споруда: {ind.systems.get(value.systemId)?.name ?? '—'}, індекс {value.manualIndex !== null ? `${fmtPct(value.manualIndex, 2)} (ваш)` : esiIndex !== undefined ? fmtPct(esiIndex * 100, 2) : 'невідомий'},
-        податок {fmtPct(value.facilityTax, 2)}, SCC {fmtPct(value.scc, 2)}
+        {line}
       </summary>
       <div className="fields">
         <SystemPicker ind={ind} value={value.systemId} onChange={(systemId) => set({ systemId })} />

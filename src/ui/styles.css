@@ -852,3 +852,4 @@ html.awaken .app main > *:nth-child(n+4) { animation-delay: .18s; }
 .ref-library > * + * { margin-top: var(--gap); }
 .explore.flying .ref-search { font-size: 20px; min-height: 56px; }
 .explore.flying .intel-card { font-size: 17px; }
+.expert-hidden { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--dim); font-size: 14px; }

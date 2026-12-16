@@ -5,6 +5,9 @@ import { focusGasSite, go, operationStore, refQuery, sde } from '../state/app';
 import { industryPrefs, industryStore, loadIndustry, setIndustry } from '../state/industry';
 import { useStore } from '../state/store';
 import { ItemIcon } from './components';
+import { MODULES } from './modules';
+
+const PAGE_HITS = MODULES.flatMap((m) => m.groups.flatMap((g) => g.pages.map((p) => ({ label: p.label, sub: g.label === p.label ? m.label : `${m.label} · ${g.label}`, path: p.page }))));
 
 /** Opens what a hit points to, setting the page's own search or selection first. */
 function open(h: Hit): void {
@@ -21,14 +24,14 @@ function open(h: Hit): void {
 }
 
 /** Search across items, blueprints, ore, gas, sites, wormholes, planetary commodities and the journal. */
-export function GlobalSearch({ placeholder = 'Пошук: предмет, руда, сайт, червоточина, журнал' }: { placeholder?: string }) {
+export function GlobalSearch({ placeholder = 'Пошук: сторінка, предмет, сайт, червоточина (Ctrl K)' }: { placeholder?: string }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const ind = useStore(industryStore);
   const ops = useStore(operationStore);
   const listId = useId();
   const found = useMemo(() => globalSearch(q, {
-    sde: sde(), operations: ops, date: fmtDateTime,
+    sde: sde(), operations: ops, date: fmtDateTime, pages: PAGE_HITS,
     industry: ind ? { buildable: (id) => ind.byProduct.has(id), piTier: (id) => ind.pi.tier.get(id) ?? null, names: ind.names } : undefined,
   }), [q, ind, ops]);
   const pick = (h: Hit | undefined) => {

@@ -123,6 +123,18 @@ export function App() {
   const problem = useStore(storageProblem);
   const messages = useStore(toasts);
   const [more, setMore] = useState(false);
+  // Ctrl+K or Cmd+K opens the search: the bar on a wide screen, the menu on a phone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      const bar = document.querySelector<HTMLInputElement>('.top-search input');
+      if (bar && bar.offsetParent !== null) bar.focus();
+      else { setMore(true); requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.more input')?.focus()); }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
   const page = r.page === 'item' || PAGES.has(r.page) ? r.page : 'overview';
   const here = moduleOf(page);
   const compact = useStore(compactSide);
