@@ -3,12 +3,18 @@
 import { lineValue, saleProceeds, sumIsk, scaleIsk, diffIsk, type Fees, type Mode } from './finance';
 import type { Industry, Pair, Reprocess } from './industry';
 
-export type RefineryKind = 'npc' | 'citadel' | 'athanor' | 'tatara';
+export type RefineryKind = 'npc' | 'citadel' | 'moreau' | 'prometheus' | 'athanor' | 'tatara';
+export const REFINERY_KINDS: RefineryKind[] = ['npc', 'citadel', 'moreau', 'prometheus', 'athanor', 'tatara'];
 export const REFINERY_LABELS: Record<RefineryKind, string> = {
-  npc: 'Станція NPC', citadel: 'Цитадель або Engineering Complex', athanor: 'Athanor', tatara: 'Tatara',
+  npc: 'Станція NPC', citadel: 'Цитадель або Engineering Complex', moreau: "'Moreau' Fortizar", prometheus: "'Prometheus' Fortizar", athanor: 'Athanor', tatara: 'Tatara',
 };
-/** Structure modifier of the Upwell formula. */
-const STRUCTURE_BONUS: Record<RefineryKind, number> = { npc: 0, citadel: 0, athanor: 0.02, tatara: 0.055 };
+/** Structure modifier of the Upwell formula: strRefiningYieldBonus in the SDE (Athanor 2, Tatara 5.5, faction Fortizars 1 and 2). */
+const STRUCTURE_BONUS: Record<RefineryKind, number> = { npc: 0, citadel: 0, moreau: 0.01, prometheus: 0.02, athanor: 0.02, tatara: 0.055 };
+
+/** Zainou 'Beancounter' Reprocessing implants by type id, percent (refiningYieldMutator in the SDE). */
+export const REFINE_IMPLANTS: ReadonlyMap<number, number> = new Map([[27175, 1], [27169, 2], [27174, 4]]);
+/** Percent of the best reprocessing implant in a clone; 0 without one. Only slot 8 takes them, so there is one at most. */
+export const cloneRefineImplant = (ids: readonly number[]) => Math.max(0, ...ids.map((id) => REFINE_IMPLANTS.get(id) ?? 0));
 export type RigTier = 0 | 1 | 2;
 const RIG_MODIFIER: Record<RigTier, number> = { 0: 0, 1: 1, 2: 3 };
 export type Security = 'high' | 'low' | 'null';

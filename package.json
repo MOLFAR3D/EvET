@@ -1,6 +1,6 @@
 {
   "name": "nexora",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "description": "New Eden Intelligence System: market, exploration, mining and operations companion for EVE Online",

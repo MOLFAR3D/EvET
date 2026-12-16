@@ -111,22 +111,23 @@ function ClipboardTab({ queue }: { queue: PlannedOrder[] }) {
   return (
     <div className="clip">
       <section>
-        <h3>Список для Quickbar</h3>
-        <p>Відкриває всі предмети плану в ринку одним списком. У вікні ринку: Quickbar → Import Quickbar → «Add items and folders listed in clipboard».</p>
-        <pre>{quickbar}</pre>
-        <CopyButton className="primary" text={quickbar}>Копіювати список для Quickbar</CopyButton>
-      </section>
-      <section>
         <h3>Ціни для масового продажу</h3>
         <p>Коли предмети вже у вашому ангарі: виділіть їх, відкрийте Sell Items і натисніть «Import prices from clipboard». Кількість і термін ордерів перевірте у вікні гри.</p>
         <pre>{prices || 'У плані немає ордерів продажу.'}</pre>
         <CopyButton className="primary" text={prices} disabled={!prices}>Копіювати ціни продажу</CopyButton>
       </section>
       <section>
-        <h3>Список для Multibuy</h3>
+        <h3>Купити все одразу: Multibuy</h3>
+        <p>Вікно гри «Купить предметы» (Multibuy), кнопка імпорту з буфера. Формат: назва й кількість у рядку.</p>
         <p className="notice danger">Multibuy купує одразу в наявних ордерів продажу за ринковими цінами. Він не створює пасивні ордери купівлі й не знає ваших запланованих цін. Для стратегії «ордер купівлі → ордер продажу» він не підходить.</p>
         <pre>{multibuy || 'Немає купівель.'}</pre>
-        <CopyButton text={multibuy} disabled={!multibuy}>Копіювати список для Multibuy</CopyButton>
+        <CopyButton text={multibuy} disabled={!multibuy}>Копіювати для Multibuy</CopyButton>
+      </section>
+      <section>
+        <h3>Закладки ринку: Quickbar</h3>
+        <p>Quickbar це закладки у вікні ринку: тека «{BRAND.name}» з усіма предметами плану, щоб швидко відкривати їхні ціни. Вставляється лише у вікні ринку: Quickbar → Import Quickbar. У вікно «Купить предметы» (Multibuy) цей список не підходить, гра відповість «Не удалось распознать».</p>
+        <pre>{quickbar}</pre>
+        <CopyButton text={quickbar}>Копіювати для Quickbar</CopyButton>
       </section>
       <section>
         <h3>Масові пасивні ордери купівлі</h3>

@@ -39,6 +39,13 @@ async function authed<T>(c: SyncContext, path: string): Promise<T> {
   return r.data;
 }
 
+/** Like authed, with the time ESI's cached answer expires. */
+async function authedMeta<T>(c: SyncContext, path: string): Promise<{ data: T; expires: number }> {
+  const r = await c.esi.get<T>(path, { token: await c.token(), signal: c.signal });
+  if (r.data === null) throw new EsiError('data');
+  return { data: r.data, expires: r.expires };
+}
+
 async function paged<T>(c: SyncContext, path: string): Promise<T[]> {
   const sep = path.includes('?') ? '&' : '?';
   const token = await c.token();
@@ -118,8 +125,9 @@ export async function syncSection(c: SyncContext, section: Section): Promise<Pat
       return { balance: s(Number(balance)), journal: s(readJournal(journal)), transactions: s(readTransactions(transactions)) };
     }
     case 'orders': {
-      const [open, history] = await Promise.all([authed<unknown>(c, `/characters/${id}/orders`), paged<unknown>(c, `/characters/${id}/orders/history`)]);
-      return { orders: s(readOrders(open)), orderHistory: s(readOrders(history, true)) };
+      const [open, history] = await Promise.all([authedMeta<unknown>(c, `/characters/${id}/orders`), paged<unknown>(c, `/characters/${id}/orders/history`)]);
+      // CCP caches open orders for 20 minutes: a new order shows up only after `expires`.
+      return { orders: { ...s(readOrders(open.data)), expires: open.expires }, orderHistory: s(readOrders(history, true)) };
     }
     case 'assets': {
       const assets = readAssets(await paged<unknown>(c, `/characters/${id}/assets`));

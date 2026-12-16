@@ -2,10 +2,11 @@ import { useEffect, useMemo } from 'react';
 import { fmtPct, fmtPrice, fmtQty } from '../../../core/format';
 import type { Industry } from '../../../core/industry';
 import { ORES } from '../../../core/mining';
-import { compareRefining, REFINERY_LABELS, refine, yieldFor, type RefineryKind, type RefineSkills, type RigTier, type Security } from '../../../core/refining';
+import { cloneRefineImplant, compareRefining, REFINERY_KINDS, REFINERY_LABELS, refine, yieldFor, type RefineryKind, type RefineSkills, type RigTier, type Security } from '../../../core/refining';
 import { batch, cancelBatch, loadPrices, marketStore, settingsStore, showCached } from '../../../state/app';
 import { adjustedOf, adjustedStore, industryPrefs, productPrice, setIndustry, skillLevel, typeName } from '../../../state/industry';
 import { useStore } from '../../../state/store';
+import { activeImplants, characterStore } from '../../../state/capsuleer';
 import { Badge, Isk, NumberInput, Panel, Progress, Segmented, Select, Stat, ExpertOnly } from '../../components';
 import { RegisterExport } from '../../AiExport';
 import { industrySources, INDUSTRY_REQUEST_TAIL, marketAge, marketFeeFacts, skillFacts } from '../../reports/industry';
@@ -21,6 +22,7 @@ function Body({ ind }: { ind: Industry }) {
   const settings = useStore(settingsStore);
   useStore(marketStore);
   useStore(adjustedStore);
+  useStore(characterStore);
   const b = useStore(batch);
   const list = useMemo(() => [...ind.reprocessing.keys()], [ind]);
   const item = ind.reprocessing.get(prefs.refineTypeId) ?? null;
@@ -36,9 +38,13 @@ function Body({ ind }: { ind: Industry }) {
     );
   }
   const lvl = (id: number) => skillLevel(ind, prefs, id);
+  // -1: the implant of the active character's clone, when ESI shared it.
+  const clone = activeImplants();
+  const fromClone = prefs.implant === -1;
+  const implant = fromClone ? (clone ? cloneRefineImplant(clone.ids) : 0) : prefs.implant;
   const skills: RefineSkills = {
     reprocessing: lvl(ind.skills.Reprocessing), efficiency: lvl(ind.skills['Reprocessing Efficiency']), scrapmetal: lvl(ind.skills['Scrapmetal Processing']),
-    specific: lvl, implant: prefs.implant,
+    specific: lvl, implant,
   };
   const y = yieldFor(item, prefs.refinery, skills);
   const result = refine(item, prefs.refineQty, y);
@@ -59,7 +65,7 @@ function Body({ ind }: { ind: Industry }) {
         fact('Де переробляти', REFINERY_LABELS[r.kind], 'user'),
         ...(r.kind === 'npc' ? [fact('Обладнання станції', r.stationBase, 'user', '%')] : [fact('Риг переробки', r.rig ? `T${r.rig}` : 'немає', 'user'), fact('Безпека системи', r.security, 'user')]),
         fact('Податок переробки', r.tax, 'user', '%', 'від оцінки мінералів за цінами CCP'),
-        fact('Імплант RX-80x', prefs.implant ? `${prefs.implant}%` : 'немає', 'user'),
+        fact('Імплант RX-80x', implant ? `${implant}%` : 'немає', fromClone && clone ? 'character' : 'user', fromClone ? (clone ? `з клону ${clone.who}` : 'імпланти персонажа невідомі, вважаємо без імпланта') : undefined),
         fact('Продаж', prefs.sellMode === 'immediate' ? 'одразу в ордери купівлі' : 'через свій ордер продажу', 'user'),
         ...skillFacts(ind, prefs, skillIds),
       ],
@@ -81,11 +87,12 @@ function Body({ ind }: { ind: Industry }) {
       methodology: [
         'Вихід = база × (1 + 3% × Reprocessing) × (1 + 2% × Reprocessing Efficiency) × (1 + 2% × навичка руди) × (1 + імплант). Для структур база = (50 + риг) × (1 + безпека) × (1 + бонус споруди).',
         'Модулі й кораблі: лише Scrapmetal Processing, без бонусів споруди. Кожен матеріал округлюється вниз.',
+        'Корабель, на якому ви летите, на переробку не впливає: у SDE жоден корабель не має бонусу до виходу переробки. Діють лише споруда, риг, безпека системи, навички й імплант RX-80x.',
         'Податок береться з оцінки мінералів за цінами CCP. Варіанти порівнюються після податку з продажу (і брокера, якщо через ордер).',
       ],
       limitations: ['Не враховано перевезення до місця переробки й продажу, ризик зсуву ціни при продажі великої кількості мінералів.'],
       request: `Перевір цей розрахунок переробки NEXORA для ${typeName(item.typeId)}: вихід, податок і порівняння продажу сирим, стиснутим і переробленим. Скажи, чи висновок стійкий до зміни цін і що варто покращити (навички, споруда, імплант). ${INDUSTRY_REQUEST_TAIL}`,
-      payload: { typeId: item.typeId, qty: prefs.refineQty, refinery: r, implant: prefs.implant, yieldPercent: y, result, comparison: c },
+      payload: { typeId: item.typeId, qty: prefs.refineQty, refinery: r, implant, yieldPercent: y, result, comparison: c },
     };
   };
   return (
@@ -94,7 +101,7 @@ function Body({ ind }: { ind: Industry }) {
       <Panel title={<Name id={item.typeId} />} side={<button type="button" className="btn small" onClick={() => setIndustry({ refineTypeId: 0 })}>Інший предмет</button>}>
         <div className="fields">
           <NumberInput label="Кількість" whole min={1} max={1e12} value={prefs.refineQty} onChange={(refineQty) => setIndustry({ refineQty })} />
-          <Select label="Де переробляти" value={prefs.refinery.kind} options={Object.entries(REFINERY_LABELS) as [RefineryKind, string][]} onChange={(kind) => setRef({ kind })} />
+          <Select label="Де переробляти" value={prefs.refinery.kind} hint="Структури Athanor, Tatara й фракційні Fortizar мають власний бонус до виходу." options={REFINERY_KINDS.map((k) => [k, REFINERY_LABELS[k]] as [RefineryKind, string])} onChange={(kind) => setRef({ kind })} />
           {prefs.refinery.kind === 'npc'
             ? <NumberInput label="Обладнання станції, %" min={0} max={60} value={prefs.refinery.stationBase} onChange={(stationBase) => setRef({ stationBase })} />
             : (
@@ -104,7 +111,7 @@ function Body({ ind }: { ind: Industry }) {
               </>
             )}
           <NumberInput label="Податок переробки, %" min={0} max={100} value={prefs.refinery.tax} onChange={(tax) => setRef({ tax })} />
-          <Select label="Імплант RX-80x" value={prefs.implant} options={[[0, 'Немає'], [1, '1%'], [2, '2%'], [4, '4%']]} onChange={(implant) => setIndustry({ implant })} />
+          <Select label="Імплант RX-80x" value={prefs.implant} hint={fromClone ? (clone ? `Zainou 'Beancounter' Reprocessing з клону ${clone.who}: ${implant ? `${implant}%` : 'немає'}.` : 'Персонаж не підключений або не поділився імплантами: рахуємо без імпланта.') : 'Імплант у слоті 8, +1, +2 або +4% до виходу руди й льоду.'} options={[[-1, clone ? `З персонажа (${implant}%)` : 'З персонажа'], [0, 'Немає'], [1, 'RX-801, 1%'], [2, 'RX-802, 2%'], [4, 'RX-804, 4%']]} onChange={(implant) => setIndustry({ implant })} />
         </div>
         <ExpertOnly page="industry" what="Навички"><details className="facility"><summary>Навички</summary><SkillFields ind={ind} ids={skillIds} /></details></ExpertOnly>
         <div className="toolbar">
@@ -130,7 +137,7 @@ function Body({ ind }: { ind: Industry }) {
         </table>
         <p className="dim">
           Вихід = база × (1 + 0,03 × Reprocessing) × (1 + 0,02 × Reprocessing Efficiency) × (1 + 0,02 × навичка руди) × (1 + імплант); для структур база = (50 + риг) × (1 + безпека) × (1 + бонус споруди).
-          Кожен матеріал округлюється вниз. Податок береться з оціночної вартості мінералів (ціни CCP). {!item.skill && <Badge tone="info">модулі й кораблі: лише Scrapmetal Processing, без бонусів споруди</Badge>}
+          Корабель на вихід не впливає: бонуси дають лише споруда, риг, навички й імплант. Кожен матеріал округлюється вниз. Податок береться з оціночної вартості мінералів (ціни CCP). {!item.skill && <Badge tone="info">модулі й кораблі: лише Scrapmetal Processing, без бонусів споруди</Badge>}
         </p>
       </Panel>
       <DataNote sources={['sde', 'esi', 'reprocessing']} />

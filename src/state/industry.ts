@@ -2,7 +2,7 @@
 // the player's settings and price lookups built from the market data already on screen.
 import { unitProceeds, type Mode } from '../core/finance';
 import { NPC_STATION, readIndustry, type Facility, type Industry, type PriceOf } from '../core/industry';
-import type { Refinery } from '../core/refining';
+import { REFINERY_KINDS, type Refinery } from '../core/refining';
 import type { TypeBook } from '../core/types';
 import { cacheGet, cacheSet } from '../data/db';
 import { isAbort } from '../data/esi';
@@ -141,6 +141,7 @@ export interface IndustryPrefs {
   /** A job's output may take at most this many days of the region's sales. */
   maxDemandDays: number;
   refinery: Refinery;
+  /** Percent of the RX-80x implant, or -1: take it from the active character's clone. */
   implant: number;
   refineTypeId: number;
   refineQty: number;
@@ -162,7 +163,7 @@ export const DEFAULT_INDUSTRY: IndustryPrefs = {
   blueprintId: 0, runs: 1, me: 10, te: 20, facility: facilityDefaults(JITA), reaction: { ...facilityDefaults(JITA), facilityTax: 0 },
   componentMe: 10, componentTe: 20, depth: 5, pricing: 'buy', sellMode: 'immediate', own: {}, skills: {},
   scanCategories: [6, 7, 8, 18], maxDemandDays: 3,
-  refinery: { kind: 'npc', stationBase: 50, rig: 0, security: 'high', tax: 5 }, implant: 0, refineTypeId: 0, refineQty: 10_000,
+  refinery: { kind: 'npc', stationBase: 50, rig: 0, security: 'high', tax: 5 }, implant: -1, refineTypeId: 0, refineQty: 10_000,
   pi: { importRate: 10, exportRate: 10, factories: 1, outputId: 0, importInputs: true },
   invention: { blueprintId: 0, decryptorId: 0 },
   freight: { perM3: 0, collateralPercent: 0, capacity: 60_000, from: 60003760, to: 60008494, safer: true },
@@ -203,11 +204,11 @@ export function readIndustryPrefs(v: unknown): IndustryPrefs {
     maxDemandDays: num(r.maxDemandDays, 0.1, 365, d.maxDemandDays),
     bpCost: num(r.bpCost, 0, 1e15, 0), bpCostRuns: int(r.bpCostRuns, 1, 1e9, 1),
     refinery: {
-      kind: ['npc', 'citadel', 'athanor', 'tatara'].includes(ref.kind as string) ? (ref.kind as Refinery['kind']) : 'npc',
+      kind: REFINERY_KINDS.includes(ref.kind as Refinery['kind']) ? (ref.kind as Refinery['kind']) : 'npc',
       stationBase: num(ref.stationBase, 0, 60, 50), rig: ref.rig === 1 || ref.rig === 2 ? ref.rig : 0,
       security: ref.security === 'low' || ref.security === 'null' ? ref.security : 'high', tax: num(ref.tax, 0, 100, 5),
     },
-    implant: [0, 1, 2, 4].includes(r.implant as number) ? (r.implant as number) : 0,
+    implant: [-1, 0, 1, 2, 4].includes(r.implant as number) ? (r.implant as number) : -1,
     refineTypeId: int(r.refineTypeId, 0, 1e9, 0), refineQty: int(r.refineQty, 1, 1e12, d.refineQty),
     pi: {
       importRate: num(pi.importRate, 0, 100, 10), exportRate: num(pi.exportRate, 0, 100, 10), factories: int(pi.factories, 1, 100, 1),

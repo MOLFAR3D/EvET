@@ -52,6 +52,11 @@ export function fmtDateTime(ms: number): string {
   return new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms);
 }
 
+/** Local time of day, hours and minutes. */
+export function fmtTime(ms: number): string {
+  return new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' }).format(ms);
+}
+
 export function fmtAge(ms: number): string {
   const m = Math.floor(Math.max(0, ms) / 60_000);
   if (m < 1) return 'щойно';

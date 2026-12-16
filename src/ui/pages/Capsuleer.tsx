@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildAssetTree, totalOf, typeTotals, type AssetNode } from '../../core/assets';
 import type { Account, CharacterData, CloneState } from '../../core/capsuleer';
-import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty, plural } from '../../core/format';
+import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty, fmtTime, plural } from '../../core/format';
 import { omegaProgress, plexInAssets } from '../../core/omega';
 import { competitionFor, FLAG_LABELS, summarizePortfolio, viewOrder, type Competition } from '../../core/portfolio';
 import { METHOD_LABELS } from '../../core/reconcile';
@@ -35,10 +35,11 @@ export function useActive(): { acc: Account | null; data: CharacterData | null }
 }
 
 /** Where a value came from and how old it is. Synchronized data always carries this. */
-export function Source({ at, what = 'ESI' }: { at: number | undefined; what?: string }) {
+export function Source({ at, what = 'ESI', next }: { at: number | undefined; what?: string; next?: number | undefined }) {
   const now = useStore(clock);
   if (!at) return <small className="dim">{what}: ще не синхронізовано</small>;
-  return <small className={cx('dim', now - at > 6 * 3600_000 && 'warn')} title={fmtDateTime(at)}>{what}, отримано {fmtAge(now - at)}</small>;
+  const wait = next !== undefined && next > now ? `, нові дані від CCP о ${fmtTime(next)}` : '';
+  return <small className={cx('dim', now - at > 6 * 3600_000 && 'warn')} title={fmtDateTime(at)}>{what}, отримано {fmtAge(now - at)}{wait}</small>;
 }
 
 export function NeedCharacter({ group, icon = 'pilot' }: { group?: string; icon?: IconName }) {
@@ -406,7 +407,7 @@ export function Portfolio() {
         <Metric icon="basket" label="На купівлю" note={<>у ескроу <Isk v={sum.escrow} /></>}>{sum.buyOrders}</Metric>
         <Metric icon="discover" label="Ринок перевірено" note={autoSync ? 'сам щоп\'ять хвилин, поки сторінка відкрита' : 'автооновлення вимкнено на сторінці «Пілот»'}>{market ? fmtAge(now - market.at) : '—'}</Metric>
       </div>
-      <Panel title={`Активні ордери: ${orders.length}`} icon="portfolio" side={<><Source at={data.orders.fetchedAt} /><button type="button" className="btn small" disabled={loading || !orders.length} onClick={() => void compare()}>{loading ? 'Завантажуємо ринок' : 'Порівняти з ринком'}</button></>}>
+      <Panel title={`Активні ордери: ${orders.length}`} icon="portfolio" side={<><Source at={data.orders.fetchedAt} next={data.orders.expires} /><button type="button" className="btn small" disabled={loading || !orders.length} onClick={() => void compare()}>{loading ? 'Завантажуємо ринок' : 'Порівняти з ринком'}</button></>}>
         {orders.length ? (
           <ul className="order-list">
             {views.sort((a, b) => b.flags.length - a.flags.length).map((v) => {
@@ -436,7 +437,7 @@ export function Portfolio() {
               );
             })}
           </ul>
-        ) : <Empty icon="portfolio" title="Активних ордерів немає" action={<a className="btn" href="#/discover">Знайти можливості</a>}><p>Коли ви виставите ордер у грі, він з'явиться тут після синхронізації.</p></Empty>}
+        ) : <Empty icon="portfolio" title="Активних ордерів немає" action={<a className="btn" href="#/discover">Знайти можливості</a>}><p>Коли ви виставите ордер у грі, він з'явиться тут після синхронізації. CCP оновлює список ордерів в ESI раз на 20 хвилин{data.orders.expires && data.orders.expires > clock.get() ? `: наступне оновлення о ${fmtTime(data.orders.expires)}` : ''}, тому щойно виставлений ордер може з'явитися не одразу.</p></Empty>}
         <p className="dim small">Лише підказки: NEXORA ніколи не змінює й не скасовує ордери. «Може бути попереду» означає ордер на купівлю в іншій станції, дальність якого може охоплювати вашу.</p>
       </Panel>
       {history.length > 0 && (

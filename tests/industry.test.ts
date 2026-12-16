@@ -6,7 +6,7 @@ import {
   chainShopping, estimatedItemValue, jobCost, jobMaterial, manufacture, manufacturingSeconds, NPC_STATION, productionChain, readIndustry,
   scanManufacturing, skillGaps, demandDays, type Facility, type Industry,
 } from '../src/core/industry';
-import { baseYield, compareRefining, oreYield, refine, scrapYield, type Refinery, type RefineSkills } from '../src/core/refining';
+import { baseYield, cloneRefineImplant, compareRefining, oreYield, refine, scrapYield, type Refinery, type RefineSkills } from '../src/core/refining';
 import { analyzeInvention, inventionChance, researchSeconds } from '../src/core/invention';
 import { exportFee, factoryDay, importFee, piChain, planetsNeeded } from '../src/core/planetary';
 import { bandOf, cargoSummary, hubTrade, routeSummary, shownSecurity } from '../src/core/logistics';
@@ -175,6 +175,16 @@ describe('refining', () => {
     expect(oreYield(tatara, { ...skills, implant: 4 }, 1)).toBeCloseTo(90.628, 2);
     expect(baseYield({ ...tatara, rig: 0 })).toBeCloseTo(50 * 1.055, 6);
     expect(scrapYield(tatara, skills)).toBeCloseTo(55, 6);
+  });
+
+  it('gives faction Fortizars their SDE bonus and reads the implant of a clone', () => {
+    const f = (kind: Refinery['kind']): Refinery => ({ kind, stationBase: 50, rig: 1, security: 'high', tax: 0 });
+    expect(baseYield(f('moreau'))).toBeCloseTo(51 * 1.01, 9);
+    expect(baseYield(f('prometheus'))).toBeCloseTo(51 * 1.02, 9);
+    expect(baseYield(f('citadel'))).toBeCloseTo(51, 9);
+    expect(cloneRefineImplant([27174, 9899])).toBe(4);
+    expect(cloneRefineImplant([27175])).toBe(1);
+    expect(cloneRefineImplant([])).toBe(0);
   });
 
   it('keeps leftovers and compares the three ways', () => {

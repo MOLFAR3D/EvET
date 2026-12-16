@@ -82,7 +82,13 @@ export interface SkillRow { skillId: number; level: number; active: number; sp: 
 export interface QueueRow { skillId: number; level: number; position: number; start: number | null; finish: number | null }
 
 /** A piece of synchronized data with the moment it was received. */
-export interface Synced<T> { value: T; fetchedAt: number; error?: string }
+export interface Synced<T> {
+  value: T;
+  fetchedAt: number;
+  /** When ESI will give newer data (its Expires header), ms. ESI serves its cache until then. */
+  expires?: number;
+  error?: string;
+}
 
 export interface CharacterData {
   characterId: number;
