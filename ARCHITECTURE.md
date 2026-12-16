@@ -102,6 +102,8 @@ NEXORA у браузері ──► nexora-snapshot.json (без токенів
 - `mcp/` збирається окремо (`mcp/vite.config.ts`) в один файл `dist/mcp/nexora-mcp.mjs`. Він використовує ті самі `src/core` і `src/data/esi.ts`, що й застосунок.
 - GitHub Pages не тримає процесів, тому сервер локальний. Віддалений сервер для ChatGPT і вебклієнтів потребує хостингу з входом, його не зроблено.
 - Знімок формує `core/snapshot.ts`. Сервер перечитує його при зміні файлу.
+- Знімок версії 2 (з 0.8.0-beta.1) зберігає всі поля v1 і додає блок `readable` (назви навичок і предметів, огляд клону, черга, флот), `experiments`, `omegaUntil`, `capital`, `provenance`, `limitations`. Профілі `full`, `advisor`, `fleet`, `economic` лише вибирають категорії. `readSnapshot` читає v1 і v2; невідома версія відхиляється.
+- `mcp/pilot.ts`: інструменти клону, флоту, капіталу, експериментів і Omega. Вони перераховують усе з `data` знімка тими самими `core/clone.ts`, `core/fleet.ts`, `core/capital.ts`, а `public/capsuleer.json` вбудовано в сервер. Блок `readable` потрібен ШІ, що читає файл без сервера.
 
 ## Експорт для ШІ
 

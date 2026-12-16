@@ -557,7 +557,7 @@ export function Omega() {
             hint="Ціну пакета в PLEX дивіться в магазині NES у грі: вона залежить від строку й акцій, тому NEXORA її не вгадує." />
           <NumberInput label="PLEX у сховищі (PLEX Vault)" value={goal.plexOwned} whole onChange={(v) => set({ plexOwned: v })}
             hint="Введено вручну, не перевірено: ESI сховища PLEX не показує." />
-          <p className="dim">PLEX у майні персонажа (ESI): {inAssets === null ? 'майно не синхронізовано' : `${fmtQty(inAssets)} шт.`} Це предмети в ангарах, а не сховище.</p>
+          <p className="dim">PLEX у майні персонажа (ESI): {inAssets === null ? 'майно не синхронізовано' : `${fmtQty(inAssets)} шт`}. Це предмети в ангарах, а не сховище.</p>
         </Panel>
         <Panel title="Гроші на Omega">
           <NumberInput label="Відкладено ISK" value={goal.saved} onChange={(v) => set({ saved: v })} suffix="ISK" hint="Сума, яку ви подумки відклали на Omega." />

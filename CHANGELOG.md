@@ -1,5 +1,15 @@
 # Зміни
 
+## 0.8.0-beta.1 IMMORTALITY (16 грудня 2026)
+
+- **Флот, ресурси фіту з SDE dogma.** `scripts/build-capsuleer.mjs` додає `fitMods` (модифікатори CPU, PG і калібрування від навичок, імплантів, модулів, ригів і рольових бонусів корпусу, 548 типів) і `hullPerLevel` (53 корпуси з бонусами за рівень навички корабля, які ще не враховано). `fitResources` рахує (база + add) × mul × (1 + %/100) і повертає список врахованих і неврахованих джерел. Розбіжність CPU Gila пояснено: активний рівень CPU Management V при вивченому IV (Expert Systems); прогнози Alpha й Omega беруть вивчений рівень.
+- Новий статус готовності `hull` (HULL AVAILABLE) для запакованих кораблів. Точне перевантаження фіту (повна модель без неврахованого) в поточному стані дає `limited` з поясненням, у прогнозах `refit`. `aggregateReasons`, `aggregateItems` зводять однакові рядки.
+- **Omega.** `OmegaGoal` отримав `savedInWallet` і `excludeTrading` (старі цілі читаються з типовими значеннями). `omegaProgress` повертає `plexToBuy`, `renewalCost`, `available` з розбивкою джерел і походженням, `remaining`, `daysLeft`, `omegaLeft`, попередження. Відкладене в гаманці не додається до балансу вдруге; торговий бюджет віднімається. `plexInAssets` рахує PLEX (44992) у майні ESI; PLEX Vault лише вручну з позначкою «не перевірено». Спільне поле дати кінця Omega `src/ui/OmegaUntil.tsx` на сторінках «Ціль Omega» й «Перехід клону».
+- **Торговий бюджет.** `capitalBreakdown` додає товар за собівартістю, «вільно для нових угод» і реалізований прибуток за 30 днів (`tradingLedger` у `core/capital.ts`, той самий `reconcile`, що на сторінці результатів).
+- **Знімок v2** (`core/snapshot.ts`, `SNAPSHOT_VERSION = 2`, читає й v1): профілі `full`, `advisor`, `fleet`, `economic` (`PROFILE_CATEGORIES`), нові категорії `fleet`, `capital`, `experiments`; блок `readable` у персонажа (навички з назвою, російською назвою, вивченим і активним рівнем, межею Alpha; майно з назвою, групою, категорією, батьківським предметом і прапорцем; огляд клону, черга, флот через `fleetJson`); `omegaUntil`, `capital`, `experiments`, `provenance`, `limitations`. `previewSnapshot` для перегляду перед збереженням на сторінці Neural Link.
+- **Neural Link:** `mcp/pilot.ts` з інструментами `get_snapshot_metadata`, `get_alpha_skill_restrictions`, `get_clone_transition_report`, `get_skill_queue_analysis`, `get_fleet_overview`, `get_ship_fitting`, `get_ship_refit_candidates`, `get_capital_breakdown`, `get_trading_experiments`, `get_omega_status` на тих самих функціях `core/clone.ts`, `core/fleet.ts`, `core/capital.ts`. `capsuleer.json` вбудовано в сервер (файл сервера близько 7 МБ). `get_omega_progress` бере дату кінця Omega зі знімка. Історію операцій, як і раніше, дає `get_operations_journal`.
+- Тести: 331 (було 312 на початку етапу).
+
 ## 0.7.0-beta.4 (15 грудня 2026)
 
 - Пошук оновлень у відкритому вікні (`src/pwa/register.ts`): `registration.update()` кожні 15 хвилин (було 60) і при поверненні до вікна (`visibilitychange`, `focus`, `online`), не частіше разу на 5 хвилин. Раніше вікно, відкрите до виходу версії, могло не бачити її до години, бо перехід між сторінками не є навігацією.

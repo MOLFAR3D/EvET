@@ -91,7 +91,7 @@ export function Neural() {
       <Panel title="2. Сервер на комп'ютері">
         <ol>
           <li>Встановіть Node.js 20 або новіший з nodejs.org.</li>
-          <li>Завантажте сервер: <a href="./mcp/nexora-mcp.mjs" download="nexora-mcp.mjs">nexora-mcp.mjs</a> (один файл, близько 3 МБ, джерельний код у теці <code>mcp/</code> репозиторію).</li>
+          <li>Завантажте сервер: <a href="./mcp/nexora-mcp.mjs" download="nexora-mcp.mjs">nexora-mcp.mjs</a> (один файл, близько 7 МБ, джерельний код у теці <code>mcp/</code> репозиторію).</li>
           <li>Покладіть сервер і знімок у теку на своєму комп'ютері та впишіть шляхи нижче. Вони лишаються в цьому браузері.</li>
         </ol>
         <div className="form-grid">
