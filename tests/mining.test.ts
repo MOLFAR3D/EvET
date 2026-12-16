@@ -235,6 +235,58 @@ describe('fleet boosts and deep core', async () => {
   });
 });
 
+describe('mining crystals and the deep core rig', async () => {
+  const m = await import('../src/core/mining');
+  const hulk = m.MINING_SHIPS.find((s) => s.name === 'Hulk')!;
+  const modulated = m.STRIP_MINERS.find((x) => x.name === 'Modulated Strip Miner II')!;
+  const deep = m.DEEP_STRIP_MINERS.find((x) => x.name === 'Modulated Deep Core Strip Miner II')!;
+  const ore = (name: string) => m.ORES.find((r) => r.name === name)!.id;
+
+  it('reads crystals from the SDE with their ores', () => {
+    expect(m.CRYSTALS.length).toBeGreaterThanOrEqual(60);
+    const a2 = m.CRYSTALS.find((c) => c.name === 'Simple Asteroid Mining Crystal Type A II')!;
+    expect([a2.yield, a2.cycle, a2.residueBonus]).toEqual([1.8, 1, 3.6]);
+    expect(a2.ores).toContain(ore('Veldspar'));
+    expect(a2.ores).not.toContain(ore('Arkonor'));
+    expect(m.CRYSTALS.find((c) => c.name === 'Simple Asteroid Mining Crystal Type B II')!.cycle).toBe(0.8);
+    expect(modulated.charges).toEqual([482]);
+    expect(deep.charges).toEqual([663, 482]);
+    expect(m.STRIP_MINERS.find((x) => x.name === 'Strip Miner I')!.charges).toEqual([]);
+  });
+
+  it('picks the crystal of the ore family and the module, or none', () => {
+    expect(m.crystalFor(modulated, ore('Veldspar'), 'A2')!.name).toBe('Simple Asteroid Mining Crystal Type A II');
+    expect(m.crystalFor(modulated, ore('Arkonor'), 'B1')!.name).toBe('Complex Asteroid Mining Crystal Type B I');
+    expect(m.crystalFor(modulated, ore('Mercoxit'), 'A2')).toBeNull();
+    expect(m.crystalFor(deep, ore('Mercoxit'), 'A2')!.name).toBe('Mercoxit Asteroid Mining Crystal Type A II');
+    expect(m.crystalFor(m.STRIP_MINERS[0]!, ore('Veldspar'), 'A2')).toBeNull();
+    expect(m.crystalFor(modulated, ore('Veldspar'), null)).toBeNull();
+  });
+
+  it('multiplies yield and cycle by the crystal and adds its skills', () => {
+    const base = m.oreYield({ ship: hulk, module: modulated, count: 2, upgrades: [], skills: {} });
+    const b2 = m.crystalFor(modulated, ore('Veldspar'), 'B2')!;
+    const y = m.oreYield({ ship: hulk, module: modulated, count: 2, upgrades: [], skills: {}, crystal: b2 });
+    expect(y.perCycle).toBeCloseTo(base.perCycle * 1.8, 9);
+    expect(y.cycle).toBeCloseTo(base.cycle * 0.8, 9);
+    expect(y.perHour).toBeCloseTo(base.perHour * 1.8 / 0.8, 6);
+    expect(y.missing.some(([s]) => s === b2.required[0]![0])).toBe(true);
+    // A crystal the module cannot load changes nothing.
+    expect(m.oreYield({ ship: hulk, module: m.STRIP_MINERS[0]!, count: 2, upgrades: [], skills: {}, crystal: b2 }).perCycle)
+      .toBe(m.oreYield({ ship: hulk, module: m.STRIP_MINERS[0]!, count: 2, upgrades: [], skills: {} }).perCycle);
+    expect(m.crystalCycles(b2)).toBeCloseTo(1 / (0.05 * 0.05), 6);
+  });
+
+  it('applies the Deep Core rig only to deep core modules', () => {
+    const rig = m.MINING_RIGS.find((r) => r.name === 'Medium Deep Core Mining Optimization I')!;
+    expect(rig).toMatchObject({ kind: 'ore', bonus: 16, deepOnly: true });
+    const with_ = (module: typeof deep) => m.oreYield({ ship: hulk, module, count: 1, upgrades: [], skills: {}, rigs: [rig.id] }).perCycle;
+    const without = (module: typeof deep) => m.oreYield({ ship: hulk, module, count: 1, upgrades: [], skills: {} }).perCycle;
+    expect(with_(deep)).toBeCloseTo(without(deep) * 1.16, 9);
+    expect(with_(modulated)).toBe(without(modulated));
+  });
+});
+
 describe('where to find ore', async () => {
   const { ORE_WHERE } = await import('../src/core/intel/oreLocations');
   const m = await import('../src/core/mining');

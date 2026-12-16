@@ -6,7 +6,7 @@
 |---|---|---|
 | ESI `esi.evetech.net`, дата сумісності `2026-11-19` | Ринкові ордери, історія, ціни, дані персонажа з токеном | Із браузера через `src/data/esi.ts`, кеш з віком в IndexedDB |
 | EVE SSO `login.eveonline.com` | Вхід, токени, ключі підпису JWT | Із браузера через `src/data/sso.ts` |
-| SDE `sde.evetech.net/tranquility/latest` | Назви, об'єми, атрибути dogma, креслення, склад переробки, планетарні схеми | Скрипти `npm run sde`, `npm run intel`, `npm run industry` збирають JSON у репозиторій. Застосунок до SDE не звертається |
+| SDE `sde.evetech.net/tranquility/latest` | Назви, об'єми, атрибути dogma, списки типів (руди для кристалів), креслення, склад переробки, планетарні схеми | Скрипти `npm run sde`, `npm run intel`, `npm run industry` збирають JSON у репозиторій. Застосунок до SDE не звертається |
 | ESI `/markets/prices`, `/industry/systems` | Скориговані ціни CCP (лише для вартості робіт і податків) та індекси вартості систем | Кеш у IndexedDB з віком, оновлення на сторінках промисловості |
 | ESI `/route/{з}/{до}` (POST), `/universe/system_kills` | Маршрут між хабами, кількість знищень за годину | Лише за запитом гравця на сторінці логістики. Безпека систем береться з SDE `mapSolarSystems`, бо `/universe/systems/{id}` прибрали |
 | Іконки `images.evetech.net` | Іконки предметів, портрети | З браузера |

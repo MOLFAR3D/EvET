@@ -9,8 +9,8 @@ async function table(name) {
   if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
   return (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
-const [types, groups, typeDogma, attributes, compressible, clones, bonuses, dungeons, effects] = await Promise.all(
-  ['types', 'groups', 'typeDogma', 'dogmaAttributes', 'compressibleTypes', 'cloneGrades', 'typeBonus', 'dungeons', 'dogmaEffects'].map(table),
+const [types, groups, typeDogma, attributes, compressible, clones, bonuses, dungeons, effects, typeLists] = await Promise.all(
+  ['types', 'groups', 'typeDogma', 'dogmaAttributes', 'compressibleTypes', 'cloneGrades', 'typeBonus', 'dungeons', 'dogmaEffects', 'typeLists'].map(table),
 );
 
 const byId = new Map(types.map((t) => [t.typeID, t]));
@@ -79,7 +79,9 @@ const module_ = (name) => {
   const t = need(published.get(name), name);
   const d = dogma.get(t.typeID);
   const required = [1, 2, 3].filter((i) => d[`requiredSkill${i}`]).map((i) => [byId.get(d[`requiredSkill${i}`]).name.en, d[`requiredSkill${i}Level`]]);
-  return { id: t.typeID, name, amount: need(d.miningAmount, `amount of ${name}`), cycle: need(d.duration, `cycle of ${name}`) / 1000, residueChance: d.miningWasteProbability ?? 0, residueMultiplier: d.miningWastedVolumeMultiplier ?? 0, critChance: (d.miningCritChance ?? 0) * 100, critBonus: (d.miningCritBonusYield ?? 0) * 100, required };
+  // Charge groups: mining crystals (482) and Mercoxit crystals (663) the module can load.
+  const charges = [1, 2, 3].map((i) => d[`chargeGroup${i}`]).filter((g) => g === 482 || g === 663);
+  return { id: t.typeID, name, amount: need(d.miningAmount, `amount of ${name}`), cycle: need(d.duration, `cycle of ${name}`) / 1000, residueChance: d.miningWasteProbability ?? 0, residueMultiplier: d.miningWastedVolumeMultiplier ?? 0, critChance: (d.miningCritChance ?? 0) * 100, critBonus: (d.miningCritBonusYield ?? 0) * 100, required, charges };
 };
 const modules = {
   laser: ['Miner I', 'EP-S Gaussian Scoped Mining Laser', 'Particle Bore Compact Mining Laser', 'Miner II', 'ORE Miner'].map(module_),
@@ -105,15 +107,35 @@ const upgrades = ['Mining Laser Upgrade I', 'Mining Laser Upgrade II', 'Elara Re
   return { id: t.typeID, name, bonus: need(dogma.get(t.typeID).miningAmountBonus, name) };
 });
 
+// ---------- mining crystals
+// Asteroid and moon crystals: yield multiplier, cycle multiplier, extra residue chance and the ores they work on,
+// all from dogma and the SDE type list the crystal names (specializationAsteroidTypeList).
+const listOf = new Map(typeLists.map((l) => [l.typeListID ?? l._key, l.includedTypeIDs ?? []]));
+const crystals = types.filter((t) => t.published && (t.groupID === 482 || t.groupID === 663) && /Mining Crystal Type [ABC] I{1,2}$/.test(t.name.en)).map((t) => {
+  const d = dogma.get(t.typeID);
+  const m = t.name.en.match(/^(.+?) Mining Crystal Type ([ABC]) (I{1,2})$/);
+  const required = [1, 2, 3].filter((i) => d[`requiredSkill${i}`]).map((i) => [byId.get(d[`requiredSkill${i}`]).name.en, d[`requiredSkill${i}Level`]]);
+  const ores = need(listOf.get(need(d.specializationAsteroidTypeList, `ore list of ${t.name.en}`)), `type list of ${t.name.en}`);
+  if (!ores.length) throw new Error(`No ores for ${t.name.en}`);
+  return {
+    id: t.typeID, name: t.name.en, family: m[1], grade: m[2], tech: m[3].length, group: t.groupID,
+    yield: need(d.specializationAsteroidYieldMultiplier, `yield of ${t.name.en}`), cycle: d.specializationAsteroidDurationMultiplier ?? 1,
+    residueBonus: d.specializationCrystalMiningWasteProbabilityBonus ?? 0, volatility: need(d.crystalVolatilityChance, `volatility of ${t.name.en}`),
+    damage: need(d.crystalVolatilityDamage, `damage of ${t.name.en}`), required, ores: [...ores].sort((a, b) => a - b),
+  };
+}).sort((a, b) => a.family.localeCompare(b.family) || a.grade.localeCompare(b.grade) || a.tech - b.tech);
+if (crystals.length < 60) throw new Error(`Only ${crystals.length} mining crystals found`);
+
 // ---------- implants and rigs
 // Found by their dogma effect, not by name: the three effects that change mining yield, ice cycle and gas cycle
-// of the modules that need the Mining, Ice Harvesting or Gas Cloud Harvesting skill. The Deep Core rig is left
-// out: it changes only deep core modules, which the calculator does not have.
+// of the modules that need the Mining, Ice Harvesting or Gas Cloud Harvesting skill, and the Deep Core rig
+// effect, which changes only modules that need Deep Core Mining.
 const effectName = new Map(effects.map((e) => [e.effectID ?? e._key, e.name]));
 const EFFECTS = {
   astrogeologyMiningAmountBonusPostPercentMiningAmountLocationShipModulesRequiringMining: ['ore', 'miningAmountBonus'],
   iceHarvestCycleTimeModulesRequiringIceHarvesting: ['ice', 'iceHarvestCycleBonus'],
   gasHarvestingCycleTimeModulesRequiringGasCloudHarvesting: ['gas', 'durationBonus'],
+  deepcoreMiningBonus: ['ore', 'miningAmountBonus', true],
 };
 const categoryOf = new Map(groups.map((g) => [g.groupID ?? g._key, g.categoryID]));
 const fitted = typeDogma.flatMap((d) => {
@@ -121,12 +143,12 @@ const fitted = typeDogma.flatMap((d) => {
   if (!t?.published) return [];
   const found = (d.dogmaEffects ?? []).map((e) => EFFECTS[effectName.get(e.effectID)]).filter(Boolean);
   if (found.length !== 1) return [];
-  const [kind, attr] = found[0];
+  const [kind, attr, deepOnly] = found[0];
   const a = dogma.get(d.typeID);
   const bonus = Math.abs(need(a[attr], `${attr} of ${t.name.en}`));
   const category = categoryOf.get(t.groupID);
   if (category === 20 && a.implantness) return [{ type: 'implant', id: t.typeID, name: t.name.en, kind, bonus, slot: a.implantness }];
-  if (category === 7 && a.rigSize) return [{ type: 'rig', id: t.typeID, name: t.name.en, kind, bonus, size: a.rigSize, calibration: need(a.upgradeCost, `calibration of ${t.name.en}`) }];
+  if (category === 7 && a.rigSize) return [{ type: 'rig', id: t.typeID, name: t.name.en, kind, bonus, size: a.rigSize, calibration: need(a.upgradeCost, `calibration of ${t.name.en}`), ...(deepOnly ? { deepOnly: true } : {}) }];
   return [];
 }).sort((a, b) => a.kind.localeCompare(b.kind) || a.bonus - b.bonus || a.name.localeCompare(b.name));
 const implants = fitted.filter((x) => x.type === 'implant').map(({ type, ...x }) => x);
@@ -174,7 +196,7 @@ const oreSites = dungeons.filter((d) => [27, 28].includes(d.archetypeID) && d.na
 const uniqueSites = [...new Map(oreSites.map((s) => [s[0], s])).values()].sort((a, b) => a[0].localeCompare(b[0]));
 
 const source = (await fetch(`${BASE}types.jsonl`, { method: 'HEAD', redirect: 'manual' })).headers.get('location');
-const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, ice, implants, rigs, alpha, bursts, oreSites: uniqueSites };
+const out = { builtAt: new Date().toISOString(), source, ores, gases, wormholes, ships, modules, upgrades, ice, implants, rigs, crystals, alpha, bursts, oreSites: uniqueSites };
 await mkdir('src/core/intel', { recursive: true });
 const rows = Object.entries(out).map(([k, v]) => `"${k}": ${Array.isArray(v) ? `[\n${v.map((x) => JSON.stringify(x)).join(',\n')}\n]` : JSON.stringify(v)}`);
 await writeFile('src/core/intel/sde.gen.json', `{\n${rows.join(',\n')}\n}\n`);

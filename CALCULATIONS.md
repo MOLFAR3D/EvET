@@ -208,7 +208,9 @@
 | Руда | м³ за цикл × бонуси навичок, корабля, модулів, імплантів, ригів; цикл з бонусами | SDE (атрибути) і EVE University | тест (Hulk, MX-1005, Michi) |
 | Лід | один блок за цикл, зменшення часу циклу множаться | EVE University: Ice harvesting | тест (Covetor, Ice Harvester I: 107,1 с) |
 | Газ | м³ за цикл, ліміт модулів від навички, час до Sleepers | EVE University: Gas cloud harvesting | тест |
-| Флотові бонуси, Deep Core, Mercoxit | — | — | не зроблено (фаза COMPLETION) |
+| Флотовий бустер (Mining Foreman Burst) | сила = (1 + 10% × Mining Director) × (1,25 для T2) × (1 + бонус корабля × рівень) × (1 + 25% мозкового імпланта) × (1 + ядро); цикл × (1 − 15% × сила), шанс крит. циклу × (1 + 50% × сила) | SDE (dbuff, typeBonus), EVE University: Command Bursts | тест (Rorqual максимум 61,52%) |
+| Deep Core, Mercoxit | Mercoxit добувають лише модулі, яким потрібна Deep Core Mining; риг Medium Deep Core Mining Optimization (+16%) діє лише на них | SDE (ефект `deepcoreMiningBonus`) | тест |
+| Кристали Modulated | м³ модуля × множник кристала (`specializationAsteroidYieldMultiplier`), цикл × `specializationAsteroidDurationMultiplier`; кристал діє лише на руди зі списку `specializationAsteroidTypeList`; для кожної руди кристал її родини обраного типу | SDE (`typeDogma`, `typeLists`), EVE University: Mining crystals | тест (Hulk, Modulated Strip Miner II, Type B II: ×1,8 / 0,8) |
 
 ## Omega й клон
 

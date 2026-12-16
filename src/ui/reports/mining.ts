@@ -59,15 +59,19 @@ export function fitFacts(ship: MiningShip, module: MiningModule | null, count: n
 const FRESH_ORIGIN = { fresh: 'актуальні', aging: 'з кешу', stale: 'застарілі' } as const;
 
 /** One row per resource: the ISK per m³ the table shows and the ISK per hour of this fit. */
-export function resourceTable(rows: ResourceRow[], m3PerHour: number | null, title: string): ReportTable {
+/** m³ an hour of one fit for every ore, or per ore when a crystal changes it. */
+export type PerHour = number | ((oreId: number) => number | null) | null;
+export const rateOf = (m: PerHour, id: number): number | null => (typeof m === 'function' ? m(id) : m);
+
+export function resourceTable(rows: ResourceRow[], m3PerHour: PerHour, title: string): ReportTable {
   return {
-    title, origin: 'calculated', note: 'ISK/м³ рахуються з найкращих ордерів купівлі після податку. Стиснена форма перерахована на м³ сирої. «ISK/год» = м³ за годину з налаштування × краща ISK/м³.',
+    title, origin: 'calculated', note: 'ISK/м³ рахуються з найкращих ордерів купівлі після податку. Стиснена форма перерахована на м³ сирої. «ISK/год» = м³ за годину з налаштування (з кристалом родини цієї руди, якщо обрано) × краща ISK/м³.',
     columns: ['Ресурс', 'м³ за од.', 'Сира, ISK/м³', 'Стиснена, ISK/м³ сирої', 'Краща форма', 'Через ордер, ISK/м³', 'Потенційно ISK/год', 'Тренд 30 дн., %', 'Ліквідність', 'Дані ринку', 'Отримано'],
     rows: rows.map((x) => {
       const lead = x.bestForm === 'compressed' ? x.compressed : x.raw ?? x.compressed;
       return [
         x.r.name, x.r.volume, num(x.raw?.netM3 ?? null), x.r.compressedId ? num(compressedPerRawM3(x.compressed, x.r.volume)) : 'немає форми',
-        x.bestForm === null ? null : x.bestForm === 'compressed' ? 'стиснена' : 'сира', num(x.order), m3PerHour === null ? null : isk(valueOfVolume(m3PerHour, x.best)),
+        x.bestForm === null ? null : x.bestForm === 'compressed' ? 'стиснена' : 'сира', num(x.order), rateOf(m3PerHour, x.r.id) === null ? null : isk(valueOfVolume(rateOf(m3PerHour, x.r.id)!, x.best)),
         num(lead?.trend30 ?? null, 1), lead?.liquidity ?? null, lead ? (x.problem ? `застарілі: ${x.problem}` : FRESH_ORIGIN[lead.freshness]) : 'немає цін',
         lead ? new Date(lead.at).toISOString() : null,
       ];
@@ -91,9 +95,10 @@ export const MINING_METHOD = [
   'Атрибути виходу й тривалості в SDE позначені як stackable, тому штраф за стекування не застосовано.',
   'Бустер флоту (Mining Foreman Burst): сила = (1 + 10% × Mining Director) × (1,25 для Tech II) × (1 + бонус корабля × рівень) × (1 + 25% мозкового імпланта) × (1 + промислове ядро). Цикл × (1 − 15% × сила), шанс критичного циклу × (1 + 50% × сила). Значення з SDE, формула з EVE University Wiki (Command Bursts).',
   'Mercoxit добувають лише модулі Deep Core: з іншими модулями видобуток Mercoxit нульовий.',
+  'Кристал (модулі Modulated): м³ модуля × множник виходу кристала, цикл × множник тривалості. Кристал діє лише на руди зі списку SDE (specializationAsteroidTypeList); для кожної руди береться кристал її родини обраного типу. Риг Medium Deep Core Mining Optimization діє лише на модулі, яким потрібна навичка Deep Core Mining.',
 ];
 
-export const MINING_LIMITS = ['Не враховано: бустери-препарати, кристали модулів Modulated (рахуються без кристала), переліт, розвантаження, час пошуку поля, інших гравців.', 'Де шукати руду: за EVE University Wiki «Asteroids and ore»; вікі сама позначає сторінку як таку, що потребує оновлення, склад окремого поясу може відрізнятися.'];
+export const MINING_LIMITS = ['Не враховано: бустери-препарати, вартість і заміна кристалів, переліт, розвантаження, час пошуку поля, інших гравців.', 'Де шукати руду: за EVE University Wiki «Asteroids and ore»; вікі сама позначає сторінку як таку, що потребує оновлення, склад окремого поясу може відрізнятися.'];
 
 export function missingFromRows(rows: ResourceRow[]): string[] {
   const none = rows.filter((x) => x.best === null).map((x) => x.r.name);

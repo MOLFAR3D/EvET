@@ -86,6 +86,8 @@ export interface MiningModule {
   critChance: number;
   critBonus: number;
   required: [skill: string, level: number][];
+  /** Crystal groups the module loads: 482 mining crystals, 663 Mercoxit crystals. Empty: no crystals. */
+  charges: number[];
 }
 
 export interface MiningUpgrade {
@@ -114,7 +116,48 @@ export interface MiningRig {
   bonus: number;
   size: number;
   calibration: number;
+  /** Changes only modules that need Deep Core Mining (Medium Deep Core Mining Optimization). */
+  deepOnly?: boolean;
 }
+
+/** Crystal grade: type and tech, as 'A2' for Type A II. */
+export type CrystalGrade = `${'A' | 'B' | 'C'}${1 | 2}`;
+export const CRYSTAL_GRADES: readonly CrystalGrade[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+export const crystalGradeLabel = (g: CrystalGrade) => `Type ${g[0]} ${g[1] === '2' ? 'II' : 'I'}`;
+
+/** Mining crystal from the SDE. It changes the module only when mining one of its ores. */
+export interface MiningCrystal {
+  id: number;
+  name: string;
+  family: string;
+  grade: 'A' | 'B' | 'C';
+  tech: 1 | 2;
+  /** Charge group: 482 or 663 (Mercoxit). */
+  group: number;
+  /** Multiplier of the module's mining amount. */
+  yield: number;
+  /** Multiplier of the cycle time. */
+  cycle: number;
+  /** Percent added to the residue chance. */
+  residueBonus: number;
+  /** Chance per cycle that the crystal takes damage, and the damage, as fractions. */
+  volatility: number;
+  damage: number;
+  required: [skill: string, level: number][];
+  /** Ore type ids the crystal works on. */
+  ores: number[];
+}
+
+export const CRYSTALS = gen.crystals as MiningCrystal[];
+
+/** The crystal of the chosen grade a player loads into this module for this ore, or null when there is none. */
+export function crystalFor(module: MiningModule, oreId: number, grade: CrystalGrade | null): MiningCrystal | null {
+  if (!grade || !module.charges.length) return null;
+  return CRYSTALS.find((c) => `${c.grade}${c.tech}` === grade && module.charges.includes(c.group) && c.ores.includes(oreId)) ?? null;
+}
+
+/** Average cycles a crystal lasts: it breaks at full damage, taking `damage` with chance `volatility` each cycle. */
+export const crystalCycles = (c: MiningCrystal) => (c.volatility > 0 && c.damage > 0 ? 1 / (c.volatility * c.damage) : Infinity);
 
 export const MINING_IMPLANTS = gen.implants as MiningImplant[];
 export const MINING_RIGS = gen.rigs as MiningRig[];
@@ -260,6 +303,8 @@ export interface YieldInput {
   implants?: number[];
   rigs?: number[];
   boost?: Boost | null;
+  /** Loaded crystal; it must suit the module and the ore (crystalFor). */
+  crystal?: MiningCrystal | null;
 }
 
 export interface YieldResult {
@@ -293,8 +338,10 @@ export function oreYield(x: YieldInput): YieldResult {
   for (const [s, p] of x.ship.oreSkills) factor *= 1 + (p * lv(s)) / 100;
   for (const id of x.upgrades) factor *= 1 + (MINING_UPGRADES.find((u) => u.id === id)?.bonus ?? 0) / 100;
   const extras = fitExtras(x.ship, 'ore', x.implants, x.rigs);
-  factor *= extrasFactor(extras, 1);
-  const perCycle = x.module.amount * factor;
+  // The Deep Core rig changes only modules that need Deep Core Mining.
+  factor *= extrasFactor({ ...extras, rigs: extras.rigs.filter((r) => !r.deepOnly || isDeepCore(x.module)) }, 1);
+  const crystal = x.crystal && x.module.charges.includes(x.crystal.group) ? x.crystal : null;
+  const perCycle = x.module.amount * (crystal?.yield ?? 1) * factor;
   const count = Math.max(0, Math.trunc(x.count));
   const critChance = Math.min(100, x.module.critChance * (1 + (x.boost?.crit ?? 0) / 100));
   const crit = 1 + (critChance / 100) * (x.module.critBonus / 100);
@@ -302,10 +349,11 @@ export function oreYield(x: YieldInput): YieldResult {
   let cycle = x.module.cycle * (strip ? 1 - x.ship.oreTimeRole / 100 : 1);
   if (strip) for (const [s, p] of x.ship.oreTimeSkills) cycle *= 1 - (p * lv(s)) / 100;
   cycle *= 1 - (x.boost?.cycle ?? 0) / 100;
+  cycle *= crystal?.cycle ?? 1;
   const perHour = cycle > 0 ? (count * perCycle * crit * 3600) / cycle : 0;
   let hold = x.ship.hold;
   for (const [s, p] of x.ship.holdSkills) hold *= 1 + (p * lv(s)) / 100;
-  const missing = [...x.ship.required, ...x.module.required].filter(([s, l]) => lv(s) < l);
+  const missing = [...x.ship.required, ...x.module.required, ...(crystal?.required ?? [])].filter(([s, l]) => lv(s) < l);
   return { perCycle, cycle, perHour, critChance, fillMinutes: perHour > 0 ? (hold / perHour) * 60 : null, hold, missing: [...new Map(missing.map((m) => [m[0], m])).values()], extras };
 }
 

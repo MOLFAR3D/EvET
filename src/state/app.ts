@@ -8,7 +8,7 @@ import { DEFAULT_FILTERS, passes, prefilter, type Candidate, type DiscoverFilter
 import type { Experiment } from '../core/journal';
 import { EMPTY_NOTES, readLedgerNotes, type LedgerNotes } from '../core/ledger';
 import { GAS_SITES } from '../core/intel/gas';
-import { BURSTS, type BoostInput, GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
+import { BURSTS, type BoostInput, CRYSTAL_GRADES, type CrystalGrade, GAS_KINDS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KINDS, ORE_MODULES, type GasKind, type OreKind } from '../core/mining';
 import type { Operation } from '../core/operations';
 import type { PlannedOrder } from '../core/orderGen';
 import type { ParseResult } from '../core/parseList';
@@ -80,6 +80,8 @@ export interface MiningPrefs {
   fromCharacter: boolean;
   /** Fleet boost shared by the ore, ice and gas pages. Off: no booster in the fleet. */
   boost: BoostPrefs;
+  /** Crystal grade loaded into modulated modules; the family follows the ore. Empty: no crystal. */
+  crystal: CrystalGrade | '';
 }
 
 export interface BoostPrefs extends BoostInput {
@@ -103,7 +105,7 @@ const readBoost = (v: unknown): BoostPrefs => {
 const DEFAULT_MINING: MiningPrefs = {
   oreKind: 'classic', gasKind: 'mykoserocin', shipId: MINING_SHIPS[0]!.id, moduleId: ORE_MODULES[0]!.id, count: null, upgrades: [], skills: {}, oreId: 0,
   gasShipId: MINING_SHIPS[0]!.id, gasModuleId: GAS_MODULES[0]!.id, gasCount: null, gasSiteId: GAS_SITES[0]!.id, gasFilter: 'all',
-  iceModuleId: ICE_MODULES[0]!.id, iceUpgrades: [], implants: [], rigs: [], fromCharacter: true, boost: DEFAULT_BOOST,
+  iceModuleId: ICE_MODULES[0]!.id, iceUpgrades: [], implants: [], rigs: [], fromCharacter: true, boost: DEFAULT_BOOST, crystal: 'A2',
 };
 const level = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 5;
 /** Choices of the ore and gas pages. Only known values survive a read. */
@@ -129,6 +131,7 @@ export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
     rigs: readIds(r.rigs).filter((id) => MINING_RIGS.some((x) => x.id === id)).slice(0, 3),
     fromCharacter: r.fromCharacter !== false,
     boost: readBoost(r.boost),
+    crystal: r.crystal === '' || CRYSTAL_GRADES.includes(r.crystal as CrystalGrade) ? (r.crystal as CrystalGrade | '') : 'A2',
     gasFilter: r.gasFilter === 'all' || GAS_KINDS.includes(r.gasFilter as GasKind) ? (r.gasFilter as GasKind | 'all') : 'all',
   };
 });

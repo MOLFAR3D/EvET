@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { valueOfVolume } from '../../core/finance';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty } from '../../core/format';
 import {
-  ALPHA_LIMITS, ICE_SKILL, ICE_UPGRADES, MINING_IMPLANTS, iceModulesFor, iceYield, isBarge, isDeepCore, minesKind, MINING_SHIPS, MINING_UPGRADES, moduleSlots, ORE_KIND_LABELS, ORE_KINDS, oreModulesFor, ORES, oreYield, priceIds, YIELD_SKILLS,
+  ALPHA_LIMITS, CRYSTAL_GRADES, crystalCycles, crystalFor, crystalGradeLabel, type CrystalGrade, type MiningCrystal, type MiningModule, ICE_SKILL, ICE_UPGRADES, MINING_IMPLANTS, iceModulesFor, iceYield, isBarge, isDeepCore, minesKind, MINING_SHIPS, MINING_UPGRADES, moduleSlots, ORE_KIND_LABELS, ORE_KINDS, oreModulesFor, ORES, oreYield, priceIds, YIELD_SKILLS,
   type OreKind, type Resource,
 } from '../../core/mining';
 import { compressedPerRawM3, valueResource, type ResourceValue } from '../../core/resource';
@@ -11,7 +11,7 @@ import { PilotFields, usePilot } from '../SkillSource';
 import { BoostFields, useBoost } from '../Boost';
 import { usePageExport } from '../AiExport';
 import { fact, num } from '../../core/report';
-import { boostFacts, fitFacts, marketFacts, marketSources, MINING_LIMITS, MINING_METHOD, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
+import { boostFacts, fitFacts, marketFacts, marketSources, MINING_LIMITS, MINING_METHOD, missingFromRows, pilotFacts, rateOf, resourceTable, type Built, type PerHour } from '../reports/mining';
 import { activeShip, characterStore } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { Badge, Empty, ExpertOnly, ItemLink, LiquidityBadge, ModeSwitch, NumberInput, Panel, Progress, Select, Stat, PageHeader } from '../components';
@@ -69,9 +69,10 @@ interface Props<K extends string> {
   labels: Record<K, string>;
   kind: K;
   setKind: (k: K) => void;
-  /** m³ an hour of the chosen fit: adds the potential ISK an hour of each row. */
-  m3PerHour?: number | null;
+  /** m³ an hour of the chosen fit, or of the fit per ore (crystals): adds the potential ISK an hour of each row. */
+  m3PerHour?: PerHour;
 }
+
 
 export function ResourceTable<K extends string>({ owner, title, lead, list, kinds, labels, kind, setKind, m3PerHour = null }: Props<K>) {
   const data = useStore(marketStore);
@@ -98,7 +99,8 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
         </div>
         {running && <Progress done={b.done} total={b.total} label={`Завантажено ${b.done} з ${b.total}`} />}
         {stale > 0 && <p className="notice warn">Застарілі або збережені дані в {stale} з {rows.length} рядків. Наведіть на позначку віку, щоб побачити причину. Оцінки за ними можуть не збігатися з ринком.</p>}
-        {m3PerHour !== null && <p className="dim">«Потенційно ISK/год»: {fmtQty(Math.round(m3PerHour))} м³ за годину з налаштування вище, продані кращою формою в ордери купівлі зараз. Без перельоту й розвантаження.</p>}
+        {typeof m3PerHour === 'number' && <p className="dim">«Потенційно ISK/год»: {fmtQty(Math.round(m3PerHour))} м³ за годину з налаштування вище, продані кращою формою в ордери купівлі зараз. Без перельоту й розвантаження.</p>}
+        {typeof m3PerHour === 'function' && <p className="dim">«Потенційно ISK/год»: м³ за годину з налаштування вище з кристалом, що підходить саме до цієї руди, продані кращою формою в ордери купівлі зараз. Наведіть на суму, щоб побачити м³ за годину. Без перельоту й розвантаження.</p>}
         <p className="dim">
           «Зараз» це продаж у найкращий ордер купівлі після податку {settings.fees.salesTax}%. Стиснена руда перерахована на м³ сирої: одиниця зберігає кількість, змінюється лише об'єм.
           «Через ордер» враховує ще брокера {settings.fees.sellBroker}% і не гарантує продажу. Усе це потенційна вартість, а не прибуток.
@@ -115,7 +117,7 @@ export function ResourceTable<K extends string>({ owner, title, lead, list, kind
                   return (
                     <tr key={x.r.id}>
                       <th scope="row"><ItemLink id={x.r.id} name={x.r.name} /></th>
-                      {m3PerHour !== null && <td className="accent">{fmtPrice(valueOfVolume(m3PerHour, x.best))}</td>}
+                      {m3PerHour !== null && (() => { const r = rateOf(m3PerHour, x.r.id); return <td className="accent" title={r === null ? undefined : `${fmtQty(Math.round(r))} м³ за годину`}>{r === null ? '—' : fmtPrice(valueOfVolume(r, x.best))}</td>; })()}
                       <td>{M3.format(x.r.volume)}</td>
                       <td>{fmtPrice(x.raw?.netM3 ?? null)}</td>
                       <td>{x.r.compressedId ? fmtPrice(compressedPerRawM3(x.compressed, x.r.volume)) : <span className="dim">немає</span>}</td>
@@ -161,7 +163,20 @@ function useFit(ice: boolean) {
   const icy = module && ice ? iceYield({ ...common, module, upgrades: p.iceUpgrades }) : null;
   // Mercoxit yields nothing to a module that is not a deep core one.
   const blocked = !ice && module !== null && !minesKind(module, p.oreKind);
-  return { p, ship, module, fits, names, pilot, count, ore, icy, y: ore ?? icy, boost, blocked };
+  // With crystals the yield depends on the ore: each row gets the crystal of its family, as loaded in the game.
+  const grade = !ice && module?.charges.length && p.crystal ? p.crystal : null;
+  const perOre = (id: number): number | null => {
+    if (!module || ice) return null;
+    const r = ORES.find((o) => o.id === id);
+    if (r && !minesKind(module, r.kind as OreKind)) return null;
+    const v = grade ? oreYield({ ...common, module, upgrades: p.upgrades, crystal: crystalFor(module, id, grade) }).perHour : ore?.perHour ?? null;
+    return v && v > 0 ? v : null;
+  };
+  // One crystal of the shown ore group, for the headline numbers: all families of a grade share their figures.
+  const sample = grade && module ? ORES.filter((r) => r.kind === p.oreKind).map((r) => crystalFor(module, r.id, grade)).find((c) => c !== null) ?? null : null;
+  const crystalYield = sample && module ? oreYield({ ...common, module, upgrades: p.upgrades, crystal: sample }) : null;
+  const rate: PerHour = ice ? (icy && icy.perHour > 0 ? icy.perHour : null) : !ore || ore.perHour <= 0 ? null : grade ? perOre : blocked ? null : ore.perHour;
+  return { p, ship, module, fits, names, pilot, count, ore, icy, y: ore ?? icy, boost, blocked, grade, rate, crystalYield };
 }
 
 function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }) {
@@ -186,6 +201,7 @@ function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }
         <Select label="Корабель" value={ship.id} options={MINING_SHIPS.map((s) => [s.id, s.name] as const)} onChange={(shipId) => set({ shipId, count: null })} />
         {module && <Select label="Модуль" value={module.id} options={fits.map((m) => [m.id, m.name] as const)} onChange={(id) => set(ice ? { iceModuleId: id } : { moduleId: id })} />}
         <NumberInput label="Скільки модулів" whole min={0} max={moduleSlots(ship)} value={count} onChange={(n) => set({ count: n })} />
+        {!ice && module && module.charges.length > 0 && <Select label="Кристал" value={p.crystal} options={[['', 'Без кристала'], ...CRYSTAL_GRADES.map((g) => [g, crystalGradeLabel(g)] as const)]} onChange={(crystal) => set({ crystal })} hint="Модулі Modulated заряджають кристал під родину руди. NEXORA для кожної руди в таблиці бере кристал її родини цього типу. Type A: звичайний видобуток; B: більше відходів, коротший цикл; C: мало руди й багато відходів." />}
       </div>
       {currentFit && currentFit.id !== ship.id && <p className="dim">Зараз пілот у {currentFit.name} ({current!.name}). <button type="button" className="btn small" onClick={() => set({ shipId: currentFit.id, count: null })}>Рахувати для нього</button></p>}
       {!module && <p className="notice warn">{ship.name} не має місць для {ice ? 'інструментів льоду' : 'цих модулів'}.</p>}
@@ -200,41 +216,45 @@ function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }
       {blocked && <p className="notice warn">Mercoxit добувають лише модулі Deep Core ({oreModulesFor(ship).filter(isDeepCore).map((m) => m.name).join(', ') || 'на цьому кораблі їх немає'}). Потрібна навичка Deep Core Mining, недоступна клонам Alpha. З обраним модулем ISK на годину не рахується.</p>}
       {y && (
         <dl className="stats">
-          {ore && <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(ore.cycle * 10) / 10)} с${boost ? ' з бустом' : ''}`}>{fmtQty(Math.round(ore.perCycle * 10) / 10)} м³</Stat>}
+          {ore && <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(ore.cycle * 10) / 10)} с${boost ? ' з бустом' : ''}${fit.crystalYield ? ', без кристала' : ''}`}>{fmtQty(Math.round(ore.perCycle * 10) / 10)} м³</Stat>}
           {ore && boost && boost.crit > 0 && <Stat label="Шанс критичного циклу" note="з бустом">{fmtQty(Math.round(ore.critChance * 100) / 100)}%</Stat>}
           {icy && <Stat label="Цикл" note="один блок 1 000 м³ за цикл">{fmtQty(Math.round(icy.cycle * 10) / 10)} с</Stat>}
           {icy && <Stat label="Блоків за годину">{fmtQty(Math.round(icy.blocksPerHour * 10) / 10)}</Stat>}
-          <Stat label="За годину" tone={blocked ? undefined : 'accent'} note={blocked ? 'інших руд; Mercoxit цим модулем 0' : ore ? 'разом із середнім внеском критичних циклів' : undefined}>{fmtQty(Math.round(y.perHour))} м³</Stat>
-          <Stat label="Трюм заповниться" note={`${fmtQty(Math.round(y.hold))} м³`}>{y.fillMinutes === null ? '—' : `${fmtQty(Math.round(y.fillMinutes))} хв`}</Stat>
+          <Stat label={fit.crystalYield ? 'За годину без кристала' : 'За годину'} tone={blocked || fit.crystalYield ? undefined : 'accent'} note={blocked ? 'інших руд; Mercoxit цим модулем 0' : ore ? 'разом із середнім внеском критичних циклів' : undefined}>{fmtQty(Math.round(y.perHour))} м³</Stat>
+          {fit.crystalYield && !blocked && <Stat label="За годину з кристалом" tone="accent" note={`${fmtQty(Math.round(fit.crystalYield.perCycle * 10) / 10)} м³ за цикл ${fmtQty(Math.round(fit.crystalYield.cycle * 10) / 10)} с`}>{fmtQty(Math.round(fit.crystalYield.perHour))} м³</Stat>}
+          <Stat label="Трюм заповниться" note={`${fmtQty(Math.round(y.hold))} м³`}>{(fit.crystalYield ?? y).fillMinutes === null ? '—' : `${fmtQty(Math.round((fit.crystalYield ?? y).fillMinutes!))} хв`}</Stat>
         </dl>
       )}
       {extras && (extras.implants.length > 0 || extras.rigs.length > 0) && <p className="dim">Враховано: {[...extras.implants, ...extras.rigs].map((x) => x.name).join(', ')}.</p>}
       {dropped.length > 0 && <p className="notice info">Не діє тут: {dropped.join(', ')}. Зайнятий слот, інший розмір ригу або бракує калібрування.</p>}
       {y && y.missing.length > 0 && <p className="notice warn">Не вистачає навичок: {y.missing.map(([s, l]) => `${s} ${l}`).join(', ')}.{ice && ALPHA_LIMITS[ICE_SKILL] === 0 ? ' Ice Harvesting недоступний клонам Alpha.' : ''}</p>}
+      {fit.grade && module && <CrystalNote module={module} grade={fit.grade} kind={p.oreKind} skills={pilot.skills} />}
       {module && !ice && module.residueChance > 0 && <p className="notice info">{module.name} з імовірністю {module.residueChance}% за цикл знищує додатково {module.residueMultiplier}× видобутого в астероїді. Ваш видобуток від цього не менший, але поле вичерпується швидше.</p>}
-      <p className="dim">Не враховано: бустери-препарати, кристали модулів Modulated (рахуються без кристала), переліт і розвантаження. Покращення, імпланти й ріги без штрафу за стекування: у SDE атрибути виходу й тривалості циклу позначені як такі, що складаються без штрафу.</p>
+      <p className="dim">Не враховано: бустери-препарати, переліт і розвантаження, вартість кристалів. Покращення, імпланти й ріги без штрафу за стекування: у SDE атрибути виходу й тривалості циклу позначені як такі, що складаються без штрафу.</p>
     </Panel>
   );
 }
 
 function oreReport(fit: ReturnType<typeof useFit>, ice: boolean, rows: ResourceRow[]): Built {
-  const { p, ship, module, names, pilot, count, ore, icy, y, boost, blocked } = fit;
+  const { p, ship, module, names, pilot, count, ore, icy, y, boost, blocked, grade, rate } = fit;
   const perHour = y && y.perHour > 0 && !blocked ? y.perHour : null;
   return {
     module: { id: ice ? 'ice' : 'ore', title: ice ? 'видобуток льоду' : `видобуток руди: ${ORE_KIND_LABELS[p.oreKind]}` },
-    parameters: [...fitFacts(ship, module, count, ice ? p.iceUpgrades : p.upgrades, ice), ...pilotFacts(names, pilot, p.skills, ice ? 'ice' : 'ore', y?.extras ?? null), ...boostFacts(boost), ...marketFacts()],
+    parameters: [...fitFacts(ship, module, count, ice ? p.iceUpgrades : p.upgrades, ice),
+      ...(!ice && module?.charges.length ? [fact('Кристал', grade ? `${crystalGradeLabel(grade)}, родина за рудою` : 'без кристала', 'user', undefined, grade ? 'у таблиці кожна руда рахується з кристалом своєї родини цього типу' : undefined)] : []), ...pilotFacts(names, pilot, p.skills, ice ? 'ice' : 'ore', y?.extras ?? null), ...boostFacts(boost), ...marketFacts()],
     sections: [
       {
         title: 'Вихід корабля',
         facts: y ? [
           ...(ore ? [fact('За цикл одного модуля', num(ore.perCycle, 2), 'calculated', 'м³'), fact('Цикл', num(ore.cycle, 2), 'calculated', 'с')] : []),
           ...(icy ? [fact('Цикл', num(icy.cycle, 2), 'calculated', 'с'), fact('Блоків за годину', num(icy.blocksPerHour, 2), 'calculated')] : []),
-          fact('За годину', num(y.perHour, 0), 'calculated', 'м³', ore ? 'з середнім внеском критичних циклів' : undefined),
+          fact(fit.crystalYield ? 'За годину без кристала' : 'За годину', num(y.perHour, 0), 'calculated', 'м³', ore ? 'з середнім внеском критичних циклів' : undefined),
+          ...(fit.crystalYield ? [fact('За годину з кристалом', num(fit.crystalYield.perHour, 0), 'calculated', 'м³', 'для руд, до яких підходить кристал')] : []),
           fact('Трюм', num(y.hold, 0), 'calculated', 'м³', 'з навичками корабля'),
           fact('Трюм заповниться', y.fillMinutes === null ? null : num(y.fillMinutes, 1), 'calculated', 'хв'),
         ] : [fact('Вихід', null, 'missing', undefined, `${ship.name} не має місць для цих модулів`)],
       },
-      { title: 'Руди за потенційним ISK на годину', tables: [resourceTable(rows, perHour, ORE_KIND_LABELS[p.oreKind])] },
+      { title: 'Руди за потенційним ISK на годину', tables: [resourceTable(rows, rate, ORE_KIND_LABELS[p.oreKind])] },
       ...(ice ? [] : [{
         title: `Де шукати (EVE University Wiki, звірено ${ORE_CHECKED})`,
         facts: families(p.oreKind).map((f) => ORE_WHERE[f] ? fact(f, ORE_WHERE[f]!.where.join('; '), 'static') : fact(f, null, 'missing', undefined, 'джерело не каже, де трапляється')),
@@ -250,8 +270,25 @@ function oreReport(fit: ReturnType<typeof useFit>, ice: boolean, rows: ResourceR
     methodology: MINING_METHOD,
     limitations: MINING_LIMITS,
     request: `Проаналізуйте цей звіт NEXORA про ${ice ? 'видобуток льоду' : 'видобуток руди'}. Перевірте розрахунок виходу за годину, чи правильно враховано навички, імпланти, ріги й покращення, і чи немає кращого корабля чи модуля для цього пілота. Порівняйте руди за ISK на годину з урахуванням ліквідності й свіжості цін, назвіть ризики й що варто змінити.`,
-    payload: { fit: { ship: ship.id, module: module?.id ?? null, count, upgrades: ice ? p.iceUpgrades : p.upgrades, implants: pilot.implants, rigs: p.rigs }, boost, yield: y, m3PerHour: perHour },
+    payload: { fit: { ship: ship.id, module: module?.id ?? null, count, upgrades: ice ? p.iceUpgrades : p.upgrades, implants: pilot.implants, rigs: p.rigs }, boost, yield: y, m3PerHour: perHour, crystal: grade },
   };
+}
+
+/** Crystal numbers of the chosen grade and the skills the crystals of the shown ores need. */
+function CrystalNote({ module, grade, kind, skills }: { module: MiningModule; grade: CrystalGrade; kind: OreKind; skills: Record<string, number> }) {
+  const used = [...new Map(ORES.filter((r) => r.kind === kind).map((r) => crystalFor(module, r.id, grade)).filter((c): c is MiningCrystal => c !== null).map((c) => [c.id, c])).values()];
+  if (!used.length) return <p className="notice info">Для руд групи «{ORE_KIND_LABELS[kind]}» кристалів {crystalGradeLabel(grade)} під {module.name} немає: рахується без кристала.</p>;
+  const c = used[0]!;
+  const missing = [...new Map(used.flatMap((x) => x.required).filter(([s, l]) => (skills[s] ?? 0) < l).map((m) => [m[0], m])).values()];
+  return (
+    <>
+      <p className="dim">
+        Кристал {crystalGradeLabel(grade)}: видобуток модуля ×{c.yield.toLocaleString('uk-UA')}{c.cycle !== 1 ? `, цикл ×${c.cycle.toLocaleString('uk-UA')}` : ''}, відходи +{c.residueBonus.toLocaleString('uk-UA')}%.
+        Ламається в середньому за {fmtQty(Math.round(crystalCycles(c)))} циклів. Для цієї групи: {used.map((x) => x.name).join(', ')}.
+      </p>
+      {missing.length > 0 && <p className="notice warn">Для кристалів бракує навичок: {missing.map(([s, l]) => `${s} ${l}`).join(', ')}. Без них кристал не зарядити.</p>}
+    </>
+  );
 }
 
 const families = (kind: OreKind) => [...new Set(ORES.filter((r) => r.kind === kind).map((r) => r.family))];
@@ -286,7 +323,7 @@ export function Ore() {
     <>
       <PageHeader icon="ore" title="Руда й лід" lead="Спершу корабель і навички пілота, далі скільки дає кожна руда за годину саме з цим налаштуванням." actions={<ModeSwitch page="ore" />} />
       <FitPanel fit={fit} ice={ice} />
-      <ResourceTable<OreKind> owner="ore" list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} m3PerHour={fit.y && fit.y.perHour > 0 && !fit.blocked ? fit.y.perHour : null} />
+      <ResourceTable<OreKind> owner="ore" list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} m3PerHour={fit.rate} />
       <OreWherePanel kind={p.oreKind} />
     </>
   );

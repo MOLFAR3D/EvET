@@ -32,7 +32,7 @@
 
 ## До випуску 0.3.0
 
-- Руда: де шукати, модулі Deep Core для Mercoxit і бустер флоту зроблено в 0.9.1. Лишилось: кристали модулів Modulated, риг Deep Core Mining Optimization.
+- Руда: де шукати, модулі Deep Core для Mercoxit і бустер флоту зроблено в 0.9.1. Кристали модулів Modulated і риг Deep Core Mining Optimization зроблено в 0.9.5.
 
 ## Найближче
 

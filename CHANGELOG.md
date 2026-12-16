@@ -1,5 +1,15 @@
 # Зміни
 
+## 0.9.5 Кристали видобутку й риг Deep Core (16 грудня 2026)
+
+Залишок плану руди з 0.3.0.
+
+- **SDE.** `build-intel.mjs` читає `typeLists`: 72 кристали (групи 482 і 663) з множником виходу, множником циклу, бонусом відходів, крихкістю й рудами (`specializationAsteroidTypeList`). Модулі отримали `charges` (групи кристалів, які вони заряджають): Modulated Strip Miner II, Modulated Deep Core Miner II, Modulated Deep Core Strip Miner II. За SDE ORE Deep Core Mining Laser кристалів не бере, хоч вікі каже інакше.
+- **Риг.** Ефект `deepcoreMiningBonus` дає риг Medium Deep Core Mining Optimization I (+16%, `deepOnly`): `oreYield` застосовує його лише до модулів Deep Core.
+- **Розрахунок.** `CrystalGrade`, `CRYSTALS`, `crystalFor`, `crystalCycles`; `YieldInput.crystal`: м³ × множник, цикл × множник, навички кристала в `missing`. `MiningPrefs.crystal` (типово Type A II, перевіряється при читанні).
+- **Сторінка руди.** Вибір кристала, «За годину з кристалом», нотатка з множниками й навичками, таблиця руд рахує ISK/год для кожної руди з її кристалом (`PerHour`, `rateOf`). Те саме у звіті для ШІ.
+- 424 тести, збірка; сторінку руди перевірено на 1440 і 375 px (Hulk, Modulated Strip Miner II, Type B II: 30 136 → 67 807 м³/год, тобто × 1,8 / 0,8).
+
 ## 0.9.4 Ваш час окремо від часу слота (16 грудня 2026)
 
 Дрібні прогалини COMPLETION перед аудитом 1.0.
