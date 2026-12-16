@@ -338,7 +338,7 @@ export function Journal({ arg }: { arg: string }) {
                 <li key={x.id}>
                   <a href={`#/journal/${x.id}`}>
                     <b>{x.name}</b><span className="dim">{fmtDateTime(x.createdAt)}, угод {x.trades.length}, активних {j.counts.active}</span>
-                    <span>Реалізовано <Isk v={wr ? sumIsk([wr.net, j.realized]) : j.realized} signed />{wr && <small className="dim"> з гаманця</small>}</span><span className="dim">План <Isk v={x.trades.reduce((a, t) => a + t.plannedProfit, 0)} /></span>
+                    <span>Реалізовано <Isk v={wr ? sumIsk([wr.net, j.realized]) : j.realized} signed />{wr && <small className="dim"> з гаманця</small>}</span><span className="dim">План <Isk v={sumIsk(x.trades.map((t) => t.plannedProfit))} /></span>
                   </a>
                 </li>
               );

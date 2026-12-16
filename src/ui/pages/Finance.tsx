@@ -138,7 +138,7 @@ export function Finance() {
         <Metric icon="wallet" label="Гаманець" note={<Source at={data.balance?.fetchedAt} />}><Isk v={data.balance?.value ?? null} /></Metric>
         <Metric icon="budget" tone="accent" label="Вільно для нових угод" note={capital.availableNote}><Isk v={capital.available} /></Metric>
         <Metric icon="basket" label="Торговий товар за собівартістю" note={cap.inventoryConfirmed ? 'лише зареєстрована торгівля, що є в майні ESI' : 'майно не синхронізовано: за обліком'}><Isk v={cap.inventoryAtCost} /></Metric>
-        <Metric icon="net" label="Разом (оцінка)" note="гаманець + ескроу + ордери продажу + майно за ринком">{assetsValue?.immediate != null && capital.total !== null ? <Isk v={capital.total + assetsValue.immediate} /> : '—'}</Metric>
+        <Metric icon="net" label="Разом (оцінка)" note="гаманець + ескроу + ордери продажу + майно за ринком">{assetsValue?.immediate != null && capital.total !== null ? <Isk v={sumIsk([capital.total, assetsValue.immediate])} /> : '—'}</Metric>
       </div>
       <details className="fold">
         <summary><b>Капітал детально</b> <span className="dim">ескроу, ордери продажу, майно</span></summary>

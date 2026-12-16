@@ -109,7 +109,7 @@ const DEFAULT_MINING: MiningPrefs = {
 };
 const level = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 5;
 /** Choices of the ore and gas pages. Only known values survive a read. */
-export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
+export function readMiningPrefs(v: unknown): MiningPrefs {
   const r = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof MiningPrefs, unknown>>;
   const skills = r.skills && typeof r.skills === 'object' ? Object.fromEntries(Object.entries(r.skills).filter(([, x]) => level(x))) as Record<string, number> : {};
   return {
@@ -134,7 +134,8 @@ export const miningStore = localStore<MiningPrefs>(STORAGE.mining, (v) => {
     crystal: r.crystal === '' || CRYSTAL_GRADES.includes(r.crystal as CrystalGrade) ? (r.crystal as CrystalGrade | '') : 'A2',
     gasFilter: r.gasFilter === 'all' || GAS_KINDS.includes(r.gasFilter as GasKind) ? (r.gasFilter as GasKind | 'all') : 'all',
   };
-});
+}
+export const miningStore = localStore<MiningPrefs>(STORAGE.mining, readMiningPrefs);
 /** Query of the reference search, shared between the command center and the exploration page. */
 export const refQuery = createStore('');
 /** Search of the gas site list, also filled from the reference search. */

@@ -415,6 +415,11 @@ describe('exports and backup', () => {
     const data = { settings: { ...S, budget: 5 }, basket, queue: buildQueue(basket, S), journal, watchlist: [{ typeId: 1, name: 'x', targetBuy: 5, targetSell: null, note: 'n', addedAt: 1 }], operations: [{ ...emptyOperation('gas', NOW), end: NOW + 3_600_000, grossRevenue: 5 }] };
     expect(readBackup(JSON.stringify(makeBackup(data, NOW)))).toEqual(data);
   });
+  it('never puts accounts or tokens into a backup', () => {
+    const b = makeBackup({ settings: S, basket, queue: [], journal, watchlist: [], operations: [] }, NOW);
+    expect(Object.keys(b).sort()).toEqual(['basket', 'exportedAt', 'format', 'journal', 'operations', 'queue', 'settings', 'version', 'watchlist']);
+    expect(JSON.stringify(b)).not.toMatch(/accessToken|refreshToken|access_token|refresh_token/);
+  });
   it('restores a backup made by version 0.2, before the product was renamed', () => {
     const watchlist = [{ typeId: 34, name: 'Tritanium', targetBuy: 4, targetSell: null, note: '', addedAt: 1 }];
     const old = { format: 'molfar-market-terminal', version: 1, exportedAt: '2026-12-13T10:00:00Z', settings: { ...S, budget: 7, profileName: 'ALPHA — MOLFAR' }, basket, queue: [], journal, watchlist };

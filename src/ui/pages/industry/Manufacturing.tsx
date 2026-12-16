@@ -13,7 +13,7 @@ import { Badge, Isk, NumberInput, Panel, Progress, Segmented, Stat, RoiTerm, Exp
 import { RegisterExport } from '../../AiExport';
 import { chainTable, facilityFacts, industrySources, INDUSTRY_REQUEST_TAIL, jobFacts, marketFeeFacts, materialsTable, skillFacts } from '../../reports/industry';
 import { fact, isk, num } from '../../../core/report';
-import { sumIsk } from '../../../core/finance';
+import { diffIsk, sumIsk } from '../../../core/finance';
 import { DataNote, durationText, FacilityFields, IndustryPage, Name, ProductSearch, SkillFields, StartSearch } from './common';
 
 const allIds = (n: ChainNode, into = new Set<number>()): Set<number> => {
@@ -39,8 +39,8 @@ function ChainRow({ n, depth }: { n: ChainNode; depth: number }) {
       <details open={depth < 1}>
         <summary>{label}</summary>
         <p className="dim chain-meta">
-          Робота: <Isk v={n.jobCost} /> ISK, {durationText(n.seconds)}. {n.choice === 'build' && n.buyCost !== null && n.buildCost !== null ? `Економія ${fmtPrice(n.buyCost - n.buildCost)} ISK проти купівлі${n.slotCost > 0 || n.activeCost > 0 ? `; навіть з вартістю часу (${fmtPrice(sumIsk([n.slotCost, n.activeCost]))} ISK) будувати вигідніше` : ''}.` : ''}
-          {n.choice === 'buy' && n.buyCost !== null && n.buildCost !== null && n.buildCost < n.buyCost ? ` Зробити дешевше на ${fmtPrice(n.buyCost - n.buildCost)} ISK, але час слота й ваш час коштують більше: купити вигідніше.` : ''}
+          Робота: <Isk v={n.jobCost} /> ISK, {durationText(n.seconds)}. {n.choice === 'build' && n.buyCost !== null && n.buildCost !== null ? `Економія ${fmtPrice(diffIsk(n.buyCost, n.buildCost))} ISK проти купівлі${n.slotCost > 0 || n.activeCost > 0 ? `; навіть з вартістю часу (${fmtPrice(sumIsk([n.slotCost, n.activeCost]))} ISK) будувати вигідніше` : ''}.` : ''}
+          {n.choice === 'buy' && n.buyCost !== null && n.buildCost !== null && n.buildCost < n.buyCost ? ` Зробити дешевше на ${fmtPrice(diffIsk(n.buyCost, n.buildCost))} ISK, але час слота й ваш час коштують більше: купити вигідніше.` : ''}
         </p>
         <ul className="chain">{n.children.map((c) => <ChainRow key={c.typeId} n={c} depth={depth + 1} />)}</ul>
       </details>

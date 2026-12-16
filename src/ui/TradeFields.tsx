@@ -1,5 +1,5 @@
 import { itemBreakEven, itemResult, type BasketItem } from '../core/basket';
-import type { Mode } from '../core/finance';
+import { sumIsk, type Mode } from '../core/finance';
 import { fmtPct, fmtPrice } from '../core/format';
 import type { Settings } from '../core/settings';
 import { Isk, NumberInput, Select, RoiTerm } from './components';
@@ -48,7 +48,7 @@ export function ResultLines({ item, settings }: { item: BasketItem; settings: Se
       <div><dt>Вартість купівлі з комісією</dt><dd><Isk v={r.acquisitionCost} /></dd></div>
       <div><dt>Виручка до комісій</dt><dd><Isk v={r.grossRevenue} /></dd></div>
       <div><dt>Чиста виручка</dt><dd><Isk v={r.netRevenue} /></dd></div>
-      <div><dt>Комісії брокера</dt><dd><Isk v={r.buyBrokerFee + r.sellBrokerFee} /></dd></div>
+      <div><dt>Комісії брокера</dt><dd><Isk v={sumIsk([r.buyBrokerFee, r.sellBrokerFee])} /></dd></div>
       <div><dt>Податок з продажу</dt><dd><Isk v={r.salesTax} /></dd></div>
       {r.relistCost > 0 && <div><dt>Перевиставлення</dt><dd><Isk v={r.relistCost} /></dd></div>}
       <div className="sum"><dt>Прибуток за одиницю</dt><dd className={r.netProfit < 0 ? 'neg' : 'pos'}>{fmtPrice(Math.round(r.netProfitPerUnit * 100) / 100)}</dd></div>

@@ -1,6 +1,7 @@
 // Export of the finance page: the same ledger, period results and inventory reconciliation the page
 // shows, so the receiving AI does not have to rebuild totals from raw transactions.
 
+import { sumIsk } from '../../core/finance';
 import type { CharacterData } from '../../core/capsuleer';
 import type { CapitalBreakdown } from '../../core/capital';
 import { FEE_LINK_LABELS } from '../../core/fees';
@@ -43,7 +44,7 @@ export function financeReport(d: CharacterData, l: Ledger, inv: readonly Invento
         fact('Некласифіковано за період', r.unclassified.cycles + r.unclassified.flows + r.unclassified.entries, 'calculated', undefined, 'не враховано як торгівлю'),
         fact('Угоди гаманця, що чекають рішення гравця', l.ambiguous.length, 'calculated'),
         fact('Торговий товар на руках за собівартістю (лише підтверджений майном)', isk(capital?.inventoryAtCost ?? null), 'calculated', 'ISK'),
-        fact('Фантомний залишок за собівартістю', isk(phantom.reduce((s, x) => s + (x.phantomCost ?? 0), 0)), 'calculated', 'ISK', 'облік каже «є», майно ESI каже «немає»'),
+        fact('Фантомний залишок за собівартістю', isk(sumIsk(phantom.map((x) => x.phantomCost ?? 0))), 'calculated', 'ISK', 'облік каже «є», майно ESI каже «немає»'),
       ] },
       { title: 'Результат за діяльністю', tables: [{ title: 'Діяльності', origin: 'calculated', note: 'Торгові результати за днем продажу, комісії за днем оплати. Прибуток лише в рядку, де «Що це» = реалізований прибуток.', columns: ['Діяльність', 'Надійшло, ISK', 'Витрати, ISK', 'Підсумок, ISK', 'Що це', 'Довіра', 'Пояснення'],
         rows: r.lines.map((x) => [ACTIVITY_LABELS[x.activity], isk(x.income), isk(x.expenses), isk(x.net), x.isProfit ? 'реалізований прибуток' : REVENUE_ONLY.has(x.activity) ? 'виручка мінус податки й комісії, не прибуток' : 'дохід або витрата', CONFIDENCE_LABELS[x.confidence], ACTIVITY_NOTES[x.activity] ?? null]) }] },
