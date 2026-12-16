@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAssetTree, totalOf } from '../src/core/assets';
 import { readAccounts, readCharacterData, readJournal, readOrders, readTransactions, type CharOrder, type WalletEntry, type WalletTransaction } from '../src/core/capsuleer';
 import { lineValue, prorate } from '../src/core/finance';
-import { omegaProgress, readGoal, savingRate } from '../src/core/omega';
+import { omegaProgress, plexInAssets, readGoal, savingRate } from '../src/core/omega';
 import { competitionFor, summarizePortfolio, viewOrder } from '../src/core/portfolio';
 import { realizedBetween, reconcile } from '../src/core/reconcile';
 import { authorizeUrl, base64url, groupsOf, readClaims, scopesFor, SCOPE_GROUPS } from '../src/core/sso';
@@ -264,18 +264,51 @@ describe('assets', () => {
 describe('omega goal', () => {
   const hist = [{ time: T0, balance: 1000 }, { time: T0 + 10 * 86_400_000, balance: 6000 }];
   it('needs the PLEX amount from the player', () => {
-    const p = omegaProgress(readGoal({}), 5_000_000, null, [], T0);
+    const p = omegaProgress(readGoal({}), { plexPrice: 5_000_000, balance: null, tradingBudget: 0, plexInAssets: null, omegaUntil: null }, [], T0);
     expect(p.targetIsk).toBeNull();
     expect(p.missing[0]).toMatch(/PLEX/);
+    expect(p.missing.join(' ')).toMatch(/кінця Omega/);
   });
-  it('counts savings, owned PLEX and the wallet trend', () => {
-    const p = omegaProgress({ plexNeeded: 500, plexOwned: 100, saved: 1_000_000_000, useWallet: true }, 5_000_000, 500_000_000, hist, T0 + 10 * 86_400_000);
+  const x = (o: Partial<Parameters<typeof omegaProgress>[1]> = {}) => ({ plexPrice: 5_000_000, balance: 500_000_000, tradingBudget: 0, plexInAssets: 0, omegaUntil: null, ...o });
+  it('counts savings outside the wallet, owned PLEX and the wallet trend', () => {
+    const goal = { ...readGoal({}), plexNeeded: 500, plexOwned: 100, saved: 1_000_000_000, savedInWallet: false, useWallet: true, excludeTrading: false };
+    const p = omegaProgress(goal, x(), hist, T0 + 10 * 86_400_000);
     expect(p.targetIsk).toBe(2_000_000_000);
+    expect(p.renewalCost).toBe(2_500_000_000);
     expect(p.remaining).toBe(500_000_000);
     expect(p.share).toBe(0.75);
     expect(p.dailyRate).toBe(500);
     expect(p.daysLeft).toBe(1_000_000);
     expect(savingRate(hist.slice(0, 1), T0)).toBeNull();
+  });
+  it('never counts savings in the wallet twice', () => {
+    const goal = { ...readGoal({}), plexNeeded: 500, saved: 300_000_000, useWallet: true, excludeTrading: false };
+    expect(goal.savedInWallet).toBe(true);
+    const p = omegaProgress(goal, x(), [], T0);
+    expect(p.available).toBe(500_000_000);
+    expect(p.warnings.join(' ')).toMatch(/уже лежать у гаманці/);
+    // Without the wallet the savings count, but never more than the balance.
+    expect(omegaProgress({ ...goal, useWallet: false, saved: 900_000_000 }, x(), [], T0).available).toBe(500_000_000);
+  });
+  it('leaves the trading budget out of the wallet', () => {
+    const goal = { ...readGoal({}), plexNeeded: 500, useWallet: true };
+    expect(goal.excludeTrading).toBe(true);
+    expect(omegaProgress(goal, x({ tradingBudget: 200_000_000 }), [], T0).available).toBe(300_000_000);
+    expect(omegaProgress(goal, x({ tradingBudget: 900_000_000 }), [], T0).available).toBe(0);
+  });
+  it('adds PLEX from assets (ESI) to the vault count (typed) and marks the vault unverified', () => {
+    const goal = { ...readGoal({}), plexNeeded: 500, plexOwned: 100 };
+    const p = omegaProgress(goal, x({ plexInAssets: 50 }), [], T0);
+    expect(p.plexToBuy).toBe(350);
+    expect(p.warnings.join(' ')).toMatch(/не може це перевірити/);
+    expect(plexInAssets([{ typeId: 44992, qty: 30 }, { typeId: 44992, qty: 20 }, { typeId: 34, qty: 5 }])).toBe(50);
+    expect(plexInAssets(null)).toBeNull();
+  });
+  it('counts down to the Omega end date the player typed', () => {
+    expect(omegaProgress(readGoal({}), x({ omegaUntil: T0 + 86_400_000 }), [], T0).omegaLeft).toBe(86_400_000);
+  });
+  it('reads old goals: savings were money in the wallet', () => {
+    expect(readGoal({ plexNeeded: 500, saved: 5, useWallet: true })).toMatchObject({ savedInWallet: true, excludeTrading: true });
   });
 });
 

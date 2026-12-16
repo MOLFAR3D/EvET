@@ -121,27 +121,47 @@ export function assetsReport(d: CharacterData, places: readonly AssetPlace[], to
   };
 }
 
-export function omegaReport(goal: OmegaGoal, plex: { ask: number | null; bid: number | null; at: number } | null, p: OmegaProgress, balanceAt: number | undefined): Built {
+export function omegaReport(goal: OmegaGoal, plex: { ask: number | null; bid: number | null; at: number } | null, p: OmegaProgress, balanceAt: number | undefined,
+  x: { inAssets: number | null; assetsAt: number | null; budget: number; omegaUntil: number | null }): Built {
+  const origin = (o: 'esi' | 'user' | 'calculated') => (o === 'esi' ? 'character' : o);
   return {
     module: { id: 'omega', title: 'Ціль Omega' },
     parameters: [
+      fact('Кінець Omega', x.omegaUntil === null ? null : new Date(x.omegaUntil).toISOString(), 'user', undefined, 'ESI цієї дати не дає; введено гравцем'),
       fact('PLEX за пакет Omega', goal.plexNeeded, 'user', undefined, 'ціну пакета гравець дивиться в магазині NES: NEXORA її не вгадує'),
-      fact('PLEX уже є', goal.plexOwned, 'user'), fact('Відкладено ISK', goal.saved, 'user', 'ISK'), fact('Рахувати баланс гаманця', goal.useWallet, 'user'),
+      fact('PLEX у сховищі (PLEX Vault)', goal.plexOwned, 'user', undefined, 'введено вручну, не перевірено: ESI сховища не показує'),
+      fact('PLEX у майні персонажа', x.inAssets, 'character', undefined, 'предмети в ангарах за ESI, не сховище'),
+      fact('Відкладено ISK', goal.saved, 'user', 'ISK'), fact('Відкладене лежить у гаманці', goal.savedInWallet, 'user'),
+      fact('Рахувати весь баланс гаманця', goal.useWallet, 'user'), fact('Без торгового бюджету', goal.excludeTrading, 'user'),
+      fact('Торговий бюджет', x.budget, 'calculated', 'ISK', 'спільна функція бюджету NEXORA'),
     ],
     sections: [
       { title: 'Ціна PLEX', facts: [fact('Купити зараз (найдешевший продаж)', plex?.ask ?? null, 'market', 'ISK'), fact('Найкращий ордер на купівлю', plex?.bid ?? null, 'market', 'ISK')] },
+      { title: 'З чого складається «є на Omega»', facts: p.parts.map((y) => fact(y.label, isk(y.value), origin(y.origin), 'ISK')) },
       { title: 'Прогрес', facts: [
-        fact('Потрібно ISK', isk(p.targetIsk), 'calculated', 'ISK'), fact('Є', isk(p.available), 'calculated', 'ISK'), fact('Залишилось', isk(p.remaining), 'calculated', 'ISK'),
+        fact('До кінця Omega', p.omegaLeft === null ? null : num(p.omegaLeft / 86_400_000, 1), 'calculated', 'днів', 'від дати, введеної гравцем'),
+        fact('Пакет за ціною зараз', isk(p.renewalCost), 'estimate', 'ISK', 'PLEX за пакет × найдешевший продаж'),
+        fact('Докупити PLEX', p.plexToBuy, 'calculated'),
+        fact('Потрібно ISK', isk(p.targetIsk), 'calculated', 'ISK'), fact('Є на Omega', isk(p.available), 'calculated', 'ISK'), fact('Залишилось', isk(p.remaining), 'calculated', 'ISK'),
         fact('Прогрес', p.share === null ? null : num(p.share * 100, 1), 'calculated', '%'),
         fact('Темп за 30 днів (зміна балансу за день)', isk(p.dailyRate), 'calculated', 'ISK/день', 'за журналом гаманця'),
         fact('Оцінка часу', p.daysLeft === null ? null : Math.ceil(p.daysLeft), 'estimate', 'днів', 'якщо темп збережеться; це не обіцянка'),
       ] },
     ],
-    sources: [{ name: 'ESI: глобальний ринок PLEX', url: 'https://esi.evetech.net', at: plex?.at ?? null, freshness: plex ? 'fresh' : 'unknown' }, ...(goal.useWallet ? [esi('баланс і журнал гаманця', balanceAt)] : [])],
+    sources: [
+      { name: 'ESI: глобальний ринок PLEX', url: 'https://esi.evetech.net', at: plex?.at ?? null, freshness: plex ? 'fresh' : 'unknown' },
+      ...(goal.useWallet || goal.savedInWallet ? [esi('баланс і журнал гаманця', balanceAt)] : []),
+      ...(x.assetsAt ? [esi('майно (PLEX у ангарах)', x.assetsAt)] : []),
+    ],
+    warnings: p.warnings,
     missing: p.missing,
-    methodology: ['Потрібно = (PLEX за пакет − PLEX є) × ціна найдешевшого продажу PLEX. Є = відкладено + баланс (якщо увімкнено).', 'Темп = зміна балансу гаманця за останні 30 днів журналу / дні.'],
-    limitations: ['Темп минулого не гарантує майбутнього. Ціна PLEX змінюється.'],
-    request: 'Проаналізуй прогрес до Omega за звітом NEXORA. Оціни реалістичність строку, ризик зміни ціни PLEX і порадь, як швидше назбирати ISK з моїми поточними заняттями.',
-    payload: { goal, plex, progress: p },
+    methodology: [
+      'Докупити PLEX = PLEX за пакет − PLEX у сховищі (вручну) − PLEX у майні (ESI). Потрібно ISK = докупити × найдешевший продаж PLEX.',
+      'Є на Omega: якщо рахується весь гаманець, це баланс мінус торговий бюджет (за бажанням); відкладене в гаманці вже в балансі й не додається. Якщо гаманець не рахується, відкладене в гаманці береться не більше за баланс. Відкладене поза гаманцем додається окремо.',
+      'Темп = зміна балансу гаманця за останні 30 днів журналу / дні.',
+    ],
+    limitations: ['ESI не дає ні сховища PLEX, ні дати кінця Omega: обидва значення від гравця.', 'Темп минулого не гарантує майбутнього. Ціна PLEX змінюється.'],
+    request: 'Проаналізуй прогрес до Omega за звітом NEXORA. Оціни реалістичність строку, ризик зміни ціни PLEX і порадь, як швидше назбирати ISK з моїми поточними заняттями. Не рахуй ISK двічі: розбивка «є на Omega» вже це враховує.',
+    payload: { goal, plex, progress: p, omegaUntil: x.omegaUntil, plexInAssets: x.inAssets, tradingBudget: x.budget },
   };
 }

@@ -4,19 +4,21 @@ import type { Account, CharacterData, CloneState } from '../../core/capsuleer';
 import { sumIsk } from '../../core/finance';
 import { fmtAge, fmtDateTime, fmtPct, fmtPrice, fmtQty, plural } from '../../core/format';
 import { emptyOperation } from '../../core/operations';
-import { omegaProgress, PLEX_REGION_ID, PLEX_TYPE_ID } from '../../core/omega';
+import { omegaProgress, plexInAssets, PLEX_REGION_ID, PLEX_TYPE_ID } from '../../core/omega';
 import { competitionFor, FLAG_LABELS, summarizePortfolio, viewOrder, type Competition } from '../../core/portfolio';
 import { METHOD_LABELS, realizedBetween, reconcile, tradingDays } from '../../core/reconcile';
 import { groupsOf, isClientId, SCOPE_GROUPS } from '../../core/sso';
 import { balanceSeries, PERIOD_LABELS, periodRange, summarizeWallet, type PeriodId } from '../../core/wallet';
 import { regionOrders } from '../../data/character';
 import type { EsiOrder } from '../../core/types';
-import { clock, esi, loadPrices, marketStore, operationStore, sde, settingsStore, toast } from '../../state/app';
+import { budgetStore, clock, esi, loadPrices, marketStore, operationStore, sde, settingsStore, toast } from '../../state/app';
 import {
   accountsStore, activeStore, authProblem, autoSyncStore, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
 } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { RegisterExport } from '../AiExport';
+import { OmegaUntilField } from '../OmegaUntil';
+import { cloneSettings } from '../../state/pilot';
 import { assetsReport, omegaReport, portfolioReport, tradingReport, walletReport } from '../reports/capsuleer';
 import { Badge, Confirm, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat, cx } from '../components';
 
@@ -524,11 +526,14 @@ export function Omega() {
   const { data } = useActive();
   const goal = useStore(omegaStore);
   const now = useStore(clock);
+  const budget = useStore(budgetStore);
+  const { omegaUntil } = useStore(cloneSettings);
   const [plex, setPlex] = useState<{ ask: number | null; bid: number | null; at: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const set = (p: Partial<typeof goal>) => omegaStore.set((g) => ({ ...g, ...p }));
   const series = useMemo(() => (data?.journal ? balanceSeries(data.journal.value) : []), [data?.journal]);
-  const p = omegaProgress(goal, plex?.ask ?? null, data?.balance?.value ?? null, series, now);
+  const inAssets = plexInAssets(data?.assets?.value ?? null);
+  const p = omegaProgress(goal, { plexPrice: plex?.ask ?? null, balance: data?.balance?.value ?? null, tradingBudget: budget.budget, plexInAssets: inAssets, omegaUntil }, series, now);
   const loadPlex = async () => {
     setLoading(true);
     try {
@@ -544,14 +549,22 @@ export function Omega() {
   return (
     <>
       <h1>Ціль Omega</h1>
-      <RegisterExport spec={{ file: 'omega', build: () => omegaReport(goal, plex, p, data?.balance?.fetchedAt) }} />
+      <RegisterExport spec={{ file: 'omega', build: () => omegaReport(goal, plex, p, data?.balance?.fetchedAt, { inAssets, assetsAt: data?.assets?.fetchedAt ?? null, budget: budget.budget, omegaUntil }) }} />
       <div className="split">
-        <Panel title="Ціль">
-          <NumberInput label="PLEX за пакет Omega" value={goal.plexNeeded ?? 0} whole onChange={(v) => set({ plexNeeded: v > 0 ? v : null })} />
-          <small className="dim">Ціну пакета в PLEX дивіться в магазині NES у грі: вона залежить від строку й акцій, тому NEXORA її не вгадує.</small>
-          <NumberInput label="PLEX уже є" value={goal.plexOwned} whole onChange={(v) => set({ plexOwned: v })} />
-          <NumberInput label="Відкладено ISK" value={goal.saved} onChange={(v) => set({ saved: v })} suffix="ISK" />
-          <label><input type="checkbox" checked={goal.useWallet} onChange={(e) => set({ useWallet: e.target.checked })} /> Рахувати баланс гаманця активного персонажа</label>
+        <Panel title="Підписка">
+          <OmegaUntilField id="omega-until-goal" />
+          <NumberInput label="PLEX за пакет Omega" value={goal.plexNeeded ?? 0} whole onChange={(v) => set({ plexNeeded: v > 0 ? v : null })}
+            hint="Ціну пакета в PLEX дивіться в магазині NES у грі: вона залежить від строку й акцій, тому NEXORA її не вгадує." />
+          <NumberInput label="PLEX у сховищі (PLEX Vault)" value={goal.plexOwned} whole onChange={(v) => set({ plexOwned: v })}
+            hint="Введено вручну, не перевірено: ESI сховища PLEX не показує." />
+          <p className="dim">PLEX у майні персонажа (ESI): {inAssets === null ? 'майно не синхронізовано' : `${fmtQty(inAssets)} шт.`} Це предмети в ангарах, а не сховище.</p>
+        </Panel>
+        <Panel title="Гроші на Omega">
+          <NumberInput label="Відкладено ISK" value={goal.saved} onChange={(v) => set({ saved: v })} suffix="ISK" hint="Сума, яку ви подумки відклали на Omega." />
+          <label className="check"><input type="checkbox" checked={goal.savedInWallet} onChange={(e) => set({ savedInWallet: e.target.checked })} /> Ці ISK лежать у гаманці персонажа</label>
+          <label className="check"><input type="checkbox" checked={goal.useWallet} onChange={(e) => set({ useWallet: e.target.checked })} /> Рахувати весь баланс гаманця</label>
+          {goal.useWallet && <label className="check"><input type="checkbox" checked={goal.excludeTrading} onChange={(e) => set({ excludeTrading: e.target.checked })} /> Без торгового бюджету (<Isk v={budget.budget} /> ISK)</label>}
+          <small className="dim">Відкладені гроші в гаманці вже входять у баланс, тому двічі не рахуються. Торговий бюджет теж частина гаманця, а не окремі гроші.</small>
         </Panel>
         <Panel title="Ціна PLEX" side={plex ? <Source at={plex.at} what="Глобальний ринок PLEX" /> : undefined}>
           <dl className="stats">
@@ -564,15 +577,19 @@ export function Omega() {
       </div>
       <Panel title="Прогрес">
         {p.missing.map((m) => <p key={m} className="notice warn">{m}</p>)}
+        {p.warnings.map((m) => <p key={m} className="notice">{m}</p>)}
         <dl className="stats">
+          <Stat label="Пакет за ціною зараз" note="оцінка за ринком"><Isk v={p.renewalCost} /></Stat>
+          <Stat label="Докупити PLEX" note={`є: сховище ${fmtQty(goal.plexOwned)} (вручну) + майно ${inAssets === null ? '?' : fmtQty(inAssets)} (ESI)`}>{p.plexToBuy === null ? '—' : fmtQty(p.plexToBuy)}</Stat>
           <Stat label="Потрібно ISK"><Isk v={p.targetIsk} /></Stat>
-          <Stat label="Є"><Isk v={p.available} /></Stat>
+          <Stat label="Є на Omega" note="без подвійного рахунку"><Isk v={p.available} /></Stat>
           <Stat label="Залишилось"><Isk v={p.remaining} /></Stat>
           <Stat label="Прогрес">{p.share === null ? '—' : fmtPct(p.share * 100, 0)}</Stat>
           <Stat label="Темп за 30 днів" note="зміна балансу гаманця за день"><Isk v={p.dailyRate} signed /></Stat>
           <Stat label="Оцінка часу" note="якщо темп збережеться; це не обіцянка">{p.daysLeft === null ? 'невідомо' : p.daysLeft === 0 ? 'ціль досягнута' : `${Math.ceil(p.daysLeft)} дн.`}</Stat>
         </dl>
         {p.share !== null && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.share * 100)} aria-label="Прогрес Omega"><i style={{ width: `${p.share * 100}%` }} /><span>{fmtPct(p.share * 100, 0)}</span></div>}
+        {p.parts.length > 0 && <details><summary>З чого складається «Є на Omega»</summary><ul className="fit">{p.parts.map((x) => <li key={x.label}>{x.label}: <Isk v={x.value} signed /> ISK</li>)}</ul></details>}
       </Panel>
     </>
   );

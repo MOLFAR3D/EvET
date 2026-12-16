@@ -11,6 +11,7 @@ import { clock, sde, toast } from '../../state/app';
 import { accountsStore, activeStore, characterStore, setCloneState } from '../../state/capsuleer';
 import { cloneSettings, loadPilotData, MAX_PLANS, pilotDataError, pilotDataStore, pilotName, type CloneMode } from '../../state/pilot';
 import { useStore } from '../../state/store';
+import { OmegaUntilField } from '../OmegaUntil';
 import { RegisterExport } from '../AiExport';
 import { cloneReport } from '../reports/clone';
 import { Badge, Confirm, Empty, ItemSearch, Panel, Segmented, Select, Stat, cx } from '../components';
@@ -22,7 +23,6 @@ const VERDICT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'dim']> = {
 const MODES: readonly (readonly [CloneMode, string])[] = [['capsuleer', 'Капсулір'], ['expert', 'Експерт']];
 const STATES: readonly (readonly [CloneState, string])[] = [['unknown', 'Не вказано'], ['omega', 'Omega'], ['alpha', 'Alpha']];
 const minutes = (m: number | null) => (m === null ? '—' : m <= 0 ? '0' : fmtDuration(m * 60_000));
-const dayInput = (ms: number | null) => (ms === null ? '' : new Date(ms).toISOString().slice(0, 10));
 
 export function Clone() {
   const accounts = useStore(accountsStore);
@@ -80,15 +80,7 @@ function CloneBody({ pd, name, characterId, declared, rows, overview, data, expe
           <Segmented label={`Стан клону ${name}`} value={declared} options={STATES} onChange={(v) => setCloneState(characterId, v)} />
           <small className="dim">ESI не повідомляє, Alpha чи Omega. Вкажіть самі.</small>
           {o.looksAlpha && declared !== 'alpha' && <p className="notice warn">Активні рівні {o.inactiveNow} {plural(o.inactiveNow, 'навички', 'навичок', 'навичок')} стоять рівно на межі Alpha. Схоже, на момент синхронізації клон був Alpha. Це ознака, а не факт.</p>}
-          <div className="field">
-            <label htmlFor="omega-until">Кінець Omega (вводите самі)</label>
-            <input id="omega-until" type="date" value={dayInput(omegaUntil)} onChange={(e) => {
-              const t = e.target.value ? Date.parse(`${e.target.value}T11:00:00Z`) : NaN;
-              cloneSettings.set((s) => ({ ...s, omegaUntil: Number.isFinite(t) ? t : null }));
-            }} />
-            <small className="dim">Дату видно в грі та на сторінці облікового запису. Час береться 11:00 UTC, коли в грі техобслуговування.</small>
-          </div>
-          {omegaUntil !== null && <p className={cx(omegaUntil <= now && 'warn')}>{omegaUntil <= now ? 'Дата вже минула.' : `Лишилося ${fmtDuration(omegaUntil - now)}`}</p>}
+          <OmegaUntilField id="omega-until" />
         </Panel>
         <Panel title="Очки навичок">
           <dl className="stats">

@@ -21,7 +21,7 @@ import {
   ALPHA_LIMITS, GAS_MODULES, ICE_MODULES, ICE_UPGRADES, iceModulesFor, iceYield, moduleSlots, oreModulesFor, GAS_SKILL, GASES, gasModulesFor, gasYield, MINING_IMPLANTS, MINING_RIGS, MINING_SHIPS, MINING_UPGRADES, ORE_KIND_LABELS, ORE_KINDS, ORE_MODULES, ORES, oreYield, planSite,
   type GasKind, type MiningShip, type OreKind, type Resource,
 } from '../src/core/mining';
-import { omegaProgress, PLEX_REGION_ID, PLEX_TYPE_ID } from '../src/core/omega';
+import { omegaProgress, plexInAssets, PLEX_REGION_ID, PLEX_TYPE_ID } from '../src/core/omega';
 import { OPERATION_KINDS, OPERATION_LABELS, operationResult, summarizeOperations } from '../src/core/operations';
 import { parseItemList } from '../src/core/parseList';
 import { competitionFor, summarizePortfolio, viewOrder } from '../src/core/portfolio';
@@ -385,7 +385,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
     const r = await d.market.esi.get<EsiOrder[]>(`/markets/${PLEX_REGION_ID}/orders?type_id=${PLEX_TYPE_ID}&order_type=sell`);
     const ask = (r.data ?? []).reduce<number | null>((m, o) => (m === null || o.price < m ? o.price : m), null);
     const x = character(c).data;
-    return { meta: snapMeta({ plexSource: 'ESI global PLEX market', plexGeneratedAt: iso(r.lastModified), note: 'The time estimate assumes the last 30 days of wallet growth continue. It is not a promise.' }), goal, plexPrice: ask, ...omegaProgress(goal, ask, x.balance?.value ?? null, x.journal ? balanceSeries(x.journal.value) : [], now()) };
+    return { meta: snapMeta({ plexSource: 'ESI global PLEX market', plexGeneratedAt: iso(r.lastModified), note: 'The time estimate assumes the last 30 days of wallet growth continue. It is not a promise.' }), goal, plexPrice: ask, ...omegaProgress(goal, { plexPrice: ask, balance: x.balance?.value ?? null, tradingBudget: snapshot().settings.budget, plexInAssets: plexInAssets(x.assets?.value ?? null), omegaUntil: null }, x.journal ? balanceSeries(x.journal.value) : [], now()) };
   }, true);
 
   // ---------- market intelligence
