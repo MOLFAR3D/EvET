@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactElement, type ReactNode } from 'react';
 import { sumIsk } from '../../core/finance';
 import { GASES, ORES, priceIds } from '../../core/mining';
 import { OPERATION_LABELS, operationResult, summarizeOperations } from '../../core/operations';
@@ -8,22 +8,40 @@ import { DEFAULT_SETTINGS } from '../../core/settings';
 import { fmtAge, fmtDateTime, fmtPct, fmtQty, plural } from '../../core/format';
 import { summarizeJournal } from '../../core/journal';
 import {
-  apiStatus, basketStore, checkApi, clock, discovery, discoveryRunning, go, journalStore, marketStore, operationStore, queueStore, recentStore, sde, tradeSettingsStore, budgetStore, showCached, snapshotInfo, startDiscovery, useAnalyses, useOpportunities,
+  apiStatus, basketStore, checkApi, clock, discovery, discoveryRunning, journalStore, marketStore, operationStore, queueStore, recentStore, sde, tradeSettingsStore, budgetStore, showCached, snapshotInfo, useAnalyses, useOpportunities,
 } from '../../state/app';
-import { accountsStore, activeStore, characterStore, omegaStore } from '../../state/capsuleer';
+import { accountsStore, activeStore, characterStore } from '../../state/capsuleer';
+import { useLedger } from '../../state/ledger';
+import { CONFIDENCE_LABELS, tradingBetween } from '../../core/ledger';
 import { localStore, useStore } from '../../state/store';
 import { resourceRows } from './Mining';
 import { Empty, FreshBadge, Isk, ItemLink, Panel, RiskBadge, ScoreBar, Stat, RoiTerm } from '../components';
 import { ActionButtons } from '../ResultsTable';
+import { Brief } from './Brief';
 
 const SECTIONS = [
-  ['pilot', 'Пілот'], ['orders', 'Мої ордери'], ['omega', 'Ціль Omega'], ['capital', 'Капітал і план'], ['best', 'Ринкові можливості'],
+  ['pilot', 'Пілот'], ['orders', 'Мої ордери'], ['capital', 'Капітал і план'], ['best', 'Ринкові можливості'],
   ['mining', 'Руда й газ'], ['industry', 'Промисловість'], ['operations', 'Журнал операцій'], ['recent', 'Нещодавні предмети'], ['data', 'Дані'],
 ] as const;
 type SectionId = (typeof SECTIONS)[number][0];
 const IDS = SECTIONS.map(([id]) => id) as readonly string[];
 /** Sections the player switched off. Anything unknown in storage is dropped. */
 const hiddenStore = localStore<SectionId[]>('nexora.dashboard', (v) => (Array.isArray(v) ? v.filter((x): x is SectionId => IDS.includes(x as string)) : []));
+/** Order the player gave the sections. Missing ones keep their default place at the end. */
+const orderStore = localStore<SectionId[]>('nexora.dashboard.order', (v) => {
+  const given = Array.isArray(v) ? v.filter((x, i): x is SectionId => IDS.includes(x as string) && v.indexOf(x) === i) : [];
+  return [...given, ...(IDS as SectionId[]).filter((id) => !given.includes(id))];
+});
+const move = (id: SectionId, by: -1 | 1) => orderStore.set((o) => {
+  const i = o.indexOf(id);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= o.length) return o;
+  const next = [...o];
+  [next[i], next[j]] = [next[j]!, next[i]!];
+  return next;
+});
+/** Panel keys that belong to a section other than their own name. */
+const PANEL_SECTION: Record<string, SectionId> = { plan: 'capital' };
 const toggleSection = (id: SectionId) => hiddenStore.set((h) => (h.includes(id) ? h.filter((x) => x !== id) : [...h, id]));
 
 /** Time of the last snapshot saved for Neural Link, read from its settings and checked. */
@@ -38,34 +56,31 @@ function lastSnapshot(): number | null {
 
 export function Overview() {
   const hidden = useStore(hiddenStore);
+  const order = useStore(orderStore);
   const on = (id: SectionId) => !hidden.includes(id);
+  const panels = [...usePersonal(on), ...useMarket(on), ...useActivity(on)] as ReactElement[];
+  const sectionOf = (p: ReactElement) => PANEL_SECTION[String(p.key)] ?? (String(p.key) as SectionId);
+  const sorted = [...panels].sort((a, b) => order.indexOf(sectionOf(a)) - order.indexOf(sectionOf(b)));
+  const label = (id: SectionId) => SECTIONS.find(([k]) => k === id)![1];
   return (
     <>
       <h1>Командний центр</h1>
-      <QuickActions />
+      <Brief />
       <details className="facility dash-config">
         <summary>Розділи центру: показано {SECTIONS.length - hidden.length} з {SECTIONS.length}</summary>
-        <div className="chips" role="group" aria-label="Розділи командного центру">
-          {SECTIONS.map(([id, label]) => <button key={id} type="button" aria-pressed={on(id)} onClick={() => toggleSection(id)}>{label}</button>)}
-        </div>
+        <p className="dim">Верхні картки (гроші, Omega, діяльність, цикли) показуються завжди. Нижче розділи можна вимкнути й переставити.</p>
+        <ol className="dash-order">
+          {order.map((id, i) => (
+            <li key={id}>
+              <label><input type="checkbox" checked={on(id)} onChange={() => toggleSection(id)} /> {label(id)}</label>
+              <button type="button" className="link" disabled={i === 0} aria-label={`${label(id)}: вище`} onClick={() => move(id, -1)}>↑</button>
+              <button type="button" className="link" disabled={i === order.length - 1} aria-label={`${label(id)}: нижче`} onClick={() => move(id, 1)}>↓</button>
+            </li>
+          ))}
+        </ol>
       </details>
-      <Personal on={on} />
-      <Market on={on} />
-      <Activity on={on} />
+      <div className="dash-grid">{sorted}</div>
     </>
-  );
-}
-
-function QuickActions() {
-  const d = useStore(discovery);
-  const running = discoveryRunning(d);
-  return (
-    <div className="quick">
-      <button type="button" className="btn primary" disabled={running} onClick={() => { go('discover'); void startDiscovery(); }}>{running ? 'Пошук триває' : 'Знайти можливості'}</button>
-      <a className="btn" href="#/scanner">Сканувати ринок</a>
-      <a className="btn" href="#/basket">Відкрити торговий кошик</a>
-      <a className="btn" href="#/orders">Генерувати ордери</a>
-    </div>
   );
 }
 
@@ -77,11 +92,10 @@ function useCharacter() {
   return { acc, data: acc ? all[acc.characterId] ?? null : null };
 }
 
-function Personal({ on }: { on: (id: SectionId) => boolean }) {
+function usePersonal(on: (id: SectionId) => boolean): ReactNode[] {
   const { acc, data } = useCharacter();
   const now = useStore(clock);
   const s = useStore(tradeSettingsStore);
-  const goal = useStore(omegaStore);
   const views = useMemo(() => (data?.orders ? data.orders.value.map((o) => viewOrder(o, now, null, s.fees, null)) : null), [data?.orders, now, s.fees]);
   const port = views ? summarizePortfolio(views) : null;
   const expiring = views?.filter((v) => v.flags.includes('expiring')).length ?? 0;
@@ -90,8 +104,8 @@ function Personal({ on }: { on: (id: SectionId) => boolean }) {
     <Panel key="pilot" title="Пілот" side={<a className="link" href="#/pilot">Профіль</a>}>
       {!acc ? <Empty><p>Персонажа не підключено.</p><p><a href="#/pilot">Увійти через EVE SSO</a>, лише читання.</p></Empty> : (
         <dl className="stats">
-          <Stat label="Персонаж" note={data?.info ? `синхр. ${fmtAge(now - data.info.fetchedAt)} тому` : 'ще не синхронізовано'}>{acc.name}</Stat>
-          <Stat label="Гаманець" note={data?.balance ? `ESI, ${fmtAge(now - data.balance.fetchedAt)} тому` : 'немає дозволу або синхронізації'}><Isk v={data?.balance?.value ?? null} /></Stat>
+          <Stat label="Персонаж" note={data?.info ? `синхр. ${fmtAge(now - data.info.fetchedAt)}` : 'ще не синхронізовано'}>{acc.name}</Stat>
+          <Stat label="Гаманець" note={data?.balance ? `ESI, ${fmtAge(now - data.balance.fetchedAt)}` : 'немає дозволу або синхронізації'}><Isk v={data?.balance?.value ?? null} /></Stat>
           <Stat label="Гаманець + ордери" note="ескроу й ордери продажу за ціною ордера; майно на сторінці «Майно»"><Isk v={data?.balance && port ? sumIsk([data.balance.value, port.exposure]) : null} /></Stat>
           <Stat label="Очок навичок" note={acc.cloneState === 'unknown' ? 'стан клона не вказано' : `клон: ${acc.cloneState}, вказано вручну`}>{data?.skills ? fmtQty(data.skills.value.totalSp) : '—'}</Stat>
         </dl>
@@ -109,21 +123,10 @@ function Personal({ on }: { on: (id: SectionId) => boolean }) {
       )}
     </Panel>,
   );
-  if (on('omega')) panels.push(
-    <Panel key="omega" title="Ціль Omega" side={<a className="link" href="#/omega">Відкрити</a>}>
-      {goal.plexNeeded === null ? <Empty>Ціль не задано. Скільки PLEX коштує пакет, видно в магазині NES у грі.</Empty> : (
-        <dl className="stats">
-          <Stat label="Потрібно PLEX" note={`уже є ${fmtQty(goal.plexOwned)}`}>{fmtQty(Math.max(0, goal.plexNeeded - goal.plexOwned))}</Stat>
-          <Stat label="Відкладено" note={goal.useWallet ? 'разом з гаманцем' : 'без гаманця'}><Isk v={sumIsk([goal.saved, goal.useWallet ? data?.balance?.value ?? null : null])} /></Stat>
-          <Stat label="Прогрес" note="ціну PLEX оновлює сторінка Omega">на сторінці Omega</Stat>
-        </dl>
-      )}
-    </Panel>,
-  );
-  return panels.length ? <div className="split dash">{panels}</div> : null;
+  return panels;
 }
 
-function Activity({ on }: { on: (id: SectionId) => boolean }) {
+function useActivity(on: (id: SectionId) => boolean): ReactNode[] {
   const { data } = useCharacter();
   const now = useStore(clock);
   const ops = useStore(operationStore);
@@ -156,7 +159,7 @@ function Activity({ on }: { on: (id: SectionId) => boolean }) {
           <Stat label="Триває робіт">{running.length}</Stat>
           <Stat label="Готово до видачі" tone={ready.length ? 'pos' : undefined}>{ready.length}</Stat>
           <Stat label="Найближче завершення" note={next ? fmtDateTime(next) : undefined}>{next ? fmtAge(next - now) : '—'}</Stat>
-          <Stat label="Синхронізовано">{data?.jobs ? `${fmtAge(now - data.jobs.fetchedAt)} тому` : '—'}</Stat>
+          <Stat label="Синхронізовано">{data?.jobs ? `${fmtAge(now - data.jobs.fetchedAt)}` : '—'}</Stat>
         </dl>
       )}
     </Panel>,
@@ -171,10 +174,10 @@ function Activity({ on }: { on: (id: SectionId) => boolean }) {
       )}
     </Panel>,
   );
-  return panels.length ? <div className="split dash">{panels}</div> : null;
+  return panels;
 }
 
-function Market({ on }: { on: (id: SectionId) => boolean }) {
+function useMarket(on: (id: SectionId) => boolean): ReactNode[] {
   const s = useStore(tradeSettingsStore);
   const basket = useStore(basketStore);
   const queue = useStore(queueStore);
@@ -192,13 +195,14 @@ function Market({ on }: { on: (id: SectionId) => boolean }) {
   const openOrders = queue.filter((o) => o.status === 'planned' || o.status === 'placed' || o.status === 'partial').length;
   const running = discoveryRunning(d);
   const { acc, data: cdata } = useCharacter();
+  const built = useLedger(cdata);
+  const realized = useMemo(() => (built ? tradingBetween(built.ledger, now - 30 * 86_400_000, now + 1) : null), [built, Math.floor(now / 60_000)]);
   const snap = lastSnapshot();
   const b = useStore(budgetStore);
   const note = (k: 'totalCapital' | 'budget') => (s[k] === DEFAULT_SETTINGS[k] ? 'типове, введіть своє' : 'введено вручну');
-  return (
-    <>
-      {on('capital') && <div className="split">
-        <Panel title="Капітал" side={<a className="link" href="#/settings">Змінити</a>}>
+  const panels: ReactNode[] = [];
+  if (on('capital')) panels.push(
+        <Panel key="capital" title="Капітал" side={<a className="link" href="#/settings">Змінити</a>}>
           <dl className="stats">
             <Stat label="Загальний капітал" note={note('totalCapital')}><Isk v={s.totalCapital} /></Stat>
             <Stat label="Торговий бюджет" note={b.source === 'user' ? note('budget') : b.source === 'wallet' ? 'з гаманця персонажа' : 'гаманець невідомий, взято введене'}><Isk v={s.budget} /></Stat>
@@ -206,17 +210,18 @@ function Market({ on }: { on: (id: SectionId) => boolean }) {
             <Stat label="Залишок бюджету" tone={t.remaining < 0 ? 'neg' : undefined}><Isk v={t.remaining} /></Stat>
           </dl>
           <p className="dim">{b.source === 'wallet' ? b.note : 'Загальний капітал ви вводите самі. Бюджет може рахуватися від гаманця персонажа: див. налаштування.'}</p>
-        </Panel>
-        <Panel title="План і результат">
+        </Panel>,
+        <Panel key="plan" title="План і результат">
           <dl className="stats">
             <Stat label="Предметів у кошику" note={<a href="#/basket">кошик</a>}>{basket.length}</Stat>
             <Stat label="Відкритих ордерів у черзі" note={<a href="#/orders">генератор</a>}>{openOrders}</Stat>
             <Stat label="Потенційний прибуток" note={`ROI портфеля ${fmtPct(t.roi)}`}><Isk v={t.netProfit} signed /></Stat>
-            <Stat label="Реалізований прибуток" note={j.roi === null ? 'угод ще немає' : `ROI ${fmtPct(j.roi)}, з журналу`}><Isk v={j.realized} signed /></Stat>
+            {built ? <Stat label="Реалізовано торгівлею, 30 днів" note={realized ? `з гаманця, ${CONFIDENCE_LABELS[realized.confidence]}` : 'продажів зареєстрованої торгівлі немає'}><Isk v={realized?.net ?? null} signed /></Stat>
+              : <Stat label="Реалізований прибуток" note={j.roi === null ? 'угод ще немає' : `ROI ${fmtPct(j.roi)}, із записів журналу`}><Isk v={j.realized} signed /></Stat>}
           </dl>
-        </Panel>
-      </div>}
-      {on('best') && <Panel title="Найкращі можливості" side={<a className="link" href="#/discover">Усі</a>}>
+        </Panel>,
+  );
+  if (on('best')) panels.push(<Panel key="best" className="span-all" title="Найкращі можливості" side={<a className="link" href="#/discover">Усі</a>}>
         {best.length ? (
           <div className="table-scroll">
             <table className="grid">
@@ -230,24 +235,21 @@ function Market({ on }: { on: (id: SectionId) => boolean }) {
             </table>
           </div>
         ) : <Empty>{running ? 'Пошук триває, результати з\'являться тут.' : 'Результатів ще немає. Запустіть пошук можливостей.'}</Empty>}
-      </Panel>}
-      <div className="split">
-        {on('recent') && <Panel title="Нещодавно проаналізовані">
+      </Panel>);
+  if (on('recent')) panels.push(<Panel key="recent" title="Нещодавно проаналізовані">
           {recent.size ? <ul className="recent">{[...recent.values()].map((a) => <li key={a.typeId}><ItemLink id={a.typeId} name={sde().name(a.typeId)} /><span className={(a.rec.trade?.netRoi ?? 0) > 0 ? 'pos num' : 'neg num'}>{fmtPct(a.rec.trade?.netRoi)}</span><ScoreBar v={a.score.total} /></li>)}</ul> : <Empty>Тут з'являться предмети зі сканера та детального аналізу.</Empty>}
-        </Panel>}
-        {on('data') && <Panel title="Дані" side={<button type="button" className="link" onClick={() => void checkApi()}>Перевірити ESI</button>}>
+        </Panel>);
+  if (on('data')) panels.push(<Panel key="data" title="Дані" side={<button type="button" className="link" onClick={() => void checkApi()}>Перевірити ESI</button>}>
           <dl className="lines">
             <div><dt>ESI</dt><dd className={api.state === 'online' ? 'pos' : api.state === 'offline' ? 'neg' : ''}>{api.text}</dd></div>
             <div><dt>Знімок ринку</dt><dd>{info ? `${fmtQty(info.orders)} ордерів, ${fmtAge(now - info.lastModified)}` : 'ще не завантажено'}</dd></div>
             {info && <div><dt>Створено ESI</dt><dd>{fmtDateTime(info.lastModified)}</dd></div>}
             <div><dt>Журнал</dt><dd>{j.counts.active} {plural(j.counts.active, 'активна угода', 'активні угоди', 'активних угод')}, {j.counts.completed} завершено</dd></div>
             <div><dt>Довідник предметів</dt><dd>{fmtQty(sde().types.size)} предметів, {fmtDateTime(Date.parse(sde().builtAt))}</dd></div>
-            <div><dt>Персонаж</dt><dd>{acc ? (cdata?.info ? `${acc.name}, синхронізовано ${fmtAge(now - cdata.info.fetchedAt)} тому` : `${acc.name}, ще не синхронізовано`) : 'не підключено'}</dd></div>
-            <div><dt>Neural Link</dt><dd>{snap ? `знімок збережено ${fmtAge(now - snap)} тому` : 'знімок не зберігався'}. Чи працює сервер, браузер не бачить: він на вашому комп'ютері.</dd></div>
+            <div><dt>Персонаж</dt><dd>{acc ? (cdata?.info ? `${acc.name}, синхронізовано ${fmtAge(now - cdata.info.fetchedAt)}` : `${acc.name}, ще не синхронізовано`) : 'не підключено'}</dd></div>
+            <div><dt>Neural Link</dt><dd>{snap ? `знімок збережено ${fmtAge(now - snap)}` : 'знімок не зберігався'}. Чи працює сервер, браузер не бачить: він на вашому комп'ютері.</dd></div>
             <div><dt>Мережа</dt><dd className={navigator.onLine ? undefined : 'neg'}>{navigator.onLine ? 'є' : 'немає: показано збережені дані з їхнім віком'}</dd></div>
           </dl>
-        </Panel>}
-      </div>
-    </>
-  );
+        </Panel>);
+  return panels;
 }

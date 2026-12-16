@@ -13,7 +13,7 @@ import { regionOrders } from '../../data/character';
 import type { EsiOrder } from '../../core/types';
 import { budgetStore, clock, esi, loadPrices, marketStore, sde, settingsStore, toast } from '../../state/app';
 import {
-  accountsStore, activeStore, authProblem, autoSyncStore, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
+  accountsStore, activeStore, authProblem, autoSyncStore, builtInClientId, characterStore, clientId, costMethodStore, login, logout, omegaStore, plexPriceStore, redirectUri, setCloneState, ssoPrefs, syncCharacter, syncState,
 } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
 import { RegisterExport } from '../AiExport';
@@ -490,6 +490,7 @@ export function Omega() {
       const sells = r.orders.filter((o) => !o.is_buy_order).map((o) => o.price);
       const buys = r.orders.filter((o) => o.is_buy_order).map((o) => o.price);
       setPlex({ ask: sells.length ? Math.min(...sells) : null, bid: buys.length ? Math.max(...buys) : null, at: r.fetchedAt });
+      if (sells.length) plexPriceStore.set({ ask: Math.min(...sells), at: r.fetchedAt });
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error');
     }

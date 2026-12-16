@@ -32,6 +32,11 @@ export const ssoPrefs = localStore<SsoPrefs>('nexora.sso', (v) => {
   };
 });
 export const costMethodStore = localStore<CostMethod>('nexora.costMethod', (v) => (v === 'wac' ? 'wac' : 'fifo'));
+/** Last PLEX price the Omega page loaded, shown elsewhere with its age. Never refreshed by itself. */
+export const plexPriceStore = localStore<{ ask: number; at: number } | null>('nexora.plexPrice', (v) => {
+  const r = v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+  return r && typeof r.ask === 'number' && r.ask > 0 && Number.isFinite(r.ask) && typeof r.at === 'number' && Number.isFinite(r.at) ? { ask: r.ask, at: r.at } : null;
+});
 export const omegaStore = localStore<OmegaGoal>('nexora.omega', (v) => (v ? readGoal(v) : DEFAULT_GOAL));
 
 /** The published site has its Client ID built in. The player may use an own application instead. */
