@@ -13,7 +13,7 @@ import { fact, num } from '../../core/report';
 import { fitFacts, marketFacts, marketSources, MINING_LIMITS, MINING_METHOD, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { activeShip, characterStore } from '../../state/capsuleer';
 import { useStore } from '../../state/store';
-import { Badge, Empty, ItemLink, LiquidityBadge, NumberInput, Panel, Progress, Select, Stat } from '../components';
+import { Badge, Empty, ExpertOnly, ItemLink, LiquidityBadge, ModeSwitch, NumberInput, Panel, Progress, Select, Stat } from '../components';
 import { Sources } from '../intel';
 
 export interface ResourceRow {
@@ -186,10 +186,12 @@ function FitPanel({ fit, ice }: { fit: ReturnType<typeof useFit>; ice: boolean }
       {currentFit && currentFit.id !== ship.id && <p className="dim">Зараз пілот у {currentFit.name} ({current!.name}). <button type="button" className="btn small" onClick={() => set({ shipId: currentFit.id, count: null })}>Рахувати для нього</button></p>}
       {!module && <p className="notice warn">{ship.name} не має місць для {ice ? 'інструментів льоду' : 'цих модулів'}.</p>}
       <p className="dim">{isBarge(ship) ? `Баржі й ексгумери ставлять ${ice ? 'Ice Harvester' : 'strip miner'} у верхні слоти: їх ${ship.highSlots}.` : `Модулі стоять на турелях: їх ${ship.turrets}.`} Бонуси корабля, імплантів і ригів взято з SDE.</p>
-      <div className="chips" role="group" aria-label={ice ? 'Ice Harvester Upgrade' : 'Mining Laser Upgrade'}>
-        {upgrades.map((u) => <button key={u.id} type="button" aria-pressed={chosen.includes(u.id)} onClick={() => toggle(u.id)}>{u.name} {ice ? '−' : '+'}{u.bonus}%</button>)}
-      </div>
-      <PilotFields names={names} kind={ice ? 'ice' : 'ore'} ship={ship} pilot={pilot} />
+      <ExpertOnly page="ore" what="Покращення в нижніх слотах" changed={chosen.length > 0} summary={`Покращень ${chosen.length}`}>
+        <div className="chips" role="group" aria-label={ice ? 'Ice Harvester Upgrade' : 'Mining Laser Upgrade'}>
+          {upgrades.map((u) => <button key={u.id} type="button" aria-pressed={chosen.includes(u.id)} onClick={() => toggle(u.id)}>{u.name} {ice ? '−' : '+'}{u.bonus}%</button>)}
+        </div>
+      </ExpertOnly>
+      <PilotFields page="ore" names={names} kind={ice ? 'ice' : 'ore'} ship={ship} pilot={pilot} />
       {y && (
         <dl className="stats">
           {ore && <Stat label="За цикл одного модуля" note={`цикл ${fmtQty(Math.round(ore.cycle * 10) / 10)} с`}>{fmtQty(Math.round(ore.perCycle * 10) / 10)} м³</Stat>}
@@ -249,6 +251,7 @@ export function Ore() {
     <>
       <div className="page-head">
         <div><h1>Руда</h1><p>Спершу корабель і навички пілота, далі скільки дає кожна руда за годину саме з цим налаштуванням.</p></div>
+        <ModeSwitch page="ore" />
       </div>
       <FitPanel fit={fit} ice={ice} />
       <ResourceTable<OreKind> owner="ore" list={ORES} kinds={ORE_KINDS} labels={ORE_KIND_LABELS} kind={p.oreKind} setKind={(oreKind) => miningStore.set((x) => ({ ...x, oreKind }))} m3PerHour={fit.y && fit.y.perHour > 0 ? fit.y.perHour : null} />

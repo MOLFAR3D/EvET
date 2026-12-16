@@ -16,6 +16,8 @@ import { createStore, localStore, useStore } from '../../state/store';
 import { Badge, Empty, Isk, NumberInput, Panel, Segmented, Select, SubNav } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
 import { Loot } from './Loot';
+import { usePageExport } from '../AiExport';
+import { explorationReport } from '../reports/exploration';
 
 const TABS = [
   ['signatures', 'Сигнатури'], ['sites', 'Relic і data'], ['wormholes', 'Червоточини'], ['hacking', 'Злом'], ['survival', 'Виживання'], ['loot', 'Оцінка здобичі'],
@@ -31,6 +33,7 @@ export function Exploration({ arg }: { arg: string }) {
   const q = useStore(refQuery);
   const flying = useStore(inFlightStore);
   const searching = q.trim().length > 1;
+  usePageExport({ file: 'exploration', build: () => buildExport(q) });
   return (
     <div className={flying ? 'explore flying' : 'explore'}>
       <div className="page-head">
@@ -145,6 +148,29 @@ function SiteFacts({ s }: { s: Site }) {
 }
 
 const SKILLS = ['Hacking', 'Archaeology'] as const;
+
+/** Same inputs as the cards and the sortie panel, read at the moment of export. */
+function buildExport(q: string) {
+  const r = searchReference(q);
+  const ship = activeShip();
+  const skills = activeSkillLevels(SKILLS, pilotName);
+  const v = virus.get();
+  const a = ANALYZERS[v.analyzer]!;
+  const level = skills ? Math.max(skills.levels.Hacking ?? 0, skills.levels.Archaeology ?? 0) : v.skill;
+  const bonus = ship ? (T1_HACKERS.has(ship.name) ? HACK_SHIPS[0].bonus : ADVANCED_HACKERS.has(ship.name) ? HACK_SHIPS[1].bonus : 0) : v.ship;
+  const out = virusOf(a.coherence, a.strength, level, bonus, v.rigs);
+  const acc = accountsStore.get().find((x) => x.characterId === activeStore.get()) ?? null;
+  return explorationReport({
+    query: q,
+    sites: r.sites,
+    wormholes: r.wormholes,
+    ship: ship ? { name: ship.name, path: sde().groupPath(ship.typeId), at: ship.at } : null,
+    cloneState: acc?.cloneState ?? null,
+    virus: { analyzer: a.name, coherence: out.coherence, strength: out.strength, skill: level, skillFromEsi: !!skills },
+    checklist: { done: surviveStore.get().length, all: SURVIVAL.reduce((n, g) => n + g.items.length, 0) },
+    mine: summarizeOperations(operationStore.get()).kinds.find((k) => k.kind === 'exploration') ?? null,
+  });
+}
 
 function Expedition() {
   useStore(characterStore);

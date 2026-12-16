@@ -10,7 +10,7 @@ import { usePageExport } from '../AiExport';
 import { fact, isk, num } from '../../core/report';
 import { fitFacts, marketFacts, marketSources, missingFromRows, pilotFacts, resourceTable, type Built } from '../reports/mining';
 import { useStore } from '../../state/store';
-import { Badge, Empty, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav } from '../components';
+import { Badge, Empty, ModeSwitch, NumberInput, Panel, Progress, Segmented, Select, Stat, SubNav } from '../components';
 import { Facts, RefRow, Sources, spacesText, ThreatBadge } from '../intel';
 import { resourceRows, ResourceTable } from './Mining';
 
@@ -58,6 +58,7 @@ export function Gas({ arg }: { arg: string }) {
     <>
       <div className="page-head">
         <div><h1>Газ</h1><p>Туманності k-space і резервуари червоточин: що в них, чим небезпечні, скільки дадуть за поточними цінами.</p></div>
+        {tab === 'calc' && <ModeSwitch page="gas" />}
       </div>
       <SubNav label="Розділи газу" items={TABS.map(([t, l]) => [`gas/${t}`, l] as const)} current={`gas/${tab}`} />
       {tab === 'sites' && <Sites />}
@@ -213,7 +214,7 @@ function Calculator() {
           <NumberInput label={`Скільки модулів${y ? `, можна до ${y.limit}` : ''}`} whole min={0} max={8} value={p.gasCount ?? y?.limit ?? 0} onChange={(n) => set({ gasCount: n })} />
           <Select label="Сайт" value={site.id} options={GAS_SITES.map((s) => [s.id, `${s.name} (${GAS_KIND_LABELS[s.kind]})`] as const)} onChange={(gasSiteId) => set({ gasSiteId })} />
         </div>
-        <PilotFields names={skillNames} kind="gas" ship={ship} pilot={pilot} />
+        <PilotFields page="gas" names={skillNames} kind="gas" ship={ship} pilot={pilot} />
         <p className="dim">Один газовий модуль на кожен рівень {GAS_SKILL}. Scoop ставиться в турель, Harvester лише на баржі.</p>
       </Panel>
       {!module || !y ? <Panel><Empty>{ship.name} не має місця для газових модулів.</Empty></Panel> : (

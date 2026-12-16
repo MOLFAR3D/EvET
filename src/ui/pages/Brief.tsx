@@ -15,6 +15,8 @@ import { localStore, useStore } from '../../state/store';
 import { sumIsk } from '../../core/finance';
 import { Badge, Isk } from '../components';
 import { NavIcon, type IconName } from '../icons';
+import { usePageExport } from '../AiExport';
+import { commandReport } from '../reports/command';
 
 const DAY = 86_400_000;
 
@@ -106,6 +108,13 @@ export function Brief() {
   const income = today ? sumIsk(today.lines.map((l) => l.income)) : null;
   const expenses = today ? sumIsk(today.lines.map((l) => l.expenses)) : null;
   const connected = acc !== null;
+  const omega = useOmega();
+  const noticeList = useNoticeList(built?.ledger ?? null, built?.inventory ?? null, data?.journal?.fetchedAt ?? null);
+  usePageExport({ file: 'command', build: () => commandReport({
+    balance: data?.balance ?? null, journalAt: data?.journal?.fetchedAt ?? null, today, month, income, expenses,
+    omega: omega.p, omegaUntil: omega.omegaUntil, plex: omega.plex, cloneState: acc?.cloneState ?? null, ledger: built?.ledger ?? null,
+    notices: noticeList.map((n) => (typeof n.text === 'string' ? n.text : '')).filter(Boolean),
+  }) });
   return (
     <>
       <header className="cc-head">
@@ -184,8 +193,8 @@ function Pilot() {
 }
 const fmtDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-function OmegaCard() {
-  const { acc, data } = useActive();
+function useOmega() {
+  const { data } = useActive();
   const goal = useStore(omegaStore);
   const now = useStore(clock);
   const budget = useStore(budgetStore);
@@ -193,6 +202,12 @@ function OmegaCard() {
   const plex = useStore(plexPriceStore);
   const series = useMemo(() => (data?.journal ? balanceSeries(data.journal.value) : []), [data?.journal]);
   const p = omegaProgress(goal, { plexPrice: plex?.ask ?? null, balance: data?.balance?.value ?? null, tradingBudget: budget.budget, plexInAssets: plexInAssets(data?.assets?.value ?? null), omegaUntil }, series, now);
+  return { p, goal, plex, omegaUntil, now };
+}
+
+function OmegaCard() {
+  const { acc } = useActive();
+  const { p, goal, plex, now } = useOmega();
   const left = p.omegaLeft;
   const days = left === null ? null : Math.ceil(left / DAY);
   const share = p.share === null ? null : Math.min(1, p.share);
@@ -282,17 +297,22 @@ function Trades({ ledger, connected }: { ledger: Ledger | null; connected: boole
 
 const NOTICE_ICON: Record<Notice['tone'], IconName> = { neg: 'warn', amber: 'warn', info: 'info', pos: 'ok' };
 
-function Notices({ ledger, inventory, syncedAt }: { ledger: Ledger | null; inventory: readonly InventoryRow[] | null; syncedAt: number | null }) {
+function useNoticeList(ledger: Ledger | null, inventory: readonly InventoryRow[] | null, syncedAt: number | null): Notice[] {
   const { acc } = useActive();
   const auth = useStore(authProblem);
   const now = useStore(clock);
   const { omegaUntil } = useStore(cloneSettings);
-  const closed = useStore(dismissedStore);
-  const all = notices({
+  return notices({
     auth, omegaLeft: omegaUntil === null ? null : omegaUntil - now, cloneState: acc?.cloneState ?? null, ledger,
     phantom: (inventory ?? []).filter((r) => r.status === 'phantom' && (r.unexplainedQty ?? 0) > 0).map((r) => ({ name: sde().name(r.typeId), qty: r.unexplainedQty! })),
     syncedAt: acc ? syncedAt : null,
   });
+}
+
+function Notices({ ledger, inventory, syncedAt }: { ledger: Ledger | null; inventory: readonly InventoryRow[] | null; syncedAt: number | null }) {
+  const now = useStore(clock);
+  const closed = useStore(dismissedStore);
+  const all = useNoticeList(ledger, inventory, syncedAt);
   const list = all.filter((n) => !(n.key in closed));
   const shown = list.slice(0, 5);
   return (

@@ -3,7 +3,7 @@ import { ALPHA_LIMITS, MINING_IMPLANTS, MINING_RIGS, type FitKind, type MiningSh
 import { clock, miningStore, sde, type MiningPrefs } from '../state/app';
 import { activeImplants, activeSkillLevels, autoSyncStore, characterStore } from '../state/capsuleer';
 import { useStore } from '../state/store';
-import { NumberInput, Select } from './components';
+import { ExpertOnly, NumberInput, Select } from './components';
 
 const set = (patch: Partial<MiningPrefs>) => miningStore.set((x) => ({ ...x, ...patch }));
 
@@ -45,7 +45,7 @@ export function pilotValues(names: readonly string[]): PilotValues {
 const slotsFor = (kind: FitKind) => [...new Set(MINING_IMPLANTS.filter((x) => x.kind === kind).map((x) => x.slot))].sort((a, b) => a - b);
 
 /** Skill levels, implants and rigs of the fit, with the switch between the character and manual values. */
-export function PilotFields({ names, kind, ship, pilot }: { names: readonly string[]; kind: FitKind; ship: MiningShip; pilot: PilotValues }) {
+export function PilotFields({ names, kind, ship, pilot, page }: { names: readonly string[]; kind: FitKind; ship: MiningShip; pilot: PilotValues; page: string }) {
   const p = useStore(miningStore);
   const now = useStore(clock);
   const auto = useStore(autoSyncStore);
@@ -69,6 +69,8 @@ export function PilotFields({ names, kind, ship, pilot }: { names: readonly stri
           <span className="dim">{linked ? 'Навички персонажа ще не синхронізовано або не надано дозвіл «Навички».' : 'Персонажа не підключено.'} Підключіть його на сторінці <a href="#/pilot">Пілот</a>, а поки значення вводяться вручну.</span>
         ) : <span className="dim">Значення вводяться вручну.</span>}
       </div>
+      <ExpertOnly page={page} what="Рівні навичок, імпланти й ріги" changed={!pilot.skillsFrom && (names.some((n) => p.skills[n] !== undefined && p.skills[n] !== (ALPHA_LIMITS[n] ?? 0)) || p.implants.length > 0 || p.rigs.length > 0)}
+        summary={`${pilot.skillsFrom ? 'Навички з персонажа' : 'Навички вручну'}, імплантів ${pilot.implants.filter((id) => MINING_IMPLANTS.find((x) => x.id === id)?.kind === kind).length}, ригів ${p.rigs.filter((id) => MINING_RIGS.some((r) => r.id === id && r.kind === kind && r.size === ship.rigSize)).length}`}>
       <div className="fields">
         {names.map((n) => (
           <NumberInput key={n} label={`${n}${ALPHA_LIMITS[n] !== undefined ? `, Alpha до ${ALPHA_LIMITS[n]}` : ''}`} whole min={0} max={5} value={pilot.level(n)} disabled={!!pilot.skillsFrom} onChange={(v) => set({ skills: { ...p.skills, [n]: v } })} />
@@ -96,6 +98,7 @@ export function PilotFields({ names, kind, ship, pilot }: { names: readonly stri
           </div>
         ) : <p className="dim">Для {ship.name} у SDE немає ригів, що змінюють {kind === 'ore' ? 'видобуток руди' : kind === 'ice' ? 'цикл льоду' : 'збір газу'}.</p>
       )}
+      </ExpertOnly>
     </>
   );
 }
