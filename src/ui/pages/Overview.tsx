@@ -64,7 +64,6 @@ export function Overview() {
   const label = (id: SectionId) => SECTIONS.find(([k]) => k === id)![1];
   return (
     <>
-      <h1>Командний центр</h1>
       <Brief />
       <details className="facility dash-config">
         <summary>Розділи центру: показано {SECTIONS.length - hidden.length} з {SECTIONS.length}</summary>

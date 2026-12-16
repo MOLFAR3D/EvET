@@ -60,4 +60,11 @@ describe('Command Center notifications', () => {
     const b = notices({ ...base, ledger: ledger([trade({ status: 'attention', attention: ['B'] })]) })[0]!.key;
     expect(a).not.toBe(b);
   });
+  it('reports unexplained inventory and the last sync time, sync last', () => {
+    const n = notices({ ...base, phantom: [{ name: 'Large Skill Injector', qty: 7 }], syncedAt: Date.UTC(2026, 11, 16, 9, 21) });
+    expect(n.map((x) => x.text)).toEqual(['Не знайдено в майні: 7 × Large Skill Injector (потребує пояснення)', 'Фінансова синхронізація завершена (ESI: 09:21 EVE)']);
+  });
+  it('shows no sync notice without a character or a sync', () => {
+    expect(notices({ ...base, syncedAt: null })).toEqual([]);
+  });
 });

@@ -2,18 +2,19 @@
 // Every figure comes from the existing engines (core/ledger, core/omega); nothing here calculates money.
 
 import { useMemo, type ReactNode } from 'react';
-import { ACTIVITY_LABELS, CONFIDENCE_HINTS, CONFIDENCE_LABELS, TRADE_STATUS_LABELS, REVENUE_ONLY, resultsByActivity, type Confidence, type Ledger, type TradeStatus, type LedgerNotes, type PeriodResult } from '../../core/ledger';
+import { ACTIVITY_LABELS, CONFIDENCE_HINTS, CONFIDENCE_LABELS, TRADE_STATUS_LABELS, REVENUE_ONLY, resultsByActivity, type Activity, type Confidence, type InventoryRow, type Ledger, type TradeStatus, type LedgerNotes, type PeriodResult } from '../../core/ledger';
 import type { WalletEntry } from '../../core/capsuleer';
 import { omegaProgress, plexInAssets } from '../../core/omega';
 import { balanceSeries, periodRange } from '../../core/wallet';
-import { fmtAge, fmtDateTime, fmtPct, fmtQty, plural } from '../../core/format';
-import { budgetStore, clock, go, ledgerNotesStore } from '../../state/app';
+import { fmtAge, fmtPct, fmtQty, fmtSigned, plural } from '../../core/format';
+import { budgetStore, clock, go, ledgerNotesStore, sde } from '../../state/app';
 import { accountsStore, activeStore, authProblem, characterStore, omegaStore, plexPriceStore } from '../../state/capsuleer';
 import { cloneSettings } from '../../state/pilot';
 import { useLedger } from '../../state/ledger';
 import { localStore, useStore } from '../../state/store';
 import { sumIsk } from '../../core/finance';
 import { Badge, Isk } from '../components';
+import { NavIcon, type IconName } from '../icons';
 
 const DAY = 86_400_000;
 
@@ -56,6 +57,7 @@ export interface Notice { key: string; tone: 'neg' | 'amber' | 'pos' | 'info'; t
 /** Notifications worth the player's attention, most urgent first. Pure: built from what is already known. */
 export function notices(x: {
   auth: string | null; omegaLeft: number | null; cloneState: string | null; ledger: Ledger | null;
+  phantom?: readonly { name: string; qty: number }[]; syncedAt?: number | null;
 }): Notice[] {
   const out: Notice[] = [];
   if (x.auth) out.push({ key: `auth:${x.auth}`, tone: 'neg', text: `Вхід EVE потребує оновлення: ${x.auth}`, href: '#/pilot', action: 'Увійти знову' });
@@ -71,38 +73,72 @@ export function notices(x: {
       else if (t.status === 'completed') out.push({ key: `completed:${t.key}`, tone: 'pos', text: `${t.tradeName}: цикл завершено, усе куплене продано.`, href: `#/journal/${t.experimentId}`, action: 'Результат' });
     }
   }
+  for (const p of x.phantom ?? []) out.push({ key: `phantom:${p.name}:${p.qty}`, tone: 'amber', text: `Не знайдено в майні: ${fmtQty(p.qty)} × ${p.name} (потребує пояснення)`, href: '#/wallet', action: 'Пояснити' });
+  if (x.syncedAt) out.push({ key: `sync:${x.syncedAt}`, tone: 'pos', text: `Фінансова синхронізація завершена (ESI: ${new Date(x.syncedAt).toISOString().slice(11, 16)} EVE)` });
   const rank = { neg: 0, amber: 1, info: 2, pos: 3 } as const;
   return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
 }
 
 // ---------- UI
 
+const ACTIVITY_ICON: Partial<Record<Activity, IconName>> = {
+  trading: 'trading', liquidation: 'loot', personal: 'expense', pve: 'bounty', missions: 'bounty', exploration: 'exploration', ore: 'ore', ice: 'ore', gas: 'gas',
+  manufacturing: 'manufacturing', planetary: 'planetary', reactions: 'reactions', plex: 'omega', insurance: 'assets',
+};
+const QUICK_ICON: Record<QuickId, IconName> = { item: 'search', trade: 'basket', signature: 'exploration', operation: 'plus', discover: 'discover', scanner: 'scanner', orders: 'orders' };
+const portrait = (id: number) => `https://images.evetech.net/characters/${id}/portrait?size=64`;
+
 export function Brief() {
   const { acc, data } = useActive();
   const now = useStore(clock);
   const notes = useStore(ledgerNotesStore);
   const built = useLedger(data);
+  const minute = Math.floor(now / 60_000);
   const today = useMemo(() => {
     if (!built || !data?.journal) return null;
     const { from, to } = periodRange('today', now);
     return resultsOf(built.ledger, data.journal.value, notes, from, to);
-  }, [built, data?.journal, notes, Math.floor(now / 60_000)]);
-  const week = useMemo(() => {
+  }, [built, data?.journal, notes, minute]);
+  const month = useMemo(() => {
     if (!built || !data?.journal) return null;
-    return resultsOf(built.ledger, data.journal.value, notes, now - 7 * DAY, now + 1);
-  }, [built, data?.journal, notes, Math.floor(now / 60_000)]);
+    return resultsOf(built.ledger, data.journal.value, notes, now - 30 * DAY, now + 1);
+  }, [built, data?.journal, notes, minute]);
+  const income = today ? sumIsk(today.lines.map((l) => l.income)) : null;
+  const expenses = today ? sumIsk(today.lines.map((l) => l.expenses)) : null;
+  const connected = acc !== null;
   return (
     <>
-      <Notices ledger={built?.ledger ?? null} />
-      <div className="brief">
-        <Money acc={acc !== null} balance={data?.balance ?? null} today={today} now={now} />
-        <OmegaCard />
+      <header className="cc-head">
+        <div>
+          <h1>Командний центр</h1>
+          <p className="dim">Стислий огляд вашої діяльності в Новому Едемі</p>
+        </div>
+        <Pilot />
+      </header>
+      {!connected ? (
+        <section className="card hero">
+          <p className="hero-empty">Персонажа не підключено. Гаманець, доходи й витрати з'являться після входу через EVE SSO, лише читання.</p>
+          <a className="btn primary" href="#/pilot">Підключити персонажа</a>
+        </section>
+      ) : (
+        <div className="kpis">
+          <Kpi icon="wallet" label="Гаманець" note={data?.balance ? `ESI, ${fmtAge(now - data.balance.fetchedAt)}` : 'немає дозволу або синхронізації'}><Isk v={data?.balance?.value ?? null} /></Kpi>
+          <Kpi icon="income" tone="pos" label="Дохід сьогодні" note={today ? 'з 00:00 EVE (UTC)' : 'журнал не синхронізовано'}><Isk v={income} signed /></Kpi>
+          <Kpi icon="expense" tone="neg" label="Витрати сьогодні" note={today ? 'з 00:00 EVE (UTC)' : 'журнал не синхронізовано'}><Isk v={expenses === null ? null : -expenses} signed /></Kpi>
+          <Kpi icon="net" tone="accent" label="Чистий результат" note={today ? <>не прибуток: лут без собівартості <Conf c={today.confidence} /></> : '—'}><Isk v={today?.net ?? null} signed /></Kpi>
+        </div>
+      )}
+      <div className="cc-grid">
+        <div className="cc-col">
+          <OmegaCard />
+          <Trades ledger={built?.ledger ?? null} connected={connected} />
+        </div>
+        <MonthActivity month={month} connected={connected} />
       </div>
-      <div className="brief">
-        <WeekActivity week={week} connected={acc !== null} />
-        <Trades ledger={built?.ledger ?? null} connected={acc !== null} />
+      <div className="cc-grid bottom">
+        <Notices ledger={built?.ledger ?? null} inventory={built?.inventory ?? null} syncedAt={data?.journal?.fetchedAt ?? null} />
+        <Quick />
       </div>
-      <Quick />
     </>
   );
 }
@@ -116,35 +152,37 @@ const CONF_TONE: Record<Confidence, 'ok' | 'warn' | 'bad'> = { confirmed: 'ok', 
 const Conf = ({ c }: { c: Confidence }) => <Badge tone={CONF_TONE[c]} title={CONFIDENCE_HINTS[c]}>{CONFIDENCE_LABELS[c]}</Badge>;
 const STATUS_TONE: Partial<Record<TradeStatus, 'ok' | 'warn' | 'bad' | 'info'>> = { completed: 'ok', attention: 'bad', buyActive: 'info', sellActive: 'info', partSold: 'info', partAcquired: 'info', acquired: 'warn', readyToSell: 'warn' };
 
-function Money({ acc, balance, today, now }: { acc: boolean; balance: { value: number; fetchedAt: number } | null; today: PeriodResult | null; now: number }) {
-  if (!acc) return (
-    <section className="card hero">
-      <h2>Гроші</h2>
-      <p className="hero-empty">Персонажа не підключено. Гаманець, доходи й витрати з'являться після входу через EVE SSO, лише читання.</p>
-      <a className="btn primary" href="#/pilot">Підключити персонажа</a>
-    </section>
-  );
-  const income = today ? sumIsk(today.lines.map((l) => l.income)) : null;
-  const expenses = today ? sumIsk(today.lines.map((l) => l.expenses)) : null;
+function Kpi({ icon, label, note, tone, children }: { icon: IconName; label: string; note: ReactNode; tone?: 'pos' | 'neg' | 'accent'; children: ReactNode }) {
   return (
-    <section className="card hero">
-      <header className="card-head"><h2>Гроші</h2><a className="link" href="#/wallet">Гаманець</a></header>
-      <div className="hero-balance">
-        <span className="label">Баланс</span>
-        <Isk v={balance?.value ?? null} className="big" />
-        <small className="dim">{balance ? `ESI, ${fmtAge(now - balance.fetchedAt)}` : 'немає дозволу на гаманець або синхронізації'}</small>
+    <section className={`card kpi${tone ? ` kpi-${tone}` : ''}`}>
+      <span className="kpi-icon"><NavIcon name={icon} /></span>
+      <div className="kpi-body">
+        <span className="kpi-label">{label}</span>
+        <span className="kpi-value">{children}</span>
+        <small className="dim">{note}</small>
       </div>
-      {today ? (
-        <dl className="hero-today">
-          <div><dt>Дохід сьогодні</dt><dd><Isk v={income} /></dd></div>
-          <div><dt>Витрати сьогодні</dt><dd><Isk v={expenses} /></dd></div>
-          <div><dt>Різниця</dt><dd><Isk v={today.net} signed /> <Conf c={today.confidence} /></dd></div>
-        </dl>
-      ) : <p className="dim">Доходи й витрати за сьогодні з'являться після синхронізації журналу гаманця.</p>}
-      {today && <small className="dim">Сьогодні рахується від 00:00 за часом EVE (UTC). Різниця не є прибутком: продаж луту рахується без собівартості.{today.capitalMoves.count > 0 && <> Перекази окремо: +<Isk v={today.capitalMoves.in} /> / −<Isk v={today.capitalMoves.out} />.</>}{today.partial ? ' Журнал ESI неповний за цей період.' : ''}</small>}
     </section>
   );
 }
+
+function Pilot() {
+  const { acc } = useActive();
+  const { omegaUntil } = useStore(cloneSettings);
+  const now = useStore(clock);
+  if (!acc) return <a className="pilot-chip" href="#/pilot"><span className="pilot-empty"><NavIcon name="pilot" /></span><span>Підключити персонажа</span></a>;
+  const days = omegaUntil === null ? null : Math.ceil((omegaUntil - now) / DAY);
+  return (
+    <a className="pilot-chip" href="#/pilot" title="Профіль капсулера">
+      <img src={portrait(acc.characterId)} alt="" width={40} height={40} loading="lazy" />
+      <span>
+        <span className="pilot-line"><strong>{acc.name}</strong>
+          {acc.cloneState !== 'unknown' && <span className={`clone-tag ${acc.cloneState}`} title="Вказано вручну: ESI стан клона не повідомляє">{acc.cloneState === 'omega' ? 'Omega' : 'Alpha'}</span>}</span>
+        <small className="dim">{omegaUntil === null ? 'дату кінця Omega не вказано' : `Кінець: ${fmtDate(omegaUntil)} (${days !== null && days > 0 ? `${days} ${plural(days, 'день', 'дні', 'днів')}` : 'минуло'}), вручну`}</small>
+      </span>
+    </a>
+  );
+}
+const fmtDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 function OmegaCard() {
   const { acc, data } = useActive();
@@ -155,42 +193,54 @@ function OmegaCard() {
   const plex = useStore(plexPriceStore);
   const series = useMemo(() => (data?.journal ? balanceSeries(data.journal.value) : []), [data?.journal]);
   const p = omegaProgress(goal, { plexPrice: plex?.ask ?? null, balance: data?.balance?.value ?? null, tradingBudget: budget.budget, plexInAssets: plexInAssets(data?.assets?.value ?? null), omegaUntil }, series, now);
-  const state = acc?.cloneState;
   const left = p.omegaLeft;
+  const days = left === null ? null : Math.ceil(left / DAY);
+  const share = p.share === null ? null : Math.min(1, p.share);
   return (
     <section className="card omega-card">
-      <header className="card-head"><h2>Omega</h2><a className="link" href="#/omega">Деталі</a></header>
-      <dl className="omega-lines">
-        <div><dt>Клон</dt><dd>{!acc ? '—' : state === 'omega' ? 'Omega' : state === 'alpha' ? 'Alpha' : 'не вказано'}{acc && <small className="dim"> вказано вручну</small>}</dd></div>
-        <div><dt>Залишилось</dt><dd>{left === null ? <span className="dim">дату кінця не вказано</span> : left <= 0 ? 'минуло' : `${Math.ceil(left / DAY)} ${plural(Math.ceil(left / DAY), 'день', 'дні', 'днів')}`}{omegaUntil !== null && <small className="dim"> до {fmtDateTime(omegaUntil)}, вручну</small>}</dd></div>
-        <div><dt>PLEX докупити</dt><dd>{p.plexToBuy === null ? <span className="dim">ціль не задана</span> : fmtQty(p.plexToBuy)}</dd></div>
-        <div><dt>ISK ще потрібно</dt><dd>{p.remaining !== null ? <Isk v={p.remaining} /> : <span className="dim">{plex === null ? 'немає ціни PLEX' : 'ціль не задана'}</span>}{plex && <small className="dim"> ціна PLEX {fmtAge(now - plex.at)}</small>}</dd></div>
-      </dl>
-      {p.share !== null && <div className="meter" role="progressbar" aria-label="Зібрано на Omega" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, p.share) * 100)}><span style={{ width: `${Math.min(1, p.share) * 100}%` }} /></div>}
-      {p.share !== null && <small className="dim">Зібрано {fmtPct(Math.min(1, p.share) * 100, 0)}{p.daysLeft !== null ? `, за нинішнім темпом ще близько ${Math.ceil(p.daysLeft)} дн., оцінка` : ''}</small>}
+      <div className="omega-top">
+        <svg className="omega-mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 13.5v21L24 45 6 34.5v-21z" /><path d="M16 32h5v-3a7 7 0 1 1 6 0v3h5" /></svg>
+        <div>
+          <h2>Omega</h2>
+          <p className="omega-left">{days === null ? <span className="dim">{acc ? 'дату кінця не вказано' : 'персонажа не підключено'}</span> : days <= 0 ? 'дата кінця минула' : <><strong>{days} {plural(days, 'день', 'дні', 'днів')}</strong> до завершення</>}</p>
+        </div>
+      </div>
+      {share !== null ? (
+        <div className="omega-progress">
+          <div className="meter big" role="progressbar" aria-label="Зібрано на Omega" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><span style={{ width: `${share * 100}%` }} /></div>
+          <span className="num">{fmtPct(share * 100, 0)}</span>
+        </div>
+      ) : <p className="dim">{goal.plexNeeded === null ? 'Ціль не задана: вкажіть ціну пакета в PLEX на сторінці Omega.' : 'Прогрес з\'явиться, коли буде ціна PLEX: оновіть її на сторінці Omega.'}</p>}
+      <div className="omega-foot">
+        <div><span className="dim">Потрібно</span><strong>{p.remaining !== null ? <><Isk v={p.remaining} /> ISK</> : '—'}</strong></div>
+        <div><span className="dim">Або</span><strong>{p.plexToBuy === null ? '—' : `${fmtQty(p.plexToBuy)} PLEX`}</strong></div>
+        <a className="btn" href="#/omega">Деталі →</a>
+      </div>
+      {plex && <small className="dim">Ціна PLEX {fmtAge(now - plex.at)}{p.daysLeft !== null ? `; за нинішнім темпом ще близько ${Math.ceil(p.daysLeft)} дн., оцінка` : ''}.</small>}
     </section>
   );
 }
 
-function WeekActivity({ week, connected }: { week: PeriodResult | null; connected: boolean }) {
-  const lines = week?.lines.filter((l) => l.income !== 0 || l.expenses !== 0) ?? [];
+function MonthActivity({ month, connected }: { month: PeriodResult | null; connected: boolean }) {
+  const lines = month?.lines.filter((l) => l.income !== 0 || l.expenses !== 0) ?? [];
   return (
     <section className="card">
-      <header className="card-head"><h2>Діяльність за 7 днів</h2><a className="link" href="#/wallet">Детально</a></header>
+      <header className="card-head"><h2>Капітал за діяльністю <span className="dim">(30 днів)</span></h2></header>
       {!connected ? <p className="dim">Після входу тут буде видно, звідки прийшли гроші й на що пішли.</p>
-        : !week ? <p className="dim">Журнал гаманця ще не синхронізовано.</p>
-        : !lines.length ? <p className="dim">За 7 днів у гаманці немає доходів і витрат за видами діяльності.</p> : (
+        : !month ? <p className="dim">Журнал гаманця ще не синхронізовано.</p>
+        : !lines.length ? <p className="dim">За 30 днів у гаманці немає доходів і витрат за видами діяльності.</p> : (
         <ul className="act-lines">
           {lines.map((l) => (
-            <li key={l.activity}>
-              <span>{ACTIVITY_LABELS[l.activity]}</span>
+            <li key={l.activity} title={l.isProfit ? 'Реалізований прибуток' : REVENUE_ONLY.has(l.activity) ? 'Виручка мінус податки й комісії, не прибуток' : undefined}>
+              <span className="act-icon"><NavIcon name={ACTIVITY_ICON[l.activity] ?? 'wallet'} /></span>
+              <span>{ACTIVITY_LABELS[l.activity]}{l.isProfit && <small className="dim"> прибуток</small>}</span>
               <Isk v={l.net} signed />
-              <small className="dim">{l.isProfit ? 'реалізований прибуток' : REVENUE_ONLY.has(l.activity) ? 'виручка мінус податки й комісії, не прибуток' : l.income === 0 ? 'витрати' : 'дохід'}</small>
             </li>
           ))}
         </ul>
       )}
-      {week && (week.capitalMoves.count > 0) && <small className="dim">Перекази й корпоративні виплати окремо: +<Isk v={week.capitalMoves.in} /> / −<Isk v={week.capitalMoves.out} />.</small>}
+      {month && month.capitalMoves.count > 0 && <small className="dim">Перекази й корпоративні виплати окремо: +<Isk v={month.capitalMoves.in} /> / −<Isk v={month.capitalMoves.out} />.</small>}
+      <a className="link card-more" href="#/wallet">Докладніше →</a>
     </section>
   );
 }
@@ -205,22 +255,22 @@ function Trades({ ledger, connected }: { ledger: Ledger | null; connected: boole
   const cycleOf = (key: string | null) => (key && ledger ? ledger.cycles.find((c) => c.key === key) ?? null : null);
   return (
     <section className="card">
-      <header className="card-head"><h2>Торгові цикли</h2><a className="link" href="#/journal">Усі угоди</a></header>
+      <header className="card-head"><h2><NavIcon name="basket" /> Торгові операції</h2><a className="link" href="#/journal">Усі операції →</a></header>
       {!list.length ? (
-        <div className="dim"><p>{connected ? 'Зареєстрованих угод немає.' : 'Угоди можна вести й без входу.'} Звичайні продажі й купівлі NEXORA враховує сама, як лут і загальні витрати.</p></div>
+        <p className="dim">{connected ? 'Зареєстрованих угод немає.' : 'Угоди можна вести й без входу.'} Звичайні продажі й купівлі NEXORA враховує сама, як лут і загальні витрати.</p>
       ) : (
-        <ul className="trade-lines">
+        <ul className="trade-rows">
           {list.map((t) => {
             const c = cycleOf(t.cycleKey);
-            const share = t.plannedQty > 0 ? Math.min(1, t.soldQty / t.plannedQty) : null;
             return (
               <li key={t.key}>
-                <a href={`#/journal/${t.experimentId}`}>{t.tradeName}</a>
+                <img src={`https://images.evetech.net/types/${t.typeId}/icon?size=32`} alt="" width={32} height={32} loading="lazy" />
+                <span className="trade-name"><a href={`#/journal/${t.experimentId}`}>{t.experimentName}</a><small className="dim">{t.tradeName}</small></span>
                 <Badge tone={STATUS_TONE[t.status] ?? 'dim'}>{TRADE_STATUS_LABELS[t.status]}</Badge>
-                <small className="dim">куплено {fmtQty(t.boughtQty)}{t.plannedQty ? ` з ${fmtQty(t.plannedQty)}` : ''}, продано {fmtQty(t.soldQty)}</small>
-                {c ? <span><Isk v={c.realizedNet} signed /> {c.roi !== null && <small className="dim">ROI {fmtPct(c.roi)}</small>}</span> : <span className="dim">ще без продажів</span>}
-                {share !== null && <div className="meter thin"><span style={{ width: `${share * 100}%` }} /></div>}
-                {t.attention[0] && <small className="neg">{t.attention[0]}</small>}
+                <span className="num" title="Продано з купленого">{fmtQty(t.soldQty)} / {fmtQty(t.boughtQty || t.plannedQty)}</span>
+                {c ? <Isk v={c.realizedNet} signed /> : <span className="dim">—</span>}
+                <span className={`num ${c?.roi ? (c.roi > 0 ? 'pos' : 'neg') : 'dim'}`}>{c?.roi === null || c?.roi === undefined ? '—' : fmtSigned(c.roi, (v) => fmtPct(v))}</span>
+                {t.attention[0] && <small className="neg trade-why">{t.attention[0]}</small>}
               </li>
             );
           })}
@@ -230,27 +280,36 @@ function Trades({ ledger, connected }: { ledger: Ledger | null; connected: boole
   );
 }
 
-function Notices({ ledger }: { ledger: Ledger | null }) {
+const NOTICE_ICON: Record<Notice['tone'], IconName> = { neg: 'warn', amber: 'warn', info: 'info', pos: 'ok' };
+
+function Notices({ ledger, inventory, syncedAt }: { ledger: Ledger | null; inventory: readonly InventoryRow[] | null; syncedAt: number | null }) {
   const { acc } = useActive();
   const auth = useStore(authProblem);
   const now = useStore(clock);
   const { omegaUntil } = useStore(cloneSettings);
   const closed = useStore(dismissedStore);
-  const list = notices({
+  const all = notices({
     auth, omegaLeft: omegaUntil === null ? null : omegaUntil - now, cloneState: acc?.cloneState ?? null, ledger,
-  }).filter((n) => !(n.key in closed));
-  if (!list.length) return null;
-  const shown = list.slice(0, 4);
+    phantom: (inventory ?? []).filter((r) => r.status === 'phantom' && (r.unexplainedQty ?? 0) > 0).map((r) => ({ name: sde().name(r.typeId), qty: r.unexplainedQty! })),
+    syncedAt: acc ? syncedAt : null,
+  });
+  const list = all.filter((n) => !(n.key in closed));
+  const shown = list.slice(0, 5);
   return (
-    <section className="notices" aria-label="Сповіщення">
-      {shown.map((n) => (
-        <div key={n.key} className={`notice tone-${n.tone}`}>
-          <span>{n.text}</span>
-          {n.href && <a className="link" href={n.href}>{n.action ?? 'Відкрити'}</a>}
-          <button type="button" className="link" aria-label="Закрити сповіщення" onClick={() => dismiss(n.key, now)}>×</button>
-        </div>
-      ))}
-      {list.length > shown.length && <small className="dim">Ще {list.length - shown.length}: див. сторінку угод і гаманця.</small>}
+    <section className="card">
+      <header className="card-head"><h2><NavIcon name="bell" /> Оперативні сповіщення</h2>{all.length > list.length && <button type="button" className="link" onClick={() => dismissedStore.set({})}>Показати закриті ({all.length - list.length})</button>}</header>
+      {!shown.length ? <p className="dim">Нічого не потребує уваги.</p> : (
+        <ul className="notice-list">
+          {shown.map((n) => (
+            <li key={n.key} className={`tone-${n.tone}`}>
+              <span className="n-icon"><NavIcon name={NOTICE_ICON[n.tone]} /></span>
+              <span className="n-text">{n.href ? <a href={n.href}>{n.text}</a> : n.text}</span>
+              <button type="button" className="link" aria-label="Закрити сповіщення" title="Закрити" onClick={() => dismiss(n.key, now)}>×</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.length > shown.length && <small className="dim">Ще {list.length - shown.length}: див. угоди й гаманець.</small>}
     </section>
   );
 }
@@ -267,11 +326,12 @@ function Quick() {
     location.hash = `#/${to[id]}`;
   };
   return (
-    <section className="quick-wrap">
-      <div className="quick">
-        {chosen.map((id) => <button key={id} type="button" className="btn" onClick={() => run(id)}>{QUICK.find(([k]) => k === id)![1]}</button>)}
+    <section className="card">
+      <header className="card-head"><h2><NavIcon name="bolt" /> Швидкі дії</h2></header>
+      <div className="quick-tiles">
+        {chosen.map((id) => <button key={id} type="button" className="quick-tile" onClick={() => run(id)}><NavIcon name={QUICK_ICON[id]} /><span>{QUICK.find(([k]) => k === id)![1]}</span></button>)}
       </div>
-      <details className="facility dash-config">
+      <details className="dash-config">
         <summary>Налаштувати швидкі дії</summary>
         <div className="chips" role="group" aria-label="Швидкі дії">
           {QUICK.map(([id, label]) => (

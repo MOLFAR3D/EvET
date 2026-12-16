@@ -33,6 +33,17 @@ const PATHS = {
   news: 'M4 3h12v14H4zM7 7h6M7 10h6M7 13h3M15 2.5l1.5 1.5',
   settings: 'M10 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M15.7 4.3l-2.1 2.1M6.4 13.6l-2.1 2.1',
   more: 'M4 10h.01M10 10h.01M16 10h.01',
+  income: 'M3 15l5-5 3 3 6-7M12 6h5v5',
+  expense: 'M3 5l5 5 3-3 6 7M12 14h5V9',
+  net: 'M10 3l7 4-7 4-7-4zM3 10.5l7 4 7-4M3 14l7 4 7-4',
+  bell: 'M5 14V9a5 5 0 0 1 10 0v5l1.5 2h-13zM8.5 18h3',
+  bolt: 'M11 2 4 11h5l-1 7 7-9h-5z',
+  plus: 'M4 3h8l4 4v10H4zM12 3v4h4M10 9v6M7 12h6',
+  bounty: 'M10 3a7 7 0 1 1 0 14 7 7 0 0 1 0-14ZM10 1v5M10 14v5M1 10h5M14 10h5',
+  loot: 'M3 7h14v10H3zM3 7l2-4h10l2 4M8 10h4',
+  ok: 'M10 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16ZM6.5 10l2.5 2.5 4.5-5',
+  info: 'M10 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16ZM10 9v5M10 6h.01',
+  warn: 'M10 2l8.5 15h-17zM10 8v4M10 14.5h.01',
 };
 export type IconName = keyof typeof PATHS;
 
