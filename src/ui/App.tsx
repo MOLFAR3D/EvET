@@ -1,14 +1,14 @@
-import { Component, Fragment, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { basketTotals } from '../core/basket';
 import { BRAND } from '../core/brand';
 import { apiStatus, basketStore, currentHub, queueStore, route, sde, seenVersion, settingsStore, toasts, tradeSettingsStore } from '../state/app';
 import { applyUpdate, install, pwa } from '../pwa/register';
-import { storageProblem, useStore } from '../state/store';
+import { localStore, storageProblem, useStore } from '../state/store';
 import { cx, Isk, SubNav } from './components';
 import { GlobalSearch } from './GlobalSearch';
 import { PageExport } from './AiExport';
-import { NavIcon, type IconName } from './icons';
-import { moduleOf, MODULES, PAGES, renderPage } from './modules';
+import { NavIcon } from './icons';
+import { groupOf, moduleOf, MODULES, PAGES, renderPage, type ModuleDef } from './modules';
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   override state = { error: null as Error | null };
@@ -27,21 +27,32 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
   }
 }
 
-function NavLink({ page, label, current, badge }: { page: IconName; label: string; current: string; badge?: number }) {
-  return (
-    <a href={`#/${page}`} aria-current={current === page ? 'page' : undefined}>
-      <NavIcon name={page} /><span>{label}</span>{!!badge && <b className="num">{badge}</b>}
+/** Compact (icons only) or full sidebar, remembered on this device. */
+const compactSide = localStore<boolean>('nexora.sidebar', (v) => v === true);
+/** The page last opened in each section, so a section opens where the player left it. */
+const lastPage = new Map<string, string>();
+const entryOf = (m: ModuleDef) => lastPage.get(m.id) ?? m.pages[0]!.page;
+
+function SectionLinks({ here, badge, compact }: { here: ModuleDef; badge: (m: ModuleDef) => number; compact?: boolean }) {
+  return MODULES.map((m) => (
+    <a key={m.id} href={`#/${entryOf(m)}`} aria-current={here === m ? 'page' : undefined} title={compact ? m.label : undefined}>
+      <NavIcon name={m.icon} /><span>{m.label}</span>{!!badge(m) && <b className="num">{badge(m)}</b>}
     </a>
-  );
+  ));
 }
 
-function ModuleLinks({ current, badge }: { current: string; badge: (page: string) => number }) {
-  return MODULES.map((m) => (
-    <Fragment key={m.id}>
-      {m.pages.length > 1 && <p className="side-group">{m.label}</p>}
-      {m.pages.map((p) => <NavLink key={p.page} page={p.page} label={p.label} current={current} badge={badge(p.page)} />)}
-    </Fragment>
-  ));
+/** Tabs of the current section and, for a tab with several pages, their strip. A tab opens the page last seen in it. */
+function Workspace({ here, page }: { here: ModuleDef; page: string }) {
+  if (here.groups.length < 2 && here.pages.length < 2) return null;
+  const g = groupOf(here, page);
+  const tabPath = (x: (typeof here.groups)[number]) =>
+    x === g ? page : x.pages.find((p) => p.page === lastPage.get(`${here.id}:${x.label}`))?.page ?? x.pages[0]!.page;
+  return (
+    <div className="workspace">
+      {here.groups.length > 1 && <SubNav label={here.label} className="ws-tabs" current={page} items={here.groups.map((x) => [tabPath(x), x.label] as const)} />}
+      {g.pages.length > 1 && <SubNav label={g.label} className="ws-pages" current={page} items={g.pages.map((p) => [p.page, p.short ?? p.label] as const)} />}
+    </div>
+  );
 }
 
 function TopBar() {
@@ -114,8 +125,13 @@ export function App() {
   const [more, setMore] = useState(false);
   const page = r.page === 'item' || PAGES.has(r.page) ? r.page : 'overview';
   const here = moduleOf(page);
+  const compact = useStore(compactSide);
   const waiting = queue.filter((o) => o.status === 'planned').length;
-  const badge = (p: string) => (p === 'basket' ? basket.length : p === 'orders' ? waiting : 0);
+  const badge = (m: ModuleDef) => (m.id === 'economy' ? basket.length + waiting : 0);
+  if (page !== 'item') {
+    lastPage.set(here.id, page);
+    lastPage.set(`${here.id}:${groupOf(here, page).label}`, page);
+  }
 
   useEffect(() => {
     setMore(false);
@@ -127,21 +143,22 @@ export function App() {
   }, [s.reduceMotion]);
 
   return (
-    <div className="app">
+    <div className={cx('app', compact && 'side-compact')}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>До вмісту</a>
-      <nav className="side desktop-only" aria-label="Розділи">
-        <a className="brand" href="#/overview"><Mark /><span>{BRAND.name}<small>{BRAND.subtitle}</small></span></a>
-        <ModuleLinks current={page} badge={badge} />
-        <p className="side-foot">{s.profileName}<br /><a href="#/news" title="Що нового">v{BRAND.version} {BRAND.codename}</a></p>
+      <nav className={cx('side desktop-only', compact && 'compact')} aria-label="Розділи">
+        <a className="brand" href="#/overview" title={compact ? BRAND.name : undefined}><Mark /><span>{BRAND.name}<small>{BRAND.subtitle}</small></span></a>
+        <SectionLinks here={here} badge={badge} compact={compact} />
+        <p className="side-foot"><span>{s.profileName}<br /><a href="#/news" title="Що нового">v{BRAND.version} {BRAND.codename}</a></span></p>
+        <button type="button" className="side-toggle" aria-pressed={compact} title={compact ? 'Розгорнути панель' : 'Лише значки'} onClick={() => compactSide.set(!compact)}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d={compact ? 'M8 5l5 5-5 5' : 'M12 5l-5 5 5 5'} /></svg><span>{compact ? 'Розгорнути' : 'Згорнути'}</span>
+        </button>
       </nav>
       <TopBar />
       <main id="main" tabIndex={-1}>
         {problem && <p className="notice danger" role="alert">{problem}</p>}
         <AppNotices />
-        {here.pages.length > 1 && (
-          <SubNav label={here.label} className="mobile-only" current={page} items={here.pages.map((p) => [p.page, p.short ?? p.label])} />
-        )}
-        <Boundary key={`${page}/${r.arg}`}><Suspense fallback={<p className="empty">Завантажуємо сторінку.</p>}>{renderPage(page, r.arg)}</Suspense></Boundary>
+        <Workspace here={here} page={page} />
+        <div className="page-in" key={`${page}/${r.arg}`}><Boundary><Suspense fallback={<p className="empty">Завантажуємо сторінку.</p>}>{renderPage(page, r.arg)}</Suspense></Boundary></div>
         <footer className="legal">
           <p>NEXORA лише показує дані й рахує. Вона не керує клієнтом гри, не торгує замість вас і не обіцяє прибутку: усі дії в грі виконуєте ви.</p>
           <p>Дані: EVE Swagger Interface і Static Data Export. EVE Online and the EVE logo are the registered trademarks of CCP hf. All rights are reserved worldwide. CCP hf. is in no way responsible for the content on or functioning of this application, nor can it be liable for any damage arising from its use.</p>
@@ -151,12 +168,14 @@ export function App() {
         <div className="more" onClick={() => setMore(false)}>
           <nav aria-label="Інші розділи" onClick={(e) => e.stopPropagation()}>
             <GlobalSearch />
-            <ModuleLinks current={page} badge={badge} />
+            <SectionLinks here={here} badge={badge} />
           </nav>
         </div>
       )}
       <nav className="tabs mobile-only" aria-label="Розділи">
-        {MODULES.filter((m) => m.tab).map((m) => <NavLink key={m.id} page={m.pages[0]!.page} label={m.tab!} current={here === m ? m.pages[0]!.page : ''} />)}
+        {MODULES.filter((m) => m.tab).map((m) => (
+          <a key={m.id} href={`#/${entryOf(m)}`} aria-current={here === m ? 'page' : undefined}><NavIcon name={m.icon} /><span>{m.tab}</span></a>
+        ))}
         <button type="button" aria-expanded={more} className={cx(!here.tab && 'current')} onClick={() => setMore(!more)}><NavIcon name="more" /><span>Ще</span></button>
       </nav>
       <div className="toasts" role="status" aria-live="polite">{messages.map((m) => <p key={m.id} className={m.kind}>{m.text}</p>)}</div>

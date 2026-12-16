@@ -1,23 +1,29 @@
 :root {
-  --bg: #06090c;
-  --panel: #0c1115;
-  --raised: #141c22;
-  --well: #080c0f;
-  --line: #1b252c;
-  --line-strong: #30404b;
-  --text: #dae4e9;
-  --dim: #8a9ba6;
-  /* Cold blue means "interactive or current", amber only warns, red is only danger. */
-  --accent: #5cc1da;
+  /* CLARITY palette: near-black graphite ground, dark navy surfaces, muted steel blue for secondary text,
+     a restrained cyan only for action and the current place, warm amber for Omega. */
+  --bg: #07090d;
+  --panel: #0c121a;
+  --raised: #141c27;
+  --well: #080c12;
+  --line: #1b2430;
+  --line-strong: #2e3b4c;
+  --text: #dde4eb;
+  --dim: #8b99aa;
+  --steel: #6e87a2;
+  /* Cold blue means "interactive or current", amber only warns or marks Omega, red is only danger. */
+  --accent: #55b8d0;
   --accent-ink: #04141a;
-  --accent-soft: #0f2a33;
-  --accent-line: #2a6273;
-  --amber: #e3a548;
+  --accent-soft: #0e2430;
+  --accent-line: #285a6c;
+  --accent-text: #b3dfea;
+  --amber: #e2a64c;
+  --amber-soft: #2a2113;
   /* Sell side of order books and charts, a validated pair with the buying colour. */
   --sell: #d99b45;
-  --cyan: #5cc1da;
-  --green: #56c596;
-  --red: #f27a6b;
+  --cyan: #55b8d0;
+  --green: #58c497;
+  --red: #e0766a;
+  --ease: cubic-bezier(.2, .7, .2, 1);
   --radius: 4px;
   --gap: 14px;
   --side: 236px;
@@ -85,6 +91,16 @@ small { font-size: 13.5px; }
 .side > a[aria-current], .more a[aria-current] { background: var(--raised); color: var(--text); box-shadow: inset 2px 0 var(--accent); }
 .side > a b { margin-left: auto; min-width: 22px; text-align: center; font-weight: 600; font-size: 14px; color: var(--accent); }
 .side-foot { margin-top: auto; padding: 16px 10px 2px; color: var(--dim); font-size: 13.5px; }
+.app, .side { transition: padding-left .2s ease, width .2s ease; }
+.side-toggle { display: flex; align-items: center; gap: 11px; min-height: 35px; margin-top: 6px; padding: 0 10px; background: none; border: 0; border-radius: var(--radius); color: var(--dim); font: inherit; cursor: pointer; }
+.side-toggle:hover { background: var(--raised); color: var(--text); }
+.side-toggle svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+@media (min-width: 861px) { .app.side-compact { --side: 64px; } }
+.side.compact { padding-inline: 8px; overflow-x: hidden; }
+.side.compact > a > span, .side.compact .side-foot > span, .side.compact .side-toggle span { display: none; }
+.side.compact > a:not(.brand), .side.compact .side-toggle, .side.compact .brand { justify-content: center; padding-inline: 0; }
+.side.compact > a { position: relative; }
+.side.compact > a b { position: absolute; top: 2px; right: 4px; min-width: 16px; font-size: 12px; }
 .nav-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .icon-more { stroke-width: 3; }
 [aria-current] > .nav-icon { color: var(--accent); }
@@ -112,7 +128,15 @@ main > * { min-width: 0; }
 .subnav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-inline: -2px; padding: 2px; }
 .subnav a { flex: none; display: flex; align-items: center; min-height: 36px; padding: 3px 13px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--dim); text-decoration: none; white-space: nowrap; }
 .subnav a:hover { color: var(--text); border-color: var(--line-strong); }
-.subnav a[aria-current] { background: var(--accent-soft); border-color: var(--accent-line); color: #b5e4f0; }
+.subnav a[aria-current] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
+/* Tabs of a section and the page strip of a tab (CLARITY). */
+.workspace { display: grid; gap: 8px; }
+.ws-tabs { gap: 2px; border-bottom: 1px solid var(--line); margin-inline: 0; padding: 0; }
+.ws-tabs a { border: 0; border-radius: 0; min-height: 40px; padding: 0 14px; box-shadow: inset 0 -2px transparent; transition: color .15s, box-shadow .15s; }
+.ws-tabs a:hover { border: 0; }
+.ws-tabs a[aria-current] { background: none; color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+.ws-pages a { min-height: 32px; padding: 2px 11px; font-size: 14.5px; }
+
 .page-head { display: flex; align-items: end; justify-content: space-between; gap: 8px 18px; flex-wrap: wrap; }
 .page-head p { color: var(--dim); max-width: 80ch; margin-top: 3px; }
 
@@ -195,7 +219,7 @@ select { padding-right: 6px; }
 .targets select { min-height: 30px; }
 .segmented button, .chips button { min-height: 34px; padding: 3px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--dim); }
 .segmented button:hover, .chips button:hover { color: var(--text); border-color: var(--line-strong); }
-.segmented button[aria-pressed='true'], .chips button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent-line); color: #b5e4f0; }
+.segmented button[aria-pressed='true'], .chips button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
 
 .search { position: relative; }
 .search ul { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 340px; overflow-y: auto; padding: 4px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 12px 28px #0009; }
@@ -481,6 +505,13 @@ dialog::backdrop { background: #05070899; }
 }
 
 .still *, .still *::before, .still *::after { transition: none !important; }
+/* A page appears quietly when it opens; nothing moves while it is in use. */
+main > .page-in { display: grid; gap: var(--gap); align-content: start; animation: page-in .18s var(--ease) both; }
+main > .page-in > * { min-width: 0; }
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.still main > .page-in { animation: none; }
+@media (prefers-reduced-motion: reduce) { main > .page-in { animation: none; } }
+.panel, .btn, .subnav a, .side > a { transition: background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (forced-colors: active) { .score > i > i, .progress i { background: Highlight; } }
 

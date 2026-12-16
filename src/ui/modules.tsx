@@ -39,78 +39,94 @@ const Operations = lazy(() => import('./pages/Operations').then((m) => ({ defaul
 export interface PageDef {
   page: IconName;
   label: string;
-  /** For the phone strip, where space is scarce. */
+  /** Label in the page strip of a group, where space is scarce. */
   short?: string;
   render: (p: { arg: string }) => ReactNode;
+}
+
+/** A tab of a section: one page, or several shown as a second strip. */
+export interface GroupDef {
+  label: string;
+  pages: PageDef[];
 }
 
 export interface ModuleDef {
   id: string;
   label: string;
-  /** Label of the phone tab. Modules without one live in the "More" menu. */
+  icon: IconName;
+  /** Label of the phone tab. Sections without one live in the "More" menu. */
   tab?: string;
+  groups: GroupDef[];
+  /** All pages of the section, in order. */
   pages: PageDef[];
 }
 
+const one = (p: PageDef, label = p.label): GroupDef => ({ label, pages: [p] });
+const section = (id: string, label: string, icon: IconName, groups: GroupDef[], tab?: string): ModuleDef => ({ id, label, icon, ...(tab ? { tab } : {}), groups, pages: groups.flatMap((g) => g.pages) });
+
 /**
- * Navigation is built from this list. A new module (combat, ships, industry) is one more entry,
- * the shell does not change. Page ids are part of saved links, so they never change.
+ * Eight sections (CLARITY). Page ids are part of saved links, exports and Neural Link hints, so they
+ * never change: sections and tabs only group them.
  */
 export const MODULES: ModuleDef[] = [
-  { id: 'command', label: 'Командний центр', tab: 'Центр', pages: [{ page: 'overview', label: 'Командний центр', render: Overview }] },
-  {
-    id: 'capsuleer', label: 'Капсулер', tab: 'Пілот', pages: [
-      { page: 'pilot', label: 'Пілот', render: cap('Pilot') },
-      { page: 'wallet', label: 'Гаманець', render: cap('Wallet') },
-      { page: 'portfolio', label: 'Мої ордери', short: 'Ордери', render: cap('Portfolio') },
-      { page: 'trading', label: 'Фінанси', render: Finance },
-      { page: 'assets', label: 'Майно', render: cap('Assets') },
-      { page: 'omega', label: 'Ціль Omega', short: 'Omega', render: cap('Omega') },
-      { page: 'clone', label: 'Перехід клону', short: 'Клон', render: Clone },
-      { page: 'fleet', label: 'Флот', render: Fleet },
-    ],
-  },
-  {
-    id: 'market', label: 'Ринок', tab: 'Ринок', pages: [
-      { page: 'discover', label: 'Пошук можливостей', short: 'Пошук', render: Discover },
-      { page: 'scanner', label: 'Сканер ринку', short: 'Сканер', render: Scanner },
-      { page: 'basket', label: 'Торговий кошик', short: 'Кошик', render: Basket },
-      { page: 'orders', label: 'Генератор ордерів', short: 'Ордери', render: Orders },
-      { page: 'builder', label: 'Конструктор ордерів', short: 'Конструктор', render: Builder },
-      { page: 'journal', label: 'Торговий журнал', short: 'Угоди', render: Journal },
+  section('command', 'Командний центр', 'overview', [one({ page: 'overview', label: 'Командний центр', render: Overview })], 'Центр'),
+  section('capsuleer', 'Капсулер', 'pilot', [
+    one({ page: 'pilot', label: 'Пілот', render: cap('Pilot') }),
+    one({ page: 'clone', label: 'Навички й клон', render: Clone }, 'Навички й клон'),
+    one({ page: 'fleet', label: 'Флот', render: Fleet }),
+    one({ page: 'assets', label: 'Майно', render: cap('Assets') }),
+    one({ page: 'omega', label: 'Ціль Omega', render: cap('Omega') }, 'Omega'),
+  ], 'Капсулер'),
+  section('economy', 'Економіка', 'trading', [
+    one({ page: 'trading', label: 'Фінанси', render: Finance }, 'Огляд'),
+    { label: 'Можливості', pages: [
+      { page: 'discover', label: 'Пошук можливостей', short: 'Пошук у хабі', render: Discover },
+      { page: 'scanner', label: 'Сканер ринку', short: 'Свій список', render: Scanner },
       { page: 'watchlist', label: 'Список спостереження', short: 'Спостереження', render: Watchlist },
-      { page: 'calculator', label: 'Калькулятор', render: Calculator },
-    ],
-  },
-  { id: 'exploration', label: 'Розвідка', tab: 'Розвідка', pages: [{ page: 'exploration', label: 'Розвідка', render: Exploration }] },
-  {
-    id: 'mining', label: 'Видобуток', tab: 'Видобуток', pages: [
-      { page: 'ore', label: 'Руда', render: Ore },
+    ] },
+    { label: 'Угоди', pages: [
+      { page: 'journal', label: 'Торговий журнал', short: 'Торгові угоди', render: Journal },
+      { page: 'basket', label: 'Торговий кошик', short: 'Кошик', render: Basket },
+      { page: 'builder', label: 'Конструктор ордерів', short: 'Ціни й кількості', render: Builder },
+    ] },
+    { label: 'Ордери', pages: [
+      { page: 'portfolio', label: 'Мої ордери', short: 'Мої ордери в грі', render: cap('Portfolio') },
+      { page: 'orders', label: 'Генератор ордерів', short: 'Черга виставлення', render: Orders },
+    ] },
+    one({ page: 'wallet', label: 'Гаманець', render: cap('Wallet') }),
+    one({ page: 'calculator', label: 'Калькулятор', render: Calculator }),
+  ], 'Економіка'),
+  section('exploration', 'Розвідка', 'exploration', [one({ page: 'exploration', label: 'Розвідка', render: Exploration })], 'Розвідка'),
+  section('industry', 'Промисловість', 'manufacturing', [
+    { label: 'Видобуток', pages: [
+      { page: 'ore', label: 'Руда', short: 'Руда й лід', render: Ore },
       { page: 'gas', label: 'Газ', render: Gas },
-    ],
-  },
-  {
-    id: 'industry', label: 'Промисловість', tab: 'Індустрія', pages: [
+    ] },
+    { label: 'Виробництво', pages: [
       { page: 'manufacturing', label: 'Виробництво', render: ind('Manufacturing', 'Manufacturing') },
       { page: 'industry-scan', label: 'Можливості виробництва', short: 'Можливості', render: ind('IndustryScanner', 'Scanner') },
-      { page: 'reactions', label: 'Реакції', render: ind('Reactions', 'Reactions') },
       { page: 'invention', label: 'Винахід і дослідження', short: 'Винахід', render: ind('Invention', 'Invention') },
-      { page: 'refining', label: 'Переробка', render: ind('Refining', 'Refining') },
-      { page: 'planetary', label: 'Планетарна індустрія', short: 'PI', render: ind('Planetary', 'Planetary') },
-      { page: 'logistics', label: 'Логістика', render: ind('Logistics', 'Logistics') },
-    ],
-  },
-  { id: 'neural', label: 'Neural Link', pages: [{ page: 'neural', label: 'Neural Link', render: Neural }] },
-  { id: 'operations', label: 'Журнал операцій', pages: [{ page: 'operations', label: 'Журнал операцій', render: Operations }] },
-  { id: 'settings', label: 'Налаштування', pages: [{ page: 'settings', label: 'Налаштування', render: Settings }] },
-  { id: 'news', label: 'Що нового', pages: [{ page: 'news', label: 'Що нового', render: News }] },
+      { page: 'reactions', label: 'Реакції', render: ind('Reactions', 'Reactions') },
+    ] },
+    one({ page: 'refining', label: 'Переробка', render: ind('Refining', 'Refining') }),
+    one({ page: 'planetary', label: 'Планетарна індустрія', render: ind('Planetary', 'Planetary') }, 'PI'),
+    one({ page: 'logistics', label: 'Логістика', render: ind('Logistics', 'Logistics') }),
+  ]),
+  section('operations', 'Журнал операцій', 'operations', [one({ page: 'operations', label: 'Журнал операцій', render: Operations })]),
+  section('neural', 'Neural Link', 'neural', [one({ page: 'neural', label: 'Neural Link', render: Neural })]),
+  section('settings', 'Налаштування', 'settings', [
+    one({ page: 'settings', label: 'Налаштування', render: Settings }),
+    one({ page: 'news', label: 'Що нового', render: News }),
+  ]),
 ];
 
 // The chart library is needed on this page only.
 const Item = lazy(() => import('./pages/Item').then((m) => ({ default: m.Item })));
 
 export const PAGES = new Map<string, PageDef>(MODULES.flatMap((m) => m.pages.map((p) => [p.page, p] as const)));
-export const moduleOf = (page: string): ModuleDef => MODULES.find((m) => m.pages.some((p) => p.page === page)) ?? MODULES.find((m) => m.id === 'market')!;
+export const moduleOf = (page: string): ModuleDef => MODULES.find((m) => m.pages.some((p) => p.page === page)) ?? MODULES.find((m) => m.id === 'economy')!;
+/** The tab of a section that holds a page; item analysis belongs to «Можливості». */
+export const groupOf = (m: ModuleDef, page: string): GroupDef => m.groups.find((g) => g.pages.some((p) => p.page === page)) ?? m.groups.find((g) => g.pages.some((p) => p.page === 'discover')) ?? m.groups[0]!;
 export const renderPage = (page: string, arg: string): ReactNode => {
   const Page = page === 'item' ? Item : PAGES.get(page)!.render;
   return <Page arg={arg} />;
