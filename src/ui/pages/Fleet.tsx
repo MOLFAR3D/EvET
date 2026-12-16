@@ -12,7 +12,9 @@ import { loadPilotData, pilotDataError, pilotDataStore, pilotName } from '../../
 import { useStore } from '../../state/store';
 import { RegisterExport } from '../AiExport';
 import { fleetReport, type FleetRow } from '../reports/fleet';
-import { Badge, copyText, download, Empty, fileStamp, Isk, Panel, Segmented, Stat, cx } from '../components';
+import { Badge, copyText, download, Empty, fileStamp, Isk, Metric, PageHeader, Panel, Segmented, Stat, cx } from '../components';
+
+const render = (typeId: number, size = 128) => `https://images.evetech.net/types/${typeId}/render?size=${size}`;
 
 const TONE: Record<Readiness, 'ok' | 'warn' | 'bad' | 'info' | 'dim'> = { ready: 'ok', limited: 'info', refit: 'warn', unavailable: 'bad', hull: 'info', nodata: 'dim' };
 const SCENARIOS: readonly (readonly [Scenario, string])[] = [['current', SCENARIO_LABELS.current], ['alpha', SCENARIO_LABELS.alpha], ['omega', SCENARIO_LABELS.omega]];
@@ -33,12 +35,11 @@ export function Fleet() {
   useEffect(() => { void loadPilotData().catch(() => undefined); }, []);
   return (
     <>
-      <h1>Флот</h1>
-      <p className="dim">Кораблі з вашого майна, їхні фіти й готовність зараз, на Alpha і на Omega. Дані з ESI, нічого не змінюється в грі.</p>
+      <PageHeader icon="fleet" title="Флот" lead="Ваш ангар: які кораблі готові летіти зараз, на Alpha і на Omega. Відкрийте корабель, щоб побачити фіт і що замінити." />
       {err && <p className="notice danger" role="alert">{err} <button type="button" className="btn small" onClick={() => void loadPilotData().catch(() => undefined)}>Спробувати ще</button></p>}
-      {!acc ? <Empty>Підключіть персонажа на сторінці <a href="#/pilot">Пілот</a>: потрібні майно й навички з ESI.</Empty>
-        : !data?.assets ? <Empty>Майно персонажа {acc.name} ще не синхронізовано. Відкрийте <a href="#/pilot">Пілот</a> і синхронізуйте дані. Потрібен дозвіл «Майно».</Empty>
-          : !pd ? <Empty>Завантажуємо дані кораблів і модулів…</Empty>
+      {!acc ? <Panel><Empty icon="fleet" title="Ангар порожній, бо персонажа не підключено" action={<a className="btn primary" href="#/pilot">Підключити персонажа</a>}><p>Флот будується з майна й навичок персонажа з ESI. Потрібні дозволи «Майно» й «Навички».</p></Empty></Panel>
+        : !data?.assets ? <Panel><Empty icon="fleet" title="Майно ще не синхронізовано" action={<a className="btn primary" href="#/pilot">Синхронізувати на сторінці «Пілот»</a>}><p>Персонаж {acc.name} підключений, але майна NEXORA ще не бачила. Потрібен дозвіл «Майно».</p></Empty></Panel>
+          : !pd ? <Panel><Empty icon="fleet">Завантажуємо дані кораблів і модулів…</Empty></Panel>
             : <FleetBody pd={pd} data={data} />}
     </>
   );
@@ -74,44 +75,55 @@ function FleetBody({ pd, data }: { pd: PilotData; data: CharacterData }) {
     <>
       <RegisterExport spec={{ file: 'fleet', build: () => fleetReport(rows, sel ? { row: sel, refits } : null, data.assets!.fetchedAt, data.skills?.fetchedAt ?? null, hub.name, hidePlaces, pd.builtAt) }} />
       {!data.skills && <p className="notice warn">Навички не синхронізовано, тому готовність кораблів невідома. Потрібен дозвіл «Навички».</p>}
-      <Panel title="Підсумок" side={<small className="dim">ESI, майно отримано {fmtDateTime(data.assets!.fetchedAt)}</small>}>
-        <dl className="stats">
-          <Stat label="Кораблів">{rows.length}</Stat>
-          <Stat label="Зібраних">{rows.filter((r) => r.fit.assembled).length}</Stat>
-          {SCENARIOS.map(([sc, label]) => <Stat key={sc} label={`Готові: ${label.toLowerCase()}`} note={`заміна модулів: ${count(sc, 'refit')}, недоступні: ${count(sc, 'unavailable')}`}>{count(sc, 'ready') + count(sc, 'limited')}</Stat>)}
-        </dl>
-      </Panel>
+      <div className="metrics">
+        <Metric icon="fleet" label="Кораблів" tone="accent" note={`зібраних ${rows.filter((r) => r.fit.assembled).length}`}>{rows.length}</Metric>
+        {SCENARIOS.map(([sc, label]) => <Metric key={sc} icon={sc === 'omega' ? 'omega' : sc === 'alpha' ? 'clone' : 'ok'} tone={sc === 'omega' ? 'amber' : 'pos'} label={`Готові: ${label.toLowerCase()}`} note={`заміна модулів ${count(sc, 'refit')}, недоступні ${count(sc, 'unavailable')}`}>{count(sc, 'ready') + count(sc, 'limited')}</Metric>)}
+      </div>
 
-      <Panel title="Кораблі" side={<Segmented label="Фільтр кораблів" value={filter} options={FILTERS} onChange={setFilter} />}>
-        {filter === 'problems' && <Segmented label="Стан клону для фільтра" value={scenario} options={SCENARIOS} onChange={setScenario} />}
+      <Panel title="Ангар" icon="fleet" side={<><Segmented label="Фільтр кораблів" value={filter} options={FILTERS} onChange={setFilter} />{filter === 'problems' && <Segmented label="Стан клону для фільтра" value={scenario} options={SCENARIOS} onChange={setScenario} />}</>}>
         {shown.length ? (
-          <div className="table-scroll"><table className="grid">
-            <thead><tr><th><span className="sr-only">Вибрати</span></th><th>Корабель</th><th>Де</th><th>Стан</th><th>Зараз</th><th>Alpha</th><th>Omega</th></tr></thead>
-            <tbody>{shown.map((r) => (
-              <tr key={r.fit.itemId} className={cx(open === r.fit.itemId && 'selected')}>
-                <td><input type="checkbox" aria-label={`Вибрати ${title(r.fit)}`} checked={picked.has(r.fit.itemId)} onChange={() => toggle(r.fit.itemId)} /></td>
-                <td><button type="button" className="link" onClick={() => setOpen(open === r.fit.itemId ? null : r.fit.itemId)}>{title(r.fit)}</button></td>
-                <td className="dim">{r.place}</td>
-                <td>{r.fit.assembled ? 'зібраний' : `запакований${r.fit.qty > 1 ? ` × ${r.fit.qty}` : ''}`}</td>
-                <td><Ready r={r.rs.current.readiness} /></td><td><Ready r={r.rs.alpha.readiness} /></td><td><Ready r={r.rs.omega.readiness} /></td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-        ) : <Empty>{rows.length ? 'За цим фільтром кораблів немає.' : 'У майні немає кораблів.'}</Empty>}
-        <div className="row">
-          <span className="dim">{chosen.length ? `Вибрано ${chosen.length}` : `Усі показані (${shown.length})`}:</span>
-          <button type="button" className="btn" disabled={!batchRows.length} onClick={() => void copyText(batchRows.map(mdOf).join('\n\n'), 'Флот скопійовано в Markdown')}>Копіювати Markdown</button>
-          <button type="button" className="btn" disabled={!batchRows.length} onClick={() => download(`nexora-fleet-${fileStamp()}.json`, JSON.stringify(batchRows.map((r) => fleetJson(r.fit, [r.rs.current, r.rs.alpha, r.rs.omega], [], hidePlaces)), null, 2), 'application/json')}>Зберегти JSON</button>
-          <label className="check"><input type="checkbox" checked={hidePlaces} onChange={(e) => setHidePlaces(e.target.checked)} /> Без місць кораблів</label>
-        </div>
+          <ul className="hangar">
+            {shown.map((r) => {
+              const why = r.rs.current.reasons[0] ?? r.rs.alpha.reasons[0];
+              return (
+                <li key={r.fit.itemId} className={cx('ship-card', open === r.fit.itemId && 'selected')}>
+                  <button type="button" className="ship-open" aria-expanded={open === r.fit.itemId} onClick={() => setOpen(open === r.fit.itemId ? null : r.fit.itemId)}>
+                    <img src={render(r.fit.typeId)} alt="" width={96} height={96} loading="lazy" />
+                    <span className="ship-text">
+                      <b>{r.fit.hull}</b>
+                      <small className="dim">{r.fit.name ? `«${r.fit.name}» · ` : ''}{r.fit.assembled ? 'зібраний' : `запакований${r.fit.qty > 1 ? ` × ${r.fit.qty}` : ''}`}</small>
+                      <small className="dim ship-place">{r.place}</small>
+                    </span>
+                  </button>
+                  <div className="ship-ready">
+                    <span><small className="dim">Зараз</small><Ready r={r.rs.current.readiness} /></span>
+                    <span><small className="dim">Alpha</small><Ready r={r.rs.alpha.readiness} /></span>
+                    <span><small className="dim">Omega</small><Ready r={r.rs.omega.readiness} /></span>
+                  </div>
+                  {why && <p className="ship-why">{why.text.startsWith(REASON_LABELS[why.kind]) ? why.text : <><b>{REASON_LABELS[why.kind]}:</b> {why.text}</>}</p>}
+                  <label className="ship-pick check"><input type="checkbox" checked={picked.has(r.fit.itemId)} onChange={() => toggle(r.fit.itemId)} /> <span className="sr-only">Вибрати {title(r.fit)} для експорту</span></label>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <Empty icon="fleet">{rows.length ? 'За цим фільтром кораблів немає.' : 'У майні немає кораблів.'}</Empty>}
       </Panel>
 
       {sel && <ShipPanel row={sel} pd={pd} refits={refits} hidePlaces={hidePlaces} loading={b.running && b.owner === 'fleet'}
         onPrices={() => void loadPrices([...new Set(refits.flatMap((s) => s.candidates.map((c) => c.typeId)))].slice(0, 200), 'fleet', [])} hubName={hub.short} />}
+
+      <details className="fold">
+        <summary><b>Експорт флоту</b> <span className="dim">{chosen.length ? `вибрано ${chosen.length}` : `усі показані (${shown.length})`}, Markdown або JSON</span></summary>
+        <div className="row">
+          <button type="button" className="btn" disabled={!batchRows.length} onClick={() => void copyText(batchRows.map(mdOf).join('\n\n'), 'Флот скопійовано в Markdown')}>Копіювати Markdown</button>
+          <button type="button" className="btn" disabled={!batchRows.length} onClick={() => download(`nexora-fleet-${fileStamp()}.json`, JSON.stringify(batchRows.map((r) => fleetJson(r.fit, [r.rs.current, r.rs.alpha, r.rs.omega], [], hidePlaces)), null, 2), 'application/json')}>Зберегти JSON</button>
+          <label className="check"><input type="checkbox" checked={hidePlaces} onChange={(e) => setHidePlaces(e.target.checked)} /> Без місць кораблів</label>
+        </div>
+        <p className="dim">Позначте кораблі в ангарі квадратиком у куті картки, щоб експортувати лише їх. Майно отримано з ESI {fmtDateTime(data.assets!.fetchedAt)}.</p>
+      </details>
     </>
   );
 }
-
 function ShipPanel({ row, pd, refits, hidePlaces, loading, onPrices, hubName }: {
   row: FleetRow; pd: PilotData; refits: ReturnType<typeof refitSuggestions>; hidePlaces: boolean; loading: boolean; onPrices: () => void; hubName: string;
 }) {
@@ -127,8 +139,8 @@ function ShipPanel({ row, pd, refits, hidePlaces, loading, onPrices, hubName }: 
     <li key={m.itemId} className={cx(bad.has(m.itemId) && 'warn')}>{m.name}{m.qty > 1 ? ` × ${m.qty}` : ''}{extra}{bad.has(m.itemId) && ' · не працює'}</li>
   );
   return (
-    <Panel title={title(fit)} side={<Segmented label="Стан клону" value={sc} options={SCENARIOS} onChange={setSc} />}>
-      <p><Ready r={r.readiness} /> <span className="dim">{READINESS_HINTS[r.readiness]}</span></p>
+    <Panel className="ship-detail" title={title(fit)} side={<Segmented label="Стан клону" value={sc} options={SCENARIOS} onChange={setSc} />}>
+      <div className="ship-detail-head"><img src={render(fit.typeId, 256)} alt="" width={120} height={120} /><p><Ready r={r.readiness} /> <span className="dim">{READINESS_HINTS[r.readiness]}</span></p></div>
       {!hidePlaces && <p className="dim">Де: {row.place}</p>}
       {r.notes.map((n) => <p key={n} className="notice">{n}</p>)}
       {r.reasons.length > 0 && <ul className="reasons">{r.reasons.map((x, i) => <li key={i}><b>{REASON_LABELS[x.kind]}:</b> {x.text}</li>)}</ul>}

@@ -20,7 +20,8 @@ import { RegisterExport } from '../AiExport';
 import { OmegaUntilField } from '../OmegaUntil';
 import { cloneSettings } from '../../state/pilot';
 import { assetsReport, omegaReport, portfolioReport, walletReport } from '../reports/capsuleer';
-import { Badge, Confirm, Empty, Isk, ItemLink, NumberInput, Panel, Segmented, Select, Stat, cx } from '../components';
+import { Badge, Confirm, Empty, Isk, ItemLink, Metric, NumberInput, PageHeader, Panel, Segmented, Select, Stat, cx } from '../components';
+import { NavIcon } from '../icons';
 
 const portrait = (id: number, size = 64) => `https://images.evetech.net/characters/${id}/portrait?size=${size}`;
 const DAY = 86_400_000;
@@ -75,19 +76,28 @@ export function Pilot() {
   const problem = useStore(authProblem);
   return (
     <>
-      <h1>Пілот</h1>
+      <PageHeader icon="pilot" title="Пілот" lead="Хто ви в Новому Едемі зараз: місце, корабель, клон і навчання." actions={acc ? <SyncBar acc={acc} /> : undefined} />
       {problem && <p className="notice danger" role="alert">{problem} <button type="button" className="btn small" onClick={() => authProblem.set(null)}>Закрити</button></p>}
-      <div className="split">
-        <LoginPanel />
-        <Panel title="Персонажі">
-          {accounts.length ? (
-            <ul className="chars">
-              {accounts.map((a) => <CharRow key={a.characterId} a={a} active={a.characterId === acc?.characterId} />)}
-            </ul>
-          ) : <Empty>Персонажів ще немає.</Empty>}
+      {acc && data ? <Profile acc={acc} d={data} /> : (
+        <Panel>
+          <Empty icon="pilot" title="Персонажа не підключено">
+            <p>Увійдіть через EVE Online нижче: NEXORA покаже місце, корабель, навички, гаманець і майно. Вхід на сайті CCP, пароль NEXORA не бачить, і нічого в грі не змінюється.</p>
+          </Empty>
         </Panel>
-      </div>
-      {acc && data && <Profile acc={acc} d={data} />}
+      )}
+      <details className="fold" open={!accounts.length}>
+        <summary><b>Персонажі й вхід</b> <span className="dim">{accounts.length ? `${accounts.length} ${plural(accounts.length, 'персонаж', 'персонажі', 'персонажів')}, дозволи, вихід` : 'вхід через EVE Online'}</span></summary>
+        <div className="split">
+          <LoginPanel />
+          <Panel title="Персонажі" icon="pilot">
+            {accounts.length ? (
+              <ul className="chars">
+                {accounts.map((a) => <CharRow key={a.characterId} a={a} active={a.characterId === acc?.characterId} />)}
+              </ul>
+            ) : <Empty>Персонажів ще немає.</Empty>}
+          </Panel>
+        </div>
+      </details>
     </>
   );
 }
@@ -155,56 +165,58 @@ function CharRow({ a, active }: { a: Account; active: boolean }) {
   );
 }
 
+const shipRender = (typeId: number, size = 256) => `https://images.evetech.net/types/${typeId}/render?size=${size}`;
+
 function Profile({ acc, d }: { acc: Account; d: CharacterData }) {
   const now = useStore(clock);
   const queue = d.queue?.value ?? [];
   const lastFinish = queue.reduce<number | null>((m, q) => (q.finish && (!m || q.finish > m) ? q.finish : m), null);
+  const training = queue.find((q) => q.finish && q.finish > now) ?? null;
   const skills = d.skills?.value;
+  const limited = skills ? skills.skills.filter((x) => x.active < x.level).length : 0;
   const topStandings = [...(d.standings?.value ?? [])].sort((a, b) => Math.abs(b.standing) - Math.abs(a.standing)).slice(0, 10);
+  const loc = d.location?.value;
+  const docked = loc && (loc.stationId || loc.structureId);
   return (
     <>
-      <SyncBar acc={acc} />
-      <div className="split">
-        <Panel title="Профіль" side={<Source at={d.info?.fetchedAt} />}>
-          <div className="pilot-head">
-            <img src={portrait(acc.characterId, 128)} alt="" width={96} height={96} />
-            <dl className="stats">
-              <Stat label="Персонаж">{acc.name}</Stat>
-              <Stat label="Корпорація">{d.corporation ? `${d.corporation.value.name} [${d.corporation.value.ticker}]` : '—'}</Stat>
-              <Stat label="Альянс">{d.alliance ? `${d.alliance.value.name} [${d.alliance.value.ticker}]` : d.info ? 'немає' : '—'}</Stat>
-              <Stat label="Клон" note="вказано вручну">{CLONE.find(([k]) => k === acc.cloneState)![1]}</Stat>
-              <Stat label="Статус безпеки">{d.info?.value.securityStatus != null ? d.info.value.securityStatus.toFixed(2) : '—'}</Stat>
-            </dl>
-          </div>
-        </Panel>
-        <Panel title="Місце й корабель" side={<Source at={d.location?.fetchedAt} />}>
-          {d.location ? (
-            <dl className="stats places">
-              <Stat label="Система">{place(d, d.location.value.systemId)}</Stat>
-              <Stat label="Станція">{d.location.value.stationId || d.location.value.structureId ? place(d, d.location.value.stationId ?? d.location.value.structureId) : 'у космосі'}</Stat>
-              <Stat label="Корабель">{d.ship ? `${sde().name(d.ship.value.typeId)} «${d.ship.value.name}»` : '—'}</Stat>
-              <Stat label="У грі">{d.online ? (d.online.value ? 'так' : 'ні') : '—'}</Stat>
-            </dl>
-          ) : <NeedCharacter group="location" />}
-          <p className="dim">Місце персонажа приватне: NEXORA показує його лише тут і нікуди не передає.</p>
-        </Panel>
+      <section className="card pilot-hero">
+        <img className="pilot-portrait" src={portrait(acc.characterId, 256)} alt="" width={128} height={128} />
+        <div className="pilot-id">
+          <div className="pilot-line"><h2>{acc.name}</h2>{acc.cloneState !== 'unknown' && <span className={`clone-tag ${acc.cloneState}`} title="Вказано вручну: ESI не повідомляє стан клону">{acc.cloneState === 'omega' ? 'Omega' : 'Alpha'}</span>}{d.online && <Badge tone={d.online.value ? 'ok' : 'dim'}>{d.online.value ? 'у грі' : 'не в грі'}</Badge>}</div>
+          <p className="dim">{d.corporation ? `${d.corporation.value.name} [${d.corporation.value.ticker}]` : 'Корпорація невідома'}{d.alliance ? ` · ${d.alliance.value.name} [${d.alliance.value.ticker}]` : ''}</p>
+          <dl className="pilot-facts">
+            <div><dt>Система</dt><dd>{loc ? place(d, loc.systemId) : <span className="dim">немає дозволу «Місце»</span>}</dd></div>
+            <div><dt>{docked ? 'Станція' : 'Де'}</dt><dd>{loc ? (docked ? place(d, loc.stationId ?? loc.structureId) : 'у космосі') : '—'}</dd></div>
+            <div><dt>Статус безпеки</dt><dd className="num">{d.info?.value.securityStatus != null ? d.info.value.securityStatus.toFixed(2) : '—'}</dd></div>
+          </dl>
+          <Source at={d.location?.fetchedAt ?? d.info?.fetchedAt} />
+        </div>
+        {d.ship && (
+          <figure className="pilot-ship">
+            <img src={shipRender(d.ship.value.typeId)} alt="" width={180} height={180} loading="lazy" />
+            <figcaption><b>{sde().name(d.ship.value.typeId)}</b><small className="dim">«{d.ship.value.name}»</small></figcaption>
+          </figure>
+        )}
+      </section>
+      {acc.cloneState === 'alpha' && limited > 0 && <p className="notice warn">Стан Alpha обмежує {limited} {plural(limited, 'навичку', 'навички', 'навичок')}: вони діють на нижчому рівні. <a href="#/clone">Що зміниться й чим це загрожує</a></p>}
+      <div className="metrics">
+        <Metric icon="pilot" label="Очки навичок" tone="accent" note={skills ? `${skills.skills.length} ${plural(skills.skills.length, 'навичка', 'навички', 'навичок')}` : 'немає дозволу «Навички»'}>{skills ? fmtQty(skills.totalSp) : '—'}</Metric>
+        <Metric icon="bolt" label="Навчається зараз" tone="amber" note={training?.finish ? `рівень ${training.level}, до ${fmtDateTime(training.finish)}` : queue.length ? 'черга на паузі' : 'черга порожня'}>{training ? sde().name(training.skillId) : '—'}</Metric>
+        <Metric icon="clone" label="Черга завершиться" note={lastFinish ? fmtDateTime(lastFinish) : undefined}>{lastFinish ? (lastFinish > now ? `через ${Math.ceil((lastFinish - now) / DAY)} дн.` : 'завершена') : '—'}</Metric>
+        <Metric icon="plus" label="Нерозподілені очки" note="можна вкласти в будь-яку навичку">{skills ? fmtQty(skills.unallocatedSp) : '—'}</Metric>
       </div>
-      <Panel title="Навички" side={<Source at={d.skills?.fetchedAt} />}>
+      <Panel title="Черга навчання" icon="bolt" side={<Source at={d.skills?.fetchedAt} />}>
         {skills ? (
           <>
-            <dl className="stats">
-              <Stat label="Очки навичок">{fmtQty(skills.totalSp)}</Stat>
-              <Stat label="Нерозподілені">{fmtQty(skills.unallocatedSp)}</Stat>
-              <Stat label="Вивчено навичок">{skills.skills.length}</Stat>
-              <Stat label="Черга завершиться" note={lastFinish ? fmtDateTime(lastFinish) : undefined}>{lastFinish ? (lastFinish > now ? `через ${Math.ceil((lastFinish - now) / DAY)} дн.` : 'завершена') : queue.length ? 'на паузі' : 'порожня'}</Stat>
-            </dl>
-            {queue.length > 0 && (
-              <div className="table-scroll short">
-                <table className="grid"><thead><tr><th>#</th><th>Навичка</th><th>Рівень</th><th>Завершення</th></tr></thead>
-                  <tbody>{queue.slice(0, 50).map((q) => <tr key={`${q.skillId}-${q.level}`}><td className="num">{q.position + 1}</td><td>{sde().name(q.skillId)}</td><td className="num">{q.level}</td><td>{q.finish ? fmtDateTime(q.finish) : 'на паузі'}</td></tr>)}</tbody>
-                </table>
-              </div>
-            )}
+            {queue.length > 0 ? (
+              <ol className="queue">
+                {queue.slice(0, 8).map((q) => <li key={`${q.skillId}-${q.level}`}><span className="num dim">{q.position + 1}</span><b>{sde().name(q.skillId)}</b><span className="lvl">{'▰'.repeat(q.level)}{'▱'.repeat(5 - q.level)}</span><small className="dim">{q.finish ? fmtDateTime(q.finish) : 'на паузі'}</small></li>)}
+              </ol>
+            ) : <Empty>Черга порожня: персонаж нічого не вчить.</Empty>}
+            {queue.length > 8 && <details><summary>Уся черга: {queue.length}</summary>
+              <div className="table-scroll short"><table className="grid"><thead><tr><th>#</th><th>Навичка</th><th>Рівень</th><th>Завершення</th></tr></thead>
+                <tbody>{queue.map((q) => <tr key={`${q.skillId}-${q.level}`}><td className="num">{q.position + 1}</td><td>{sde().name(q.skillId)}</td><td className="num">{q.level}</td><td>{q.finish ? fmtDateTime(q.finish) : 'на паузі'}</td></tr>)}</tbody>
+              </table></div></details>}
             <details><summary>Усі вивчені навички</summary>
               <div className="table-scroll short"><table className="grid"><thead><tr><th>Навичка</th><th>Рівень</th><th>Активний</th><th>Очки</th></tr></thead>
                 <tbody>{[...skills.skills].sort((a, b) => sde().name(a.skillId).localeCompare(sde().name(b.skillId))).map((s) => <tr key={s.skillId}><td>{sde().name(s.skillId)}</td><td className="num">{s.level}</td><td className={cx('num', s.active < s.level && 'warn')}>{s.active}</td><td className="num">{fmtQty(s.sp)}</td></tr>)}</tbody>
@@ -214,12 +226,20 @@ function Profile({ acc, d }: { acc: Account; d: CharacterData }) {
           </>
         ) : <NeedCharacter group="skills" />}
       </Panel>
-      {topStandings.length > 0 && (
-        <Panel title="Репутація" side={<Source at={d.standings?.fetchedAt} />}>
-          <div className="table-scroll"><table className="grid"><tbody>{topStandings.map((s) => <tr key={s.fromId}><td>{place(d, s.fromId)}</td><td className="dim">{s.fromType === 'faction' ? 'фракція' : s.fromType === 'agent' ? 'агент' : 'корпорація NPC'}</td><td className={cx('num', s.standing > 0 ? 'pos' : s.standing < 0 ? 'neg' : '')}>{s.standing.toFixed(2)}</td></tr>)}</tbody></table></div>
-        </Panel>
+      {(topStandings.length > 0 || d.clones) && (
+        <details className="fold">
+          <summary><b>Репутація й клони</b> <span className="dim">домашня станція, стрибкові клони, головні стосунки з NPC</span></summary>
+          <div className="split">
+            {d.clones && <Panel title="Клони" icon="clone" side={<Source at={d.clones.fetchedAt} />}><dl className="stats"><Stat label="Домашня станція">{place(d, d.clones.value.homeLocationId)}</Stat><Stat label="Стрибкових клонів">{d.clones.value.jumpClones}</Stat></dl></Panel>}
+            {topStandings.length > 0 && (
+              <Panel title="Репутація" side={<Source at={d.standings?.fetchedAt} />}>
+                <div className="table-scroll"><table className="grid"><tbody>{topStandings.map((s) => <tr key={s.fromId}><td>{place(d, s.fromId)}</td><td className="dim">{s.fromType === 'faction' ? 'фракція' : s.fromType === 'agent' ? 'агент' : 'корпорація NPC'}</td><td className={cx('num', s.standing > 0 ? 'pos' : s.standing < 0 ? 'neg' : '')}>{s.standing.toFixed(2)}</td></tr>)}</tbody></table></div>
+              </Panel>
+            )}
+          </div>
+        </details>
       )}
-      {d.clones && <Panel title="Клони" side={<Source at={d.clones.fetchedAt} />}><dl className="stats"><Stat label="Домашня станція">{place(d, d.clones.value.homeLocationId)}</Stat><Stat label="Стрибкових клонів">{d.clones.value.jumpClones}</Stat></dl></Panel>}
+      <p className="dim small-note">Місце персонажа приватне: NEXORA показує його лише тут і нікуди не передає.</p>
     </>
   );
 }
@@ -416,43 +436,51 @@ export function Assets() {
   const s = useStore(settingsStore);
   const prices = useStore(marketStore);
   const [open, setOpen] = useState<number | null>(null);
+  const [q, setQ] = useState('');
   const assets = useMemo(() => data?.assets?.value ?? [], [data?.assets]);
   const places = useMemo(() => buildAssetTree(assets, (id) => {
     const b = prices.get(id)?.book.book;
     return b ? { bid: b.buys[0]?.[0] ?? null, ask: b.sells[0]?.[0] ?? null } : null;
   }, s.fees), [assets, prices, s.fees]);
-  if (!acc || !data) return <><h1>Майно</h1><NeedCharacter /></>;
-  if (!data.assets) return <><h1>Майно</h1><SyncBar acc={acc} />{acc.scopes.includes('esi-assets.read_assets.v1') ? <Empty>Майно ще не синхронізовано.</Empty> : <NeedCharacter group="assets" />}</>;
+  const head = (actions?: ReactNode) => <PageHeader icon="assets" title="Майно" lead="Що у вас є і де, скільки це коштує на ринку зараз." actions={actions} />;
+  if (!acc || !data) return <>{head()}<Panel><Empty icon="assets" title="Персонажа не підключено" action={<a className="btn primary" href="#/pilot">Підключити персонажа</a>}><p>Майно читається з ESI з дозволом «Майно». NEXORA лише показує його й оцінює за ринком.</p></Empty></Panel></>;
+  if (!data.assets) return <>{head(<SyncBar acc={acc} />)}{acc.scopes.includes('esi-assets.read_assets.v1') ? <Panel><Empty icon="assets" title="Майно ще не синхронізовано"><p>Натисніть «Синхронізувати з ESI» вгорі.</p></Empty></Panel> : <NeedCharacter group="assets" />}</>;
   const total = totalOf(places);
   const ids = [...typeTotals(assets).keys()];
   const priced = ids.filter((id) => prices.has(id)).length;
   const hub = sde().hub(s.stationId);
+  const needle = q.trim().toLowerCase();
+  const hasMatch = (n: AssetNode): boolean => sde().name(n.asset.typeId).toLowerCase().includes(needle) || n.children.some(hasMatch);
+  const shown = needle.length > 1 ? places.filter((p) => place(data, p.locationId).toLowerCase().includes(needle) || p.roots.some(hasMatch)) : places;
   return (
     <>
-      <h1>Майно: {acc.name}</h1>
+      {head(<SyncBar acc={acc} />)}
       <RegisterExport spec={{ file: 'assets', build: () => assetsReport(data, places, total, typeTotals(assets), hub.name, (id) => place(data, id), priced) }} />
-      <SyncBar acc={acc} />
-      <Panel title="Оцінка" side={<Source at={data.assets.fetchedAt} />}>
-        <dl className="stats">
-          <Stat label="Продати зараз" note={`ордерам на купівлю в ${hub.short}, після податку`}><Isk v={total.immediate} /></Stat>
-          <Stat label="Виставити на продаж" note="за найкращою ціною продажу, після податку й брокерських; не гарантія"><Isk v={total.passive} /></Stat>
-          <Stat label="Без ціни" note="копії креслень, рідкісні предмети, ціни не завантажено" tone={total.unpriced ? 'neg' : undefined}>{fmtQty(total.unpriced)} з {fmtQty(total.items)}</Stat>
-          <Stat label="Ціни завантажено">{priced} з {ids.length} типів</Stat>
-        </dl>
-        <button type="button" className="btn" onClick={() => void loadPrices(ids.slice(0, 400), 'assets', [])}>Оновити ціни {hub.short}{ids.length > 400 ? ' (перші 400 типів)' : ''}</button>
-        <p className="dim">Оцінка за ринком однієї станції. Великі обсяги ринок може не поглинути за такими цінами. Місця зберігання бачите лише ви.</p>
-      </Panel>
-      <Panel title={`Місця: ${places.length}`}>
-        <ul className="places">
-          {places.map((p) => (
-            <li key={p.locationId}>
-              <button type="button" className="row-btn" aria-expanded={open === p.locationId} onClick={() => setOpen(open === p.locationId ? null : p.locationId)}>
-                <span className="grow">{place(data, p.locationId)}</span><span className="dim">{fmtQty(p.items)} предм.</span> <Isk v={p.total.immediate} />
-              </button>
-              {open === p.locationId && <ul className="tree">{p.roots.map((n) => <AssetRow key={n.asset.itemId} n={n} names={data.assetNames?.value ?? {}} />)}</ul>}
-            </li>
-          ))}
-        </ul>
+      <div className="metrics">
+        <Metric icon="wallet" label="Продати зараз" tone="pos" note={`ордерам на купівлю в ${hub.short}, після податку`}><Isk v={total.immediate} /></Metric>
+        <Metric icon="trading" label="Виставити на продаж" tone="accent" note="за найкращою ціною продажу; не гарантія"><Isk v={total.passive} /></Metric>
+        <Metric icon="assets" label="Предметів" note={`${places.length} ${plural(places.length, 'місце', 'місця', 'місць')} зберігання`}>{fmtQty(total.items)}</Metric>
+        <Metric icon="warn" label="Без ціни" tone={total.unpriced ? 'amber' : undefined} note={`ціни завантажено для ${priced} з ${ids.length} типів`}>{fmtQty(total.unpriced)}</Metric>
+      </div>
+      <Panel title="Місця зберігання" icon="assets" side={<><Source at={data.assets.fetchedAt} /><button type="button" className="btn small" onClick={() => void loadPrices(ids.slice(0, 400), 'assets', [])}>Оновити ціни {hub.short}{ids.length > 400 ? ' (перші 400)' : ''}</button></>}>
+        <input type="search" className="ref-search" aria-label="Пошук у майні" placeholder="Знайти предмет або станцію" value={q} onChange={(e) => setQ(e.target.value)} />
+        {shown.length ? (
+          <ul className="places">
+            {shown.map((p) => {
+              const expanded = open === p.locationId || (needle.length > 1 && shown.length <= 3);
+              return (
+                <li key={p.locationId} className={cx(expanded && 'open')}>
+                  <button type="button" className="row-btn place-row" aria-expanded={expanded} onClick={() => setOpen(open === p.locationId ? null : p.locationId)}>
+                    <span className="place-icon"><NavIcon name="assets" /></span>
+                    <span className="grow">{place(data, p.locationId)}</span><span className="dim">{fmtQty(p.items)} предм.</span> <Isk v={p.total.immediate} />
+                  </button>
+                  {expanded && <ul className="tree">{p.roots.filter((n) => needle.length < 2 || hasMatch(n) || place(data, p.locationId).toLowerCase().includes(needle)).map((n) => <AssetRow key={n.asset.itemId} n={n} names={data.assetNames?.value ?? {}} />)}</ul>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <Empty icon="search">Нічого не знайдено за «{q}».</Empty>}
+        <p className="dim small-note">Оцінка за ринком однієї станції: великі обсяги ринок може не поглинути за такими цінами. Місця зберігання бачите лише ви.</p>
       </Panel>
     </>
   );
@@ -462,7 +490,7 @@ function AssetRow({ n, names }: { n: AssetNode; names: Record<string, string> })
   const name = names[n.asset.itemId];
   return (
     <li>
-      <span className="grow">{sde().name(n.asset.typeId)}{name && <span className="dim"> «{name}»</span>}{n.asset.isBpc && <Badge>копія</Badge>}</span>
+      <span className="grow asset-name"><img src={`https://images.evetech.net/types/${n.asset.typeId}/icon?size=32`} alt="" width={22} height={22} loading="lazy" />{sde().name(n.asset.typeId)}{name && <span className="dim"> «{name}»</span>}{n.asset.isBpc && <Badge>копія</Badge>}</span>
       <span className="num">{fmtQty(n.asset.qty)}</span> <Isk v={n.total.immediate} />
       {n.children.length > 0 && <ul className="tree">{n.children.map((c) => <AssetRow key={c.asset.itemId} n={c} names={names} />)}</ul>}
     </li>
@@ -498,10 +526,33 @@ export function Omega() {
   };
   return (
     <>
-      <h1>Ціль Omega</h1>
+      <PageHeader icon="omega" title="Omega" lead="Скільки ще потрібно на наступну Omega і як швидко ви туди дійдете." actions={<button type="button" className="btn" disabled={loading} onClick={() => void loadPlex()}>{loading ? 'Завантажуємо' : 'Оновити ціну PLEX'}</button>} />
       <RegisterExport spec={{ file: 'omega', build: () => omegaReport(goal, plex, p, data?.balance?.fetchedAt, { inAssets, assetsAt: data?.assets?.fetchedAt ?? null, budget: budget.budget, omegaUntil }) }} />
-      <div className="split">
-        <Panel title="Підписка">
+      <section className="card omega-card omega-page">
+        <div className="omega-top">
+          <svg className="omega-mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 42 13.5v21L24 45 6 34.5v-21z" /><path d="M17 33h5v-3a8 8 0 1 1 4 0v3h5" /></svg>
+          <div className="grow">
+            <h2>{omegaUntil ? `Omega до ${fmtDateTime(omegaUntil)}` : 'Дату кінця Omega не вказано'}</h2>
+            <small className="dim">{omegaUntil ? `${Math.max(0, Math.ceil((omegaUntil - now) / DAY))} дн., вказано вручну` : 'ESI її не дає: вкажіть нижче'}</small>
+          </div>
+          <strong className="omega-share">{p.share === null ? '—' : fmtPct(p.share * 100, 0)}</strong>
+        </div>
+        <div className="meter big" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.share === null ? 0 : Math.round(p.share * 100)} aria-label="Прогрес Omega"><span style={{ width: `${Math.min(100, (p.share ?? 0) * 100)}%` }} /></div>
+        <dl className="omega-nums">
+          <div><dt>Потрібно ISK</dt><dd><Isk v={p.targetIsk} /></dd></div>
+          <div><dt>Є на Omega</dt><dd><Isk v={p.available} /></dd></div>
+          <div><dt>Залишилось</dt><dd><Isk v={p.remaining} /></dd></div>
+          <div><dt>Докупити PLEX</dt><dd>{p.plexToBuy === null ? '—' : fmtQty(p.plexToBuy)}</dd></div>
+          <div><dt>Темп за 30 днів</dt><dd><Isk v={p.dailyRate} signed /> <small className="dim">за день</small></dd></div>
+          <div><dt>Оцінка часу</dt><dd>{p.daysLeft === null ? 'невідомо' : p.daysLeft === 0 ? 'ціль досягнута' : `${Math.ceil(p.daysLeft)} дн.`}</dd></div>
+        </dl>
+        {p.missing.length > 0 && <div className="notice warn"><b>Щоб порахувати, бракує:</b><ul>{p.missing.map((m) => <li key={m}>{m}</li>)}</ul></div>}
+        {p.warnings.map((m) => <p key={m} className="notice">{m}</p>)}
+        {p.parts.length > 0 && <details><summary>З чого складається «Є на Omega»</summary><ul className="fit">{p.parts.map((x) => <li key={x.label}>{x.label}: <Isk v={x.value} signed /> ISK</li>)}</ul></details>}
+        <small className="dim">Пакет за ціною зараз: <Isk v={p.renewalCost} /> ISK (оцінка за ринком). Оцінка часу діє, лише якщо темп збережеться; це не обіцянка.</small>
+      </section>
+      <div className="split three">
+        <Panel title="Підписка" icon="omega">
           <OmegaUntilField id="omega-until-goal" />
           <NumberInput label="PLEX за пакет Omega" value={goal.plexNeeded ?? 0} whole onChange={(v) => set({ plexNeeded: v > 0 ? v : null })}
             hint="Ціну пакета в PLEX дивіться в магазині NES у грі: вона залежить від строку й акцій, тому NEXORA її не вгадує." />
@@ -509,38 +560,21 @@ export function Omega() {
             hint="Введено вручну, не перевірено: ESI сховища PLEX не показує." />
           <p className="dim">PLEX у майні персонажа (ESI): {inAssets === null ? 'майно не синхронізовано' : `${fmtQty(inAssets)} шт`}. Це предмети в ангарах, а не сховище.</p>
         </Panel>
-        <Panel title="Гроші на Omega">
+        <Panel title="Гроші на Omega" icon="wallet">
           <NumberInput label="Відкладено ISK" value={goal.saved} onChange={(v) => set({ saved: v })} suffix="ISK" hint="Сума, яку ви подумки відклали на Omega." />
           <label className="check"><input type="checkbox" checked={goal.savedInWallet} onChange={(e) => set({ savedInWallet: e.target.checked })} /> Ці ISK лежать у гаманці персонажа</label>
           <label className="check"><input type="checkbox" checked={goal.useWallet} onChange={(e) => set({ useWallet: e.target.checked })} /> Рахувати весь баланс гаманця</label>
           {goal.useWallet && <label className="check"><input type="checkbox" checked={goal.excludeTrading} onChange={(e) => set({ excludeTrading: e.target.checked })} /> Без торгового бюджету (<Isk v={budget.budget} /> ISK)</label>}
-          <small className="dim">Відкладені гроші в гаманці вже входять у баланс, тому двічі не рахуються. Торговий бюджет теж частина гаманця, а не окремі гроші.</small>
+          <small className="dim">Відкладені гроші в гаманці вже входять у баланс, тому двічі не рахуються. Торговий бюджет теж частина гаманця.</small>
         </Panel>
-        <Panel title="Ціна PLEX" side={plex ? <Source at={plex.at} what="Глобальний ринок PLEX" /> : undefined}>
+        <Panel title="Ціна PLEX" icon="trading" side={plex ? <Source at={plex.at} what="Глобальний ринок" /> : undefined}>
           <dl className="stats">
             <Stat label="Купити зараз" note="найдешевший ордер на продаж"><Isk v={plex?.ask ?? null} /></Stat>
-            <Stat label="Найкращий ордер на купівлю"><Isk v={plex?.bid ?? null} /></Stat>
+            <Stat label="Ордер на купівлю"><Isk v={plex?.bid ?? null} /></Stat>
           </dl>
-          <button type="button" className="btn" disabled={loading} onClick={() => void loadPlex()}>{loading ? 'Завантажуємо' : 'Оновити ціну PLEX'}</button>
           <p className="dim">PLEX продається на єдиному ринку для всього всесвіту, а не в регіонах.</p>
         </Panel>
       </div>
-      <Panel title="Прогрес">
-        {p.missing.map((m) => <p key={m} className="notice warn">{m}</p>)}
-        {p.warnings.map((m) => <p key={m} className="notice">{m}</p>)}
-        <dl className="stats">
-          <Stat label="Пакет за ціною зараз" note="оцінка за ринком"><Isk v={p.renewalCost} /></Stat>
-          <Stat label="Докупити PLEX" note={`є: сховище ${fmtQty(goal.plexOwned)} (вручну) + майно ${inAssets === null ? '?' : fmtQty(inAssets)} (ESI)`}>{p.plexToBuy === null ? '—' : fmtQty(p.plexToBuy)}</Stat>
-          <Stat label="Потрібно ISK"><Isk v={p.targetIsk} /></Stat>
-          <Stat label="Є на Omega" note="без подвійного рахунку"><Isk v={p.available} /></Stat>
-          <Stat label="Залишилось"><Isk v={p.remaining} /></Stat>
-          <Stat label="Прогрес">{p.share === null ? '—' : fmtPct(p.share * 100, 0)}</Stat>
-          <Stat label="Темп за 30 днів" note="зміна балансу гаманця за день"><Isk v={p.dailyRate} signed /></Stat>
-          <Stat label="Оцінка часу" note="якщо темп збережеться; це не обіцянка">{p.daysLeft === null ? 'невідомо' : p.daysLeft === 0 ? 'ціль досягнута' : `${Math.ceil(p.daysLeft)} дн.`}</Stat>
-        </dl>
-        {p.share !== null && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.share * 100)} aria-label="Прогрес Omega"><i style={{ width: `${p.share * 100}%` }} /><span>{fmtPct(p.share * 100, 0)}</span></div>}
-        {p.parts.length > 0 && <details><summary>З чого складається «Є на Omega»</summary><ul className="fit">{p.parts.map((x) => <li key={x.label}>{x.label}: <Isk v={x.value} signed /> ISK</li>)}</ul></details>}
-      </Panel>
     </>
   );
 }

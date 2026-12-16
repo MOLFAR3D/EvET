@@ -14,7 +14,7 @@ import { useStore } from '../../state/store';
 import { OmegaUntilField } from '../OmegaUntil';
 import { RegisterExport } from '../AiExport';
 import { cloneReport } from '../reports/clone';
-import { Badge, Confirm, Empty, ItemSearch, Panel, Segmented, Select, Stat, cx } from '../components';
+import { Badge, Confirm, Empty, ItemSearch, Metric, PageHeader, Panel, Segmented, Select, Stat, cx } from '../components';
 
 const TONE: Record<SkillStatus, 'ok' | 'warn' | 'bad' | 'dim'> = { full: 'ok', partial: 'warn', omega: 'bad', unknown: 'dim' };
 const VERDICT: Record<string, [string, 'ok' | 'warn' | 'bad' | 'dim']> = {
@@ -42,13 +42,12 @@ export function Clone() {
 
   return (
     <>
-      <h1>Перехід клону</h1>
-      <p className="dim">Що станеться з навичками, кораблями й чергою навчання, якщо Omega закінчиться. Перехід на Alpha не забирає очок навичок: навички вище межі Alpha лише перестають діяти до повернення Omega.</p>
-      <Segmented label="Режим сторінки" value={settings.mode} options={MODES} onChange={(mode) => cloneSettings.set((s) => ({ ...s, mode }))} />
+      <PageHeader icon="clone" title="Перехід клону" lead="Що зміниться, якщо Omega закінчиться. Очки навичок не зникають: навички вище межі Alpha лише перестають діяти до повернення Omega."
+        actions={<Segmented label="Режим сторінки" value={settings.mode} options={MODES} onChange={(mode) => cloneSettings.set((s) => ({ ...s, mode }))} />} />
       {err && <p className="notice danger" role="alert">{err} <button type="button" className="btn small" onClick={() => void loadPilotData().catch(() => undefined)}>Спробувати ще</button></p>}
-      {!acc ? <Empty>Підключіть персонажа на сторінці <a href="#/pilot">Пілот</a>: потрібні навички з ESI.</Empty>
-        : !skills ? <Empty>Навички персонажа {acc.name} ще не синхронізовано. Відкрийте <a href="#/pilot">Пілот</a> і натисніть «Синхронізувати з ESI». Потрібен дозвіл «Навички».</Empty>
-          : !pd || !overview ? <Empty>Завантажуємо дані навичок і кораблів…</Empty>
+      {!acc ? <Panel><Empty icon="clone" title="Немає з чим порівнювати" action={<a className="btn primary" href="#/pilot">Підключити персонажа</a>}><p>Щоб показати, що зміниться на Alpha, потрібні навички персонажа з ESI (дозвіл «Навички»).</p></Empty></Panel>
+        : !skills ? <Panel><Empty icon="clone" title="Навички ще не синхронізовано" action={<a className="btn primary" href="#/pilot">Синхронізувати на сторінці «Пілот»</a>}><p>Персонаж {acc.name} підключений, але навичок NEXORA ще не бачила. Потрібен дозвіл «Навички».</p></Empty></Panel>
+          : !pd || !overview ? <Panel><Empty icon="clone">Завантажуємо дані навичок і кораблів…</Empty></Panel>
             : <CloneBody pd={pd} name={acc.name} characterId={acc.characterId} declared={acc.cloneState} rows={rows} overview={overview} data={data!} expert={settings.mode === 'expert'} omegaUntil={settings.omegaUntil} />}
     </>
   );
@@ -75,25 +74,32 @@ function CloneBody({ pd, name, characterId, declared, rows, overview, data, expe
         declared, omegaUntil, overview: o, skills: rows, queue, plan: plan ? { targets: plan.targets.map(label), result: plan.result } : null,
         skillsAt: skills.fetchedAt, attributesAt: data.attributes?.fetchedAt ?? null, dataBuiltAt: pd.builtAt,
       }) }} />
+      <div className="metrics">
+        <Metric icon="pilot" label="Усього очок навичок" tone="accent" note={`нерозподілених ${fmtQty(o.unallocatedSp)}`}>{fmtQty(o.totalSp)}</Metric>
+        <Metric icon="ok" label="Діятимуть на Alpha" tone="pos" note="очки, що працюють і без Omega">{fmtQty(o.alphaSp)}</Metric>
+        <Metric icon="warn" label="Вимкнуться на Alpha" tone={o.inactiveOnAlphaSp ? 'neg' : undefined} note="не втрачаються, повернуться з Omega">{fmtQty(o.inactiveOnAlphaSp)}</Metric>
+        <Metric icon="clone" label="Навичок зачепить" tone="amber" note={`${o.counts.partial} ${STATUS_LABELS.partial.toLowerCase()}, ${o.counts.omega} ${STATUS_LABELS.omega.toLowerCase()}`}>{o.counts.partial + o.counts.omega}</Metric>
+      </div>
       <div className="split">
-        <Panel title="Стан клону" side={<small className="dim">ESI, навички отримано {fmtDateTime(skills.fetchedAt)}</small>}>
+        <Panel title="Стан клону" icon="clone" side={<small className="dim">ESI, навички отримано {fmtDateTime(skills.fetchedAt)}</small>}>
           <Segmented label={`Стан клону ${name}`} value={declared} options={STATES} onChange={(v) => setCloneState(characterId, v)} />
           <small className="dim">ESI не повідомляє, Alpha чи Omega. Вкажіть самі.</small>
           {o.looksAlpha && declared !== 'alpha' && <p className="notice warn">Активні рівні {o.inactiveNow} {plural(o.inactiveNow, 'навички', 'навичок', 'навичок')} стоять рівно на межі Alpha. Схоже, на момент синхронізації клон був Alpha. Це ознака, а не факт.</p>}
           <OmegaUntilField id="omega-until" />
         </Panel>
-        <Panel title="Очки навичок">
-          <dl className="stats">
-            <Stat label="Усього SP">{fmtQty(o.totalSp)}</Stat>
-            <Stat label="Діють на Alpha" tone="pos">{fmtQty(o.alphaSp)}</Stat>
-            <Stat label="Вимкнуться на Alpha" tone={o.inactiveOnAlphaSp ? 'neg' : undefined} note="не втрачаються">{fmtQty(o.inactiveOnAlphaSp)}</Stat>
-            <Stat label="Нерозподілені">{fmtQty(o.unallocatedSp)}</Stat>
-          </dl>
+        <Panel title="Що зміниться на Alpha" icon="warn">
+          <ul className="consequences">
+            <li><b>{o.counts.omega + o.counts.partial ? `${o.counts.omega + o.counts.partial} ${plural(o.counts.omega + o.counts.partial, 'навичка працюватиме', 'навички працюватимуть', 'навичок працюватимуть')} слабше або ніяк` : 'Усі навички діють і на Alpha'}</b><small className="dim">{fmtQty(o.inactiveOnAlphaSp)} SP вимкнуться, але не зникнуть.</small></li>
+            {o.totalSp >= o.alphaFreeLimit
+              ? <li><b>Навчання зупиниться</b><small className="dim">На Alpha черга працює лише до {fmtQty(o.alphaFreeLimit)} SP, у вас {fmtQty(o.totalSp)}.</small></li>
+              : <li><b>Навчання триватиме повільніше</b><small className="dim">Alpha вчиться вдвічі повільніше й лише до {fmtQty(o.alphaFreeLimit)} SP.</small></li>}
+            {queue && queue.rows.some((r) => r.verdict !== 'alpha') && <li><b>Частина черги стане марною</b><small className="dim">{queue.rows.filter((r) => r.verdict !== 'alpha').length} з {queue.rows.length} пунктів черги вище межі Alpha.</small></li>}
+            {affected.some((r) => r.affects.length) && <li><b>Зачепить ваші кораблі й модулі</b><small className="dim">{[...new Set(affected.flatMap((r) => r.affects))].slice(0, 6).join(', ')}</small></li>}
+          </ul>
           <p>
             <Badge tone="ok">{o.counts.full} {STATUS_LABELS.full}</Badge> <Badge tone="warn">{o.counts.partial} {STATUS_LABELS.partial}</Badge>{' '}
             <Badge tone="bad">{o.counts.omega} {STATUS_LABELS.omega}</Badge>{o.counts.unknown > 0 && <> <Badge>{o.counts.unknown} {STATUS_LABELS.unknown}</Badge></>}
           </p>
-          {o.totalSp >= o.alphaFreeLimit && <p className="notice">На Alpha черга навчання працює лише до {fmtQty(o.alphaFreeLimit)} SP. У вас уже {fmtQty(o.totalSp)}, тож на Alpha нові навички вчитися не будуть.</p>}
         </Panel>
       </div>
 
@@ -123,7 +129,7 @@ function CloneBody({ pd, name, characterId, declared, rows, overview, data, expe
           <>
             {queue.advice.map((a) => <p key={a} className="notice">{a}</p>)}
             {queue.rows.length > 0 && (
-              <div className="table-scroll short"><table className="grid">
+              <div className="table-scroll short"><table className="grid text2">
                 <thead><tr><th>#</th><th>Навичка</th><th>Рівень</th><th>Межа Alpha</th><th>Оцінка</th><th>Завершення</th></tr></thead>
                 <tbody>{queue.rows.map((r) => (
                   <tr key={`${r.id}-${r.level}`}>

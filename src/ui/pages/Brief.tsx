@@ -13,7 +13,7 @@ import { cloneSettings } from '../../state/pilot';
 import { useLedger } from '../../state/ledger';
 import { localStore, useStore } from '../../state/store';
 import { sumIsk } from '../../core/finance';
-import { Badge, Isk } from '../components';
+import { Badge, Isk, Metric } from '../components';
 import { NavIcon, type IconName } from '../icons';
 import { usePageExport } from '../AiExport';
 import { commandReport } from '../reports/command';
@@ -131,10 +131,10 @@ export function Brief() {
         </section>
       ) : (
         <div className="kpis">
-          <Kpi icon="wallet" label="Гаманець" note={data?.balance ? `ESI, ${fmtAge(now - data.balance.fetchedAt)}` : 'немає дозволу або синхронізації'}><Isk v={data?.balance?.value ?? null} /></Kpi>
-          <Kpi icon="income" tone="pos" label="Дохід сьогодні" note={today ? 'з 00:00 EVE (UTC)' : 'журнал не синхронізовано'}><Isk v={income} signed /></Kpi>
-          <Kpi icon="expense" tone="neg" label="Витрати сьогодні" note={today ? 'з 00:00 EVE (UTC)' : 'журнал не синхронізовано'}><Isk v={expenses === null ? null : -expenses} signed /></Kpi>
-          <Kpi icon="net" tone="accent" label="Чистий результат" note={today ? <>не прибуток: лут без собівартості <Conf c={today.confidence} /></> : '—'}><Isk v={today?.net ?? null} signed /></Kpi>
+          <Metric icon="wallet" label="Гаманець" note={data?.balance ? `ESI, ${fmtAge(now - data.balance.fetchedAt)}` : 'немає дозволу або синхронізації'}><Isk v={data?.balance?.value ?? null} /></Metric>
+          <Metric icon="income" tone="pos" label="Дохід сьогодні" note={today ? 'з 00:00 EVE (UTC)' : 'журнал не синхронізовано'}><Isk v={income} signed /></Metric>
+          <Metric icon="expense" tone="neg" label="Витрати сьогодні" note={today ? 'з 00:00 EVE (UTC)' : 'журнал не синхронізовано'}><Isk v={expenses === null ? null : -expenses} signed /></Metric>
+          <Metric icon="net" tone="accent" label="Чистий результат" note={today ? <>не прибуток: лут без собівартості <Conf c={today.confidence} /></> : '—'}><Isk v={today?.net ?? null} signed /></Metric>
         </div>
       )}
       <div className="cc-grid">
@@ -160,19 +160,6 @@ function resultsOf(l: Ledger, journal: readonly WalletEntry[], notes: LedgerNote
 const CONF_TONE: Record<Confidence, 'ok' | 'warn' | 'bad'> = { confirmed: 'ok', estimated: 'warn', incomplete: 'bad' };
 const Conf = ({ c }: { c: Confidence }) => <Badge tone={CONF_TONE[c]} title={CONFIDENCE_HINTS[c]}>{CONFIDENCE_LABELS[c]}</Badge>;
 const STATUS_TONE: Partial<Record<TradeStatus, 'ok' | 'warn' | 'bad' | 'info'>> = { completed: 'ok', attention: 'bad', buyActive: 'info', sellActive: 'info', partSold: 'info', partAcquired: 'info', acquired: 'warn', readyToSell: 'warn' };
-
-function Kpi({ icon, label, note, tone, children }: { icon: IconName; label: string; note: ReactNode; tone?: 'pos' | 'neg' | 'accent'; children: ReactNode }) {
-  return (
-    <section className={`card kpi${tone ? ` kpi-${tone}` : ''}`}>
-      <span className="kpi-icon"><NavIcon name={icon} /></span>
-      <div className="kpi-body">
-        <span className="kpi-label">{label}</span>
-        <span className="kpi-value">{children}</span>
-        <small className="dim">{note}</small>
-      </div>
-    </section>
-  );
-}
 
 function Pilot() {
   const { acc } = useActive();

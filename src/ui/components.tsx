@@ -7,15 +7,16 @@ import { ceilToTick, floorToTick, isValidPrice } from '../core/ticks';
 import { sde, settingsStore, toast } from '../state/app';
 import { localStore, useStore } from '../state/store';
 import { hintFor, ROI } from './hints';
+import { NavIcon, type IconName } from './icons';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
-export function Panel({ title, side, children, className }: { title?: ReactNode; side?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel({ title, side, children, className, icon }: { title?: ReactNode; side?: ReactNode; children: ReactNode; className?: string; icon?: IconName }) {
   return (
     <section className={cx('panel', className)}>
       {(title || side) && (
         <header className="panel-head">
-          <h2>{title}</h2>
+          <h2>{icon && <NavIcon name={icon} />}{title}</h2>
           {side && <div className="panel-side">{side}</div>}
         </header>
       )}
@@ -374,8 +375,52 @@ export function download(name: string, text: string, type: string): void {
 
 export const fileStamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
+/**
+ * Empty state: why nothing is shown and what to do next. With only children it stays the old quiet line;
+ * with a title it becomes a proper empty state with an icon and the main action.
+ */
+export function Empty({ children, title, icon, action }: { children?: ReactNode; title?: ReactNode; icon?: IconName; action?: ReactNode }) {
+  if (!title) return <div className="empty">{icon && <span className="empty-icon"><NavIcon name={icon} /></span>}{children}</div>;
+  return (
+    <div className="empty rich">
+      <span className="empty-icon"><NavIcon name={icon ?? 'info'} /></span>
+      <b className="empty-title">{title}</b>
+      {children && <div className="empty-text">{children}</div>}
+      {action && <div className="empty-action">{action}</div>}
+    </div>
+  );
+}
+
+/**
+ * Header of a workspace page: what it is for in one line, its main actions on the right. `hero` adds the quiet
+ * procedural starfield of the Command Center, for workspace front pages only.
+ */
+export function PageHeader({ icon, title, lead, actions, meta, hero }: { icon?: IconName; title: ReactNode; lead?: ReactNode; actions?: ReactNode; meta?: ReactNode; hero?: boolean }) {
+  return (
+    <header className={cx('page-header', hero && 'starfield')}>
+      {icon && <span className="ph-icon"><NavIcon name={icon} /></span>}
+      <div className="ph-text">
+        <h1>{title}</h1>
+        {lead && <p>{lead}</p>}
+        {meta && <div className="ph-meta">{meta}</div>}
+      </div>
+      {actions && <div className="ph-actions">{actions}</div>}
+    </header>
+  );
+}
+
+/** A headline number in a card, as on the Command Center. */
+export function Metric({ icon, label, note, tone, children }: { icon: IconName; label: ReactNode; note?: ReactNode; tone?: 'pos' | 'neg' | 'accent' | 'amber'; children: ReactNode }) {
+  return (
+    <section className={cx('card kpi', tone && `kpi-${tone}`)}>
+      <span className="kpi-icon"><NavIcon name={icon} /></span>
+      <div className="kpi-body">
+        <span className="kpi-label">{label}</span>
+        <span className="kpi-value">{children}</span>
+        {note && <small className="dim">{note}</small>}
+      </div>
+    </section>
+  );
 }
 
 /** Links of one level below a page or module, scrolls sideways on a phone. */
