@@ -33,6 +33,7 @@ const PATHS = {
   news: 'M4 3h12v14H4zM7 7h6M7 10h6M7 13h3M15 2.5l1.5 1.5',
   settings: 'M10 7a3 3 0 1 1 0 6 3 3 0 0 1 0-6ZM10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M15.7 4.3l-2.1 2.1M6.4 13.6l-2.1 2.1',
   more: 'M4 10h.01M10 10h.01M16 10h.01',
+  budget: 'M3 6h14v11H3zM3 10h14M7 14h3M14 3v3M6 3v3',
   income: 'M3 15l5-5 3 3 6-7M12 6h5v5',
   expense: 'M3 5l5 5 3-3 6 7M12 14h5V9',
   net: 'M10 3l7 4-7 4-7-4zM3 10.5l7 4 7-4M3 14l7 4 7-4',

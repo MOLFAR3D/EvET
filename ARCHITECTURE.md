@@ -105,6 +105,8 @@ EVE SSO з PKCE прямо з браузера (`core/sso.ts`, `data/sso.ts`, `s
 - `ui/modules.tsx`: вісім розділів (`ModuleDef`), у кожному вкладки (`GroupDef`), у вкладці одна чи кілька сторінок (`PageDef`). Ідентифікатор сторінки є її адресою (`#/<page>/<arg>`) і не змінюється: на нього посилаються експорти, підказки Neural Link і закладки. Розділ і вкладку визначає `moduleOf` / `groupOf`, невідома сторінка веде в «Економіку».
 - `ui/App.tsx` малює розділи в бічній панелі (повна або лише іконки, `nexora.sidebar`), вкладки (`.ws-tabs`) і сторінки групи (`.ws-pages`). Вкладка відкриває останню побачену сторінку групи.
 - Командний центр: верх (`ui/pages/Brief.tsx`) завжди показаний і бере все з `core/ledger` і `core/omega`. Нижче старі розділи (`ui/pages/Overview.tsx`) з вибором і порядком (`nexora.dashboard`, `nexora.dashboard.order`). Закриті сповіщення: `nexora.dismissed` (забуваються за 30 днів), швидкі дії: `nexora.quick`, остання ціна PLEX зі сторінки Omega: `nexora.plexPrice`. Сам центр у мережу не ходить.
+- Режими сторінок: `nexora.modes` (`ui/components.tsx`: `ModeSwitch`, `ExpertOnly`). Розвідка: картка сайту бере вердикт корабля з `core/intel/expedition.ts` (лише корпус, без фіту), режим «У польоті» `nexora.inflight`, чекліст `nexora.survival`.
+- Заставка: фази в `core/boot.ts` (`BOOT_PHASES`), за ними йдуть і CSS, і звук (`ui/boot.ts`, `scheduleBootSound`). Гучність у `nexora.boot`.
 
 ## Пошук і командний центр
 

@@ -1,7 +1,7 @@
 // The start-up sequence: plain DOM and CSS animations, so it runs while React and the data load, and costs
 // nothing once it is gone. Statuses show only what is known: nothing here claims ESI, login or market data.
 
-import { BOOT_TIMING, bootPlan, readBootPrefs, type BootPlay, type BootPrefs } from '../core/boot';
+import { BOOT_PHASES, BOOT_TIMING, bootPlan, DEFAULT_BOOT, readBootPrefs, type BootPlay, type BootPrefs } from '../core/boot';
 import { BRAND, STORAGE } from '../core/brand';
 import { localStore } from '../state/store';
 
@@ -65,12 +65,13 @@ export function playBoot(o: { preview?: boolean } = {}): BootHandle {
     </div>
     <ol class="boot-lines">${LINES.map(([k, t], i) => `<li data-line="${k}" style="--i:${i}"><span>${t}</span><b data-state="wait">…</b></li>`).join('')}</ol>
     <p class="boot-net" hidden>OFFLINE MODE · локальні довідники</p>
+    <p class="boot-mute" hidden>Звук вимкнено браузером · торкніться, щоб увімкнути</p>
     <button type="button" class="boot-skip">Пропустити</button>`;
   // Particles get their places once, not per frame.
   el.querySelectorAll<HTMLElement>('.boot-dot').forEach((d, i) => {
     d.style.setProperty('--x', `${(i * 37 + 11) % 100}%`);
     d.style.setProperty('--y', `${(i * 61 + 23) % 100}%`);
-    d.style.setProperty('--d', `${(i % 6) * 0.35}s`);
+    d.style.setProperty('--d', `${(i % 6) * 0.06}s`);
   });
   if (typeof navigator !== 'undefined' && navigator.onLine === false) el.querySelector<HTMLElement>('.boot-net')!.hidden = false;
   document.body.append(el);
@@ -82,7 +83,8 @@ export function playBoot(o: { preview?: boolean } = {}): BootHandle {
   let appReady = !!o.preview;
   let leaving = false;
   const timers: number[] = [];
-  const stopSound = prefs.sound ? bootSound(play) : () => undefined;
+  const mute = el.querySelector<HTMLElement>('.boot-mute')!;
+  const stopSound = prefs.sound ? bootSound(play, { volume: prefs.volume, onBlocked: (b) => { mute.hidden = !b; } }) : () => undefined;
 
   const set = (line: Line, state: State) => {
     const b = el.querySelector<HTMLElement>(`[data-line="${line}"] b`);
@@ -152,20 +154,17 @@ export function playBoot(o: { preview?: boolean } = {}): BootHandle {
   };
 }
 
-/**
- * A short, quiet start sound made on the fly: a low swell, a filtered sweep with the scan and a soft chime with
- * the mark. Browsers may refuse sound before the player touches the page: then it stays silent.
- */
 /** Length in seconds of the sound graph for a play kind. */
-export const SOUND_LENGTH = { full: 2.8, minimal: 1.6, still: 1.6, none: 0 } as const;
+export const SOUND_LENGTH = { full: 3.2, minimal: 1.6, still: 1.6, none: 0 } as const;
 
 /**
- * Schedules the start-up sound on any audio context, so the same graph can be
- * rendered offline for loudness checks. Levels and pitches are chosen for
- * phone speakers, which barely reproduce anything below ~150 Hz.
+ * Schedules the start-up sound on any audio context, so the same graph can be rendered offline for loudness
+ * checks. The full sound follows BOOT_PHASES: hum in DORMANT, a rising pulse and scan texture in SIGNAL,
+ * resonance and assembling clicks in CORE, the NEXORA chord in ONLINE, release in TRANSITION. Levels and
+ * pitches are chosen for phone speakers, which barely reproduce anything below ~150 Hz. Synthesized: no files.
  */
-export function scheduleBootSound(ctx: BaseAudioContext, play: BootPlay, t: number): void {
-  if (play === 'none') return;
+export function scheduleBootSound(ctx: BaseAudioContext, play: BootPlay, t: number, volume = DEFAULT_BOOT.volume): void {
+  if (play === 'none' || volume <= 0) return;
   const full = play === 'full';
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -10;
@@ -174,8 +173,9 @@ export function scheduleBootSound(ctx: BaseAudioContext, play: BootPlay, t: numb
   limiter.attack.value = 0.003;
   limiter.release.value = 0.25;
   const master = ctx.createGain();
-  master.gain.value = 0.9;
+  master.gain.value = 1.5 * volume;
   limiter.connect(master).connect(ctx.destination);
+  const P = Object.fromEntries(BOOT_PHASES.map((p) => [p.id, p.at])) as Record<(typeof BOOT_PHASES)[number]['id'], number>;
 
   const env = (g: GainNode, start: number, peak: number, rise: number, end: number) => {
     g.gain.setValueAtTime(0.0001, start);
@@ -193,33 +193,46 @@ export function scheduleBootSound(ctx: BaseAudioContext, play: BootPlay, t: numb
     o.start(start);
     o.stop(end + 0.05);
   };
-
-  // Power-up swell: a rising chord of soft triangles in the range phones can play.
-  const swell = full ? 1.5 : 0.5;
-  for (const [f, v] of [[110, 0.16], [165, 0.12], [220, 0.1], [330, 0.06]] as const) tone('triangle', f, f * 1.5, t, t + swell, v, swell * 0.7);
-
-  // Scan sweep with the scan line.
-  if (full) {
-    const len = 0.9;
-    const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const noise = (start: number, len: number, f0: number, f1: number, q: number, peak: number, rise: number) => {
+    const buf = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * len)), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource();
-    src.buffer = noise;
+    src.buffer = buf;
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
-    band.Q.value = 4;
-    band.frequency.setValueAtTime(600, t + 0.25);
-    band.frequency.exponentialRampToValueAtTime(4000, t + 0.25 + len * 0.85);
+    band.Q.value = q;
+    band.frequency.setValueAtTime(f0, start);
+    if (f1 !== f0) band.frequency.exponentialRampToValueAtTime(f1, start + len * 0.85);
     const g = ctx.createGain();
-    env(g, t + 0.25, 0.35, 0.3, t + 0.25 + len);
+    env(g, start, peak, rise, start + len);
     src.connect(band).connect(g).connect(limiter);
-    src.start(t + 0.25);
-  }
+    src.start(start);
+  };
+  // The NEXORA chord: Cmaj9 voiced high enough for phone speakers.
+  const chord = (at: number, len: number, scale: number) => {
+    for (const [f, v] of [[261.63, 0.12], [392, 0.1], [523.25, 0.16], [659.25, 0.11], [987.77, 0.06], [1174.66, 0.04]] as const) tone('sine', f, f, at, at + len, v * scale, 0.03);
+    tone('triangle', 130.81, 130.81, at, at + len * 0.8, 0.1 * scale, 0.05);
+  };
 
-  // Chime when the mark locks in.
-  const at = t + (full ? 1.3 : 0.35);
-  for (const [f, v] of [[880, 0.3], [1320, 0.14], [1760, 0.07]] as const) tone('sine', f, f, at, at + 1.4, v, 0.015);
+  if (!full) {
+    noise(t, 0.05, 2500, 2500, 2, 0.25, 0.005);
+    tone('sine', 1760, 1760, t + 0.2, t + 0.9, 0.08, 0.01);
+    chord(t + 0.25, 1.3, 0.8);
+    return;
+  }
+  // 01 DORMANT: a low hum that grows out of silence.
+  tone('triangle', 150, 165, t + P.dormant, t + P.core + 0.1, 0.12, 0.38);
+  tone('sine', 220, 247, t + P.dormant + 0.1, t + P.core + 0.1, 0.06, 0.3);
+  // 02 SIGNAL: a soft rising pulse and the scan texture moving with the scan line.
+  tone('sine', 440, 880, t + P.signal, t + P.core + 0.05, 0.09, 0.45);
+  noise(t + P.signal, 0.6, 600, 4200, 4, 0.3, 0.25);
+  // 03 CORE: resonance building as the mark assembles, with a click for each fragment.
+  for (const [f, v] of [[196, 0.1], [293.66, 0.08], [392, 0.06]] as const) tone('triangle', f, f * 1.0595, t + P.core, t + P.online + 0.15, v, 0.7);
+  for (const dt of [0, 0.15, 0.55]) noise(t + P.core + dt, 0.04, 3200, 3200, 3, 0.35, 0.003);
+  // 04 ONLINE: the signature chord with the name, ringing out through 05 TRANSITION.
+  chord(t + P.online, 1.35, 1);
+  tone('sine', 1567.98, 1567.98, t + P.online + 0.12, t + P.online + 1.1, 0.035, 0.02);
 }
 
 let unlockPending: (() => void) | null = null;
@@ -229,7 +242,8 @@ let unlockPending: (() => void) | null = null;
  * At launch the browser may hold audio back until the first touch: then the
  * chime plays on the first touch while the boot screen is still shown.
  */
-export function bootSound(play: BootPlay): () => void {
+export function bootSound(play: BootPlay, o: { volume?: number; onBlocked?: (blocked: boolean) => void } = {}): () => void {
+  const volume = o.volume ?? bootStore.get().volume;
   const Ctx = typeof window !== 'undefined' ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : undefined;
   if (!Ctx || play === 'none') return () => undefined;
   let ctx: AudioContext;
@@ -251,7 +265,8 @@ export function bootSound(play: BootPlay): () => void {
     if (started || closed) return;
     started = true;
     removeUnlock();
-    scheduleBootSound(ctx, kind, ctx.currentTime + 0.03);
+    o.onBlocked?.(false);
+    scheduleBootSound(ctx, kind, ctx.currentTime + 0.03, volume);
     clearTimeout(endTimer);
     endTimer = window.setTimeout(close, (SOUND_LENGTH[kind] + 0.5) * 1000);
   };
@@ -269,12 +284,14 @@ export function bootSound(play: BootPlay): () => void {
   };
   if (ctx.state === 'running') run(play);
   else {
+    o.onBlocked?.(true);
     unlockPending?.();
     unlockPending = remove;
     window.addEventListener('pointerdown', onGesture, true);
     window.addEventListener('keydown', onGesture, true);
     void ctx.resume().then(() => {
       if (ctx.state === 'running') run(play);
+      else o.onBlocked?.(true);
     }, () => undefined);
     // Give up if nobody touches the page while it starts.
     endTimer = window.setTimeout(close, 6000);

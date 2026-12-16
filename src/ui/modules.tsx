@@ -15,6 +15,7 @@ const Orders = page(() => import('./pages/Orders'), 'Orders');
 const Overview = page(() => import('./pages/Overview'), 'Overview');
 const Scanner = page(() => import('./pages/Scanner'), 'Scanner');
 const Settings = page(() => import('./pages/Settings'), 'Settings');
+const Budget = page(() => import('./pages/Settings'), 'Budget');
 const Watchlist = page(() => import('./pages/Watchlist'), 'Watchlist');
 const News = page(() => import('./pages/News'), 'News');
 
@@ -94,7 +95,10 @@ export const MODULES: ModuleDef[] = [
       { page: 'orders', label: 'Генератор ордерів', short: 'Черга виставлення', render: Orders },
     ] },
     one({ page: 'wallet', label: 'Гаманець', render: cap('Wallet') }),
-    one({ page: 'calculator', label: 'Калькулятор', render: Calculator }),
+    { label: 'Інструменти', pages: [
+      { page: 'calculator', label: 'Калькулятор', short: 'Калькулятор угоди', render: Calculator },
+      { page: 'budget', label: 'Торговий бюджет', short: 'Бюджет', render: Budget },
+    ] },
   ], 'Економіка'),
   section('exploration', 'Розвідка', 'exploration', [one({ page: 'exploration', label: 'Розвідка', render: Exploration })], 'Розвідка'),
   section('industry', 'Промисловість', 'manufacturing', [

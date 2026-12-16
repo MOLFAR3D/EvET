@@ -89,6 +89,18 @@ function AppPanel() {
   );
 }
 
+/** The trading budget as its own page in Economy (CLARITY). The same settings as before. */
+export function Budget() {
+  const s = useStore(settingsStore);
+  const set = (p: Partial<S>) => settingsStore.set((x) => sanitizeSettings({ ...x, ...p }));
+  return (
+    <>
+      <div className="page-head"><div><h1>Торговий бюджет</h1><p>Скільки ISK іде на торгівлю й скільки капіталу вільно. Від бюджету залежать рекомендовані кількості.</p></div></div>
+      <CapitalPanel s={s} set={set} />
+    </>
+  );
+}
+
 function StartupPanel() {
   const b = useStore(bootStore);
   const set = (p: Partial<typeof b>) => bootStore.set({ ...b, ...p });
@@ -96,13 +108,18 @@ function StartupPanel() {
     <Panel title="Запуск застосунку">
       <div className="fields">
         <Select label="Заставка запуску" value={b.mode} options={Object.entries(BOOT_MODE_LABELS) as [BootMode, string][]} onChange={(mode) => set({ mode })}
-          hint="Повна триває близько 2,5 с, коротка менше секунди. Її завжди можна пропустити дотиком або клавішею Esc. Якщо в системі ввімкнено зменшення руху, показується нерухомий кадр." />
+          hint="CINEMATIC триває близько 3 с, QUICK менше секунди. INSTANT відкриває застосунок одразу. Її завжди можна пропустити дотиком або клавішею Esc. Якщо в системі ввімкнено зменшення руху, показується нерухомий кадр." />
       </div>
-      <label className="check"><input type="checkbox" checked={b.sound} onChange={(e) => { set({ sound: e.target.checked }); if (e.target.checked) bootSound('minimal'); }} /> Звук запуску</label>
-      <p className="dim">Короткий синтезований звук, типово вимкнений. Під час запуску браузер може не дозволити звук, доки ви не торкнетеся екрана: тоді дзвін пролунає від першого дотику до заставки. Якщо не чути й кнопки «Прослухати звук», перевірте гучність медіа на телефоні.</p>
+      <label className="check"><input type="checkbox" checked={b.sound} onChange={(e) => { set({ sound: e.target.checked }); if (e.target.checked) bootSound('minimal', { volume: b.volume }); }} /> Звук запуску</label>
+      <div className="field">
+        <label htmlFor="boot-volume">Гучність: {Math.round(b.volume * 100)}%</label>
+        <input id="boot-volume" type="range" min={0} max={100} step={5} value={Math.round(b.volume * 100)} disabled={!b.sound}
+          onChange={(e) => set({ volume: Number(e.target.value) / 100 })} onPointerUp={() => bootSound('minimal', { volume: bootStore.get().volume })} />
+      </div>
+      <p className="dim">Синтезований звук, без файлів і мережі, типово вимкнений. Якщо браузер не дозволяє звук до першого дотику, на заставці з'явиться позначка, а дзвін пролунає від дотику. Повторних запитів немає, застосунок працює й без звуку.</p>
       <div className="toolbar">
         <button type="button" className="btn" onClick={() => playBoot({ preview: true })}>Переглянути заставку</button>
-        <button type="button" className="btn" onClick={() => bootSound('full')}>Прослухати звук</button>
+        <button type="button" className="btn" onClick={() => bootSound('full', { volume: b.volume })}>Прослухати звук</button>
       </div>
     </Panel>
   );
@@ -178,7 +195,7 @@ export function Settings() {
           </div>
           <p className="dim">Слоти: 5 базових, +4 за рівень Trade, +8 за Retail, +16 за Wholesale. Для Trade III це 17.</p>
         </Panel>
-        <CapitalPanel s={s} set={set} />
+        <Panel title="Торговий бюджет"><p>Бюджет і вільний капітал тепер у розділі «Економіка», вкладка «Інструменти».</p><a className="btn" href="#/budget">Відкрити торговий бюджет</a></Panel>
         <Panel title="Податки та комісії">
           <div className="fields">
             <NumberInput label="Податок з продажу" suffix="%" max={50} value={s.fees.salesTax} onChange={(salesTax) => set({ fees: { ...s.fees, salesTax } })} />
