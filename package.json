@@ -19,7 +19,8 @@
     "industry": "node scripts/build-industry.mjs",
     "capsuleer": "node scripts/build-capsuleer.mjs",
     "agents": "node scripts/build-agents.mjs",
-    "missions": "node scripts/build-missions.mjs"
+    "missions": "node scripts/build-missions.mjs",
+    "combat": "node scripts/build-combat.mjs"
   },
   "dependencies": {
     "@fontsource/fira-sans-condensed": "^5.3.1",

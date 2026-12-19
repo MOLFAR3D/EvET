@@ -180,7 +180,9 @@ const resistT = await factionTemplate('Template:Damage to resist');
 
 const sdeResp = await fetch(`${SDE}missions.jsonl`);
 if (!sdeResp.ok) throw new Error(`SDE missions: HTTP ${sdeResp.status}`);
-const sdeBuild = /tranquility\/([^/]+)\//.exec(sdeResp.url)?.[1] ?? 'latest';
+const sdeHead = await fetch(`${SDE}missions.jsonl`, { method: 'HEAD', redirect: 'manual' });
+const sdeBuild = /tranquility\/([^/]+)\//.exec(sdeHead.headers.get('location') ?? '')?.[1];
+if (!sdeBuild) throw new Error('SDE build is unknown');
 const localized = new Map();
 for (const line of (await sdeResp.text()).split('\n').filter(Boolean)) {
   const m = JSON.parse(line);
