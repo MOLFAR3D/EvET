@@ -76,6 +76,8 @@ export interface Mission {
   level: number | null;
   /** Variant of a mission with the same name, usually the enemy faction. */
   variant: string | null;
+  /** Mission type as the source names it: Encounter, Courier, Mining, Trade … */
+  type: string | null;
   /** Fixed facts. */
   enemies: string[];
   damageDealt: DamageType[] | null;
@@ -90,6 +92,8 @@ export interface Mission {
   restrictions: string[];
   /** Ships allowed, as the source says (e.g. "no battleships through the gate"). */
   shipLimits: string | null;
+  /** Ship advice the source gives. */
+  shipSuggestion: string | null;
   /** Null when no source says it. */
   omegaOnly: boolean | null;
   /** Agent-dependent values that a source quotes for one agent: shown only as reference. */
@@ -97,6 +101,8 @@ export interface Mission {
   sources: SourceRef[];
   verification: Verification;
   limitations: string[];
+  /** The source page this record was read from: title, revision and when it was last edited. */
+  page: { title: string; revision: number; edited: string } | null;
 }
 
 /** Coverage of the bundled database, for display: never claim more than what is counted here. */

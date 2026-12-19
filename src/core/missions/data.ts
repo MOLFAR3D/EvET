@@ -52,17 +52,23 @@ export function readMission(v: unknown): Mission | null {
   const ref = obj(o.reference);
   return {
     id: str(o.id, 160) ?? missionId(name, level, variant), name, names, category, level, variant,
+    type: str(o.type, 80),
     enemies: strs(o.enemies, 120),
     damageDealt: damage(o.damageDealt), damageToDeal: damage(o.damageToDeal),
     ewar: Array.isArray(o.ewar) ? [...new Set(o.ewar.filter((x): x is Ewar => EWARS.has(x as Ewar)))] : null,
     objective: str(o.objective), completion: str(o.completion),
     pockets: pockets?.length ? pockets : null,
-    blitz: str(o.blitz), hazards: strs(o.hazards), restrictions: strs(o.restrictions), shipLimits: str(o.shipLimits, 400),
+    blitz: str(o.blitz), hazards: strs(o.hazards), restrictions: strs(o.restrictions), shipLimits: str(o.shipLimits, 400), shipSuggestion: str(o.shipSuggestion, 400),
     omegaOnly: typeof o.omegaOnly === 'boolean' ? o.omegaOnly : null,
     reference: { reward: num(ref.reward), bonus: num(ref.bonus), lp: num(ref.lp), bounties: num(ref.bounties) },
     sources,
     verification: VERIFICATIONS.has(o.verification as Verification) ? (o.verification as Verification) : 'unverified',
     limitations: strs(o.limitations),
+    page: (() => {
+      const p = obj(o.page);
+      const title = str(p.title, 200), edited = str(p.edited, 40);
+      return title && typeof p.revision === 'number' && edited ? { title, revision: p.revision, edited } : null;
+    })(),
   };
 }
 

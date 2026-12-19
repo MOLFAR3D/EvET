@@ -68,3 +68,25 @@ describe('mission search', () => {
     expect(find({ categories: ['mining', 'distribution'] })).toEqual(['test-courier-run-l2', 'test-ore-hunt-l3']);
   });
 });
+
+describe('bundled mission database', async () => {
+  const { readFileSync } = await import('node:fs');
+  const real = readMissionData(JSON.parse(readFileSync(new URL('../public/missions.json', import.meta.url), 'utf8')));
+  it('holds the wiki mission reports with sources and revisions', () => {
+    expect(real.missions.length).toBeGreaterThan(1000);
+    expect(real.missions.every((x) => x.sources.length > 0 && x.page !== null)).toBe(true);
+    expect(real.sources.map((s) => s.id)).toEqual(['eveuni', 'sde', 'ccp-alpha']);
+  });
+  it('keeps faction variants of one mission apart', () => {
+    const blockade = searchMissions(real.missions, { ...DEFAULT_MISSION_FILTER, query: 'The Blockade', levels: [4] }).filter((x) => x.name === 'The Blockade');
+    expect(blockade.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(blockade.map((x) => x.variant)).size).toBe(blockade.length);
+  });
+  it('finds a mission by its Russian name from the SDE', () => {
+    expect(searchMissions(real.missions, { ...DEFAULT_MISSION_FILTER, query: 'Блокада' }).some((x) => x.name === 'The Blockade')).toBe(true);
+  });
+  it('marks level 4 and 5 agent missions as Omega only and lower ones as open to Alpha', () => {
+    expect(real.missions.filter((x) => x.level !== null && x.level >= 4).every((x) => x.omegaOnly === true)).toBe(true);
+    expect(real.missions.filter((x) => x.level !== null && x.level <= 3).every((x) => x.omegaOnly === false)).toBe(true);
+  });
+});

@@ -18,7 +18,8 @@
     "mcp": "node dist/mcp/nexora-mcp.mjs",
     "industry": "node scripts/build-industry.mjs",
     "capsuleer": "node scripts/build-capsuleer.mjs",
-    "agents": "node scripts/build-agents.mjs"
+    "agents": "node scripts/build-agents.mjs",
+    "missions": "node scripts/build-missions.mjs"
   },
   "dependencies": {
     "@fontsource/fira-sans-condensed": "^5.3.1",
