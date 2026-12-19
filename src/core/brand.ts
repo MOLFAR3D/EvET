@@ -4,7 +4,7 @@ export const BRAND = {
   subtitle: 'New Eden Intelligence System',
   codename: 'CLARITY',
   tagline: 'KNOW THE UNKNOWN.',
-  version: '1.1.0-beta.1',
+  version: '1.1.0-beta.2',
   /**
    * Public Client ID of the shared EVE SSO application of the published site (callback
    * https://molfar3d.github.io/EvET/). Public by design: the browser sends it in every login address.

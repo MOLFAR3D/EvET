@@ -1,8 +1,8 @@
 # Передача роботи: ROAD TO 1.0
 
-## OPERATION ORACLE (1.1.0-beta.1): готово в гілці `oracle`, не опубліковано
+## OPERATION ORACLE (1.1.0-beta.1): опубліковано 19 грудня 2026; 1.1.0-beta.2 (виправлення форми на телефоні) у гілці `oracle`
 
-Розділ «Місії», див. `MISSIONS.md`. Код: `src/core/missions/*`, `src/state/missions.ts`, `src/ui/pages/Missions.tsx`, `src/ui/reports/missions.ts`, `mcp/missions.ts`, скрипти `build-missions.mjs`, `build-agents.mjs`, `build-combat.mjs`. Лишилося: перевірка на справжньому персонажі (доступ агентів, гаманець у журналі, кораблі в брифінгу); таблиця GG.UA, коли її нададуть; публікація після згоди гравця.
+Розділ «Місії», див. `MISSIONS.md`. Код: `src/core/missions/*`, `src/state/missions.ts`, `src/ui/pages/Missions.tsx`, `src/ui/reports/missions.ts`, `mcp/missions.ts`, скрипти `build-missions.mjs`, `build-agents.mjs`, `build-combat.mjs`. Лишилося: перевірка на справжньому персонажі (доступ агентів, гаманець у журналі, кораблі в брифінгу); таблиця GG.UA, коли її нададуть; публікація beta.2 після згоди гравця.
 
 Гілка: `claude/nice-bardeen-ckwe6s`. Директива: «NEXORA - ROAD TO 1.0 MASTER DEVELOPMENT DIRECTIVE» (фази IMMORTALITY → VERITAS → CLARITY → COMPLETION → 1.0).
 
