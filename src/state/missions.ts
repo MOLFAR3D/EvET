@@ -3,12 +3,16 @@
 
 import { readAgentData, type AgentData } from '../core/missions/agents';
 import { readMissionData, type MissionData } from '../core/missions/data';
+import { readImports, type ImportBatch } from '../core/missions/importer';
 import { readRuns, type MissionRun } from '../core/missions/journal';
 import { readOffers, type LpOffer } from '../core/missions/lp';
+import { readCombat, type CombatData } from '../core/missions/prep';
 import { esi } from './app';
 import { createStore, localStore, persistentStore } from './store';
 
 export const runsStore = persistentStore<MissionRun[]>('missions.runs', [], readRuns);
+/** Corporation observations, one batch per import, kept apart from the mission database. */
+export const importsStore = persistentStore<ImportBatch[]>('missions.imports', [], readImports);
 
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length < 120).slice(0, 200) : []);
 export const favouriteMissions = localStore<string[]>('nexora.missions.favourites', ids);
@@ -45,9 +49,10 @@ function lazy<T>(file: string, read: (v: unknown) => T, what: string) {
 /** About 300 KB compressed; loaded when the agents tab or a briefing needs it. */
 export const agents = lazy<AgentData>('agents.json', readAgentData, 'довідник агентів');
 export const missions = lazy<MissionData>('missions.json', readMissionData, 'базу місій');
+export const combat = lazy<CombatData>('combat.json', readCombat, 'дані боєприпасів і дронів');
 
 let hydrated: Promise<void> | null = null;
-export const hydrateMissions = () => (hydrated ??= runsStore.hydrate());
+export const hydrateMissions = () => (hydrated ??= Promise.all([runsStore.hydrate(), importsStore.hydrate()]).then(() => undefined));
 
 // ---------- LP store offers, per corporation, from public ESI
 

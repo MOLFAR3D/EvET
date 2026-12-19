@@ -20,8 +20,8 @@ describe('CLARITY navigation', () => {
       expect(groupOf(m, id).pages.some((p) => p.page === id)).toBe(true);
     }
   });
-  it('has eight sections and at most four phone tabs', () => {
-    expect(MODULES).toHaveLength(8);
+  it('has nine sections (ORACLE added Місії) and at most four phone tabs', () => {
+    expect(MODULES).toHaveLength(9);
     expect(MODULES.filter((m) => m.tab).length).toBeLessThanOrEqual(4);
   });
   it('sends unknown pages to the economy section instead of failing', () => {

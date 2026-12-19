@@ -8,6 +8,7 @@ import { assertNoSecrets, buildSnapshot, previewSnapshot, PROFILE_CATEGORIES, PR
 import { budgetStore, clock, journalStore, ledgerNotesStore, operationStore, sde, toast, tradeSettingsStore } from '../../state/app';
 import { accountsStore, activeStore, characterStore, costMethodStore, omegaStore } from '../../state/capsuleer';
 import { cloneSettings, loadPilotData, pilotDataStore } from '../../state/pilot';
+import { hydrateMissions, importsStore, runsStore } from '../../state/missions';
 import { localStore, useStore } from '../../state/store';
 import { CopyButton, download, Panel, Stat, PageHeader, Metric } from '../components';
 
@@ -35,7 +36,7 @@ export function Neural() {
   const toggle = (c: ShareCategory) => set({ profile: 'custom', categories: p.categories.includes(c) ? p.categories.filter((x) => x !== c) : [...p.categories, c] });
   const pick = (profile: SnapshotProfile) => set({ profile, categories: [...PROFILE_CATEGORIES[profile]] });
   const pilot = useStore(pilotDataStore);
-  useEffect(() => { loadPilotData().catch(() => undefined); }, []);
+  useEffect(() => { loadPilotData().catch(() => undefined); void hydrateMissions(); }, []);
   const chars = useStore(characterStore);
   const make = (at: number) => buildSnapshot(snapshotInput(), p.categories, p.hidePlaces, at, p.profile);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,6 +154,7 @@ function snapshotInput(): SnapshotInput {
   const pilot = pilotDataStore.get();
   return {
     accounts, characters, settings, costMethod: costMethodStore.get(), operations: operationStore.get(), experiments: journalStore.get(), omega: omegaStore.get(),
+    missions: { runs: runsStore.get(), imports: importsStore.get() },
     omegaUntil: cloneSettings.get().omegaUntil, ledgerNotes: ledgerNotesStore.get(),
     capital: { budget, breakdown: data ? capitalBreakdown(budget.balance, data.orders?.value ?? [], budget, settings.budgetReserve, ledger) : null },
     pilot: pilot ? { data: pilot, nameOf: (id) => sde().types.get(id)?.name ?? pilot.skills.get(id)?.name ?? pilot.names.get(id) ?? null, ruOf: (id) => pilot.skills.get(id)?.ru ?? null } : null,

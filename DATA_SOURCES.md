@@ -12,6 +12,12 @@
 | Іконки `images.evetech.net` | Іконки предметів, портрети | З браузера |
 | Вікі EVE University | Склад газових сайтів, механіка сайтів розвідки; формули виробництва, досліджень, винаходу, переробки, PI та реакцій (перевірено 15 грудня 2026); відповідність ресурсів PI типам планет | Лише скрипти розробки. Застосунок туди не звертається |
 
+## Місії й агенти (1.1.0)
+
+- `public/missions.json`: EVE University Wiki contributors, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), змінено: структуровано й скорочено. Цей файл поширюється на тих самих умовах.
+- `public/agents.json`, `public/combat.json`, локалізовані назви місій: EVE Static Data Export, © CCP hf., CCP Developer License.
+- Магазин LP: публічний ESI. Повний перелік і покриття: `MISSIONS.md`.
+
 ## Що перевірено і де
 
 - Кроки ціни, ліміти, CORS ESI: [API_VERIFICATION.md](API_VERIFICATION.md).

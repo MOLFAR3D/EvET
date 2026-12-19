@@ -35,6 +35,7 @@ import { balanceSeries, periodRange, summarizeWallet } from '../src/core/wallet'
 import { Market } from './market';
 import { registerIndustry } from './industry';
 import { registerPilot } from './pilot';
+import { registerMissions } from './missions';
 import { readPilotData, type PilotData } from '../src/core/pilotData';
 import { readIndustry } from '../src/core/industry';
 
@@ -50,6 +51,9 @@ export interface NexoraDeps {
   industry?: unknown;
   /** Raw public/capsuleer.json. Null: clone and fleet tools explain that the data is missing. */
   pilot?: unknown;
+  /** Raw public/missions.json and public/agents.json. Null: mission tools explain that the data is missing. */
+  missions?: unknown;
+  agents?: unknown;
   /** Calls per minute before the server asks the client to slow down. */
   callsPerMinute?: number;
 }
@@ -683,6 +687,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
   });
 
   const pilotApi = registerPilot({ tool, z, pilot: pilotOf(d.pilot), snapshot, character, snapMeta, nameOf: (id) => sde.types.get(id)?.name ?? null, now, iso, Problem });
+  registerMissions({ tool, z, missions: d.missions ?? null, agents: d.agents ?? null, snapshot, character, snapMeta, iso, Problem });
   registerIndustry({ tool, z, sde, industry: industryOf(d.industry), market: d.market, hubOf, settings, marketMeta, skillsOf, now, iso, Problem });
 
   // ---------- resources
@@ -733,6 +738,7 @@ export function createNexoraServer(d: NexoraDeps): McpServer {
   // ---------- analysis presets
 
   const prompt = (name: string, title: string, text: string) => server.registerPrompt(name, { title, description: title }, () => ({ messages: [{ role: 'user' as const, content: { type: 'text' as const, text: `${text}\n\nUse NEXORA tools for the data. Say which numbers are observed, which are estimates, and how old they are. Answer in Ukrainian; keep official EVE item names in English. Nothing can be done in the game through NEXORA: recommend, never claim an action.` } }] }));
+  prompt('mission_preparation', 'Mission preparation', 'Prepare me for a mission I name: get_mission_briefing, get_mission_preparation, then get_fleet_overview for my ships and get_mission_performance for my past results. Say which facts come from the wiki page and how old the revision is; never say a ship is safe for the mission.');
   prompt('daily_financial_review', 'Daily financial review', 'Review today and the last 24 hours: get_financial_performance, get_wallet_summary (period=today), get_order_competition. List what changed, which orders need attention and why.');
   prompt('weekly_financial_review', 'Weekly financial review', 'Review the last 7 days against the 30 days: get_financial_performance, get_realized_profit (period=7d), compare_activity_performance. Separate cash flow from realized profit.');
   prompt('trading_portfolio_audit', 'Trading portfolio audit', 'Audit the trading portfolio: get_trading_portfolio, get_order_competition, get_capital_exposure. Find capital stuck in slow or losing positions and orders below cost.');

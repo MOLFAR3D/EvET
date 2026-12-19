@@ -10,12 +10,13 @@ export const NEURAL_TOOLS: { group: string; tools: string[] }[] = [
   { group: 'Промисловість', tools: ['get_blueprint_data', 'calculate_manufacturing_profit', 'discover_manufacturing_opportunities', 'compare_buy_vs_build', 'get_production_chain', 'calculate_refining_profit', 'compare_planetary_commodities', 'analyze_invention', 'analyze_reaction_profitability', 'analyze_logistics', 'compare_trade_hubs'] },
   { group: 'Клон і флот', tools: ['get_clone_transition_report', 'get_alpha_skill_restrictions', 'get_skill_queue_analysis', 'get_fleet_overview', 'get_ship_fitting', 'get_ship_refit_candidates', 'get_omega_status'] },
   { group: 'Капітал і знімок', tools: ['get_capital_breakdown', 'get_trading_experiments', 'get_snapshot_metadata'] },
+  { group: 'Місії', tools: ['search_missions', 'get_mission_briefing', 'find_agents', 'get_mission_access', 'get_mission_preparation', 'get_mission_journal', 'get_mission_performance'] },
   { group: 'Операції', tools: ['get_operations_journal', 'compare_activity_performance', 'get_operational_statistics', 'get_activity_profitability'] },
 ];
 
 export const NEURAL_PROMPTS = [
   'daily_financial_review', 'weekly_financial_review', 'trading_portfolio_audit', 'market_opportunity_discovery', 'mining_profitability_review',
-  'gas_profitability_review', 'omega_funding_strategy', 'operational_efficiency_review', 'risk_assessment', 'capital_allocation_review',
+  'gas_profitability_review', 'omega_funding_strategy', 'operational_efficiency_review', 'risk_assessment', 'capital_allocation_review', 'mission_preparation',
 ];
 
 /** Client configuration for a local stdio server. Paths are the player's own and only shown to them. */

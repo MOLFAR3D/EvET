@@ -35,6 +35,9 @@ const INDUSTRY = {
 };
 const ind = (name: string, file: keyof typeof INDUSTRY) =>
   lazy(() => INDUSTRY[file]().then((m) => ({ default: (m as unknown as Record<string, () => ReactNode>)[name]! })));
+const MISSIONS = () => import('./pages/Missions');
+const mis = (name: 'Missions' | 'MissionJournal' | 'MissionStats' | 'Agents' | 'LpStore' | 'MissionDataPage') =>
+  lazy(() => MISSIONS().then((m) => ({ default: m[name] as (p: { arg: string }) => ReactNode })));
 const Operations = lazy(() => import('./pages/Operations').then((m) => ({ default: m.Operations })));
 
 export interface PageDef {
@@ -101,6 +104,16 @@ export const MODULES: ModuleDef[] = [
     ] },
   ], 'Економіка'),
   section('exploration', 'Розвідка', 'exploration', [one({ page: 'exploration', label: 'Розвідка', render: Exploration })], 'Розвідка'),
+  section('missions', 'Місії', 'missions', [
+    { label: 'Місії', pages: [
+      { page: 'missions', label: 'Пошук і брифінг', short: 'Брифінг', render: mis('Missions') },
+      { page: 'mission-journal', label: 'Журнал місій', short: 'Журнал', render: mis('MissionJournal') },
+      { page: 'mission-stats', label: 'Моя статистика', short: 'Статистика', render: mis('MissionStats') },
+    ] },
+    one({ page: 'agents', label: 'Агенти', render: mis('Agents') }),
+    one({ page: 'lp-store', label: 'Магазин LP', render: mis('LpStore') }),
+    one({ page: 'mission-data', label: 'База й імпорт', render: mis('MissionDataPage') }),
+  ]),
   section('industry', 'Промисловість', 'manufacturing', [
     { label: 'Видобуток', pages: [
       { page: 'ore', label: 'Руда', short: 'Руда й лід', render: Ore },

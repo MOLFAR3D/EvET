@@ -15,6 +15,8 @@ import type { Experiment } from './journal';
 import { EMPTY_NOTES, readLedgerNotes, type LedgerNotes } from './ledger';
 import { readGoal, type OmegaGoal } from './omega';
 import type { Operation } from './operations';
+import { readImports, type ImportBatch } from './missions/importer';
+import { readRuns, type MissionRun } from './missions/journal';
 import type { PilotData } from './pilotData';
 import type { CostMethod } from './reconcile';
 import { sanitizeSettings, type Settings } from './settings';
@@ -23,7 +25,7 @@ export const SNAPSHOT_FORMAT = 'nexora-snapshot';
 export const SNAPSHOT_VERSION = 2;
 export const SNAPSHOT_VERSIONS: readonly number[] = [1, 2];
 
-export type ShareCategory = 'profile' | 'skills' | 'location' | 'wallet' | 'orders' | 'assets' | 'fleet' | 'capital' | 'operations' | 'experiments' | 'omega';
+export type ShareCategory = 'profile' | 'skills' | 'location' | 'wallet' | 'orders' | 'assets' | 'fleet' | 'capital' | 'operations' | 'experiments' | 'omega' | 'missions';
 
 export const SHARE_LABELS: Record<ShareCategory, string> = {
   profile: 'Профіль: ім\'я, корпорація, альянс, стан клону',
@@ -37,6 +39,7 @@ export const SHARE_LABELS: Record<ShareCategory, string> = {
   operations: 'Журнал операцій',
   experiments: 'Торгові експерименти',
   omega: 'Ціль Omega й дата кінця Omega',
+  missions: 'Журнал місій і дані корпорації про місії',
 };
 
 export type SnapshotProfile = 'full' | 'advisor' | 'fleet' | 'economic';
@@ -54,7 +57,7 @@ export const PROFILE_HINTS: Record<SnapshotProfile, string> = {
 };
 export const PROFILE_CATEGORIES: Record<SnapshotProfile, ShareCategory[]> = {
   full: Object.keys(SHARE_LABELS) as ShareCategory[],
-  advisor: ['profile', 'skills', 'wallet', 'orders', 'fleet', 'capital', 'operations', 'experiments', 'omega'],
+  advisor: ['profile', 'skills', 'wallet', 'orders', 'fleet', 'capital', 'operations', 'experiments', 'omega', 'missions'],
   fleet: ['profile', 'skills', 'fleet'],
   economic: ['profile', 'wallet', 'orders', 'assets', 'capital', 'operations', 'experiments', 'omega'],
 };
@@ -120,6 +123,8 @@ export interface Snapshot {
   characters: SnapshotCharacter[];
   operations: Operation[];
   experiments: Experiment[];
+  /** Mission runs and corporation observations. Absent in files before 1.1.0: read as empty. */
+  missions: { runs: MissionRun[]; imports: ImportBatch[] };
   omega: OmegaGoal | null;
   /** End of Omega typed by the player. ESI does not report it. */
   omegaUntil: number | null;
@@ -137,6 +142,7 @@ export interface SnapshotInput {
   costMethod: CostMethod;
   operations: readonly Operation[];
   experiments?: readonly Experiment[];
+  missions?: { runs: readonly MissionRun[]; imports: readonly ImportBatch[] };
   omega: OmegaGoal;
   omegaUntil?: number | null;
   /** Budget and breakdown of the active character, as the app shows them. */
@@ -192,6 +198,7 @@ export function buildSnapshot(x: SnapshotInput, categories: readonly ShareCatego
     characters,
     operations: share.has('operations') ? x.operations.map((o) => (hidePlaces ? { ...o, location: '' } : o)) : [],
     experiments: share.has('experiments') ? [...(x.experiments ?? [])] : [],
+    missions: share.has('missions') ? { runs: [...(x.missions?.runs ?? [])], imports: [...(x.missions?.imports ?? [])] } : { runs: [], imports: [] },
     omega: share.has('omega') ? x.omega : null,
     omegaUntil: share.has('omega') ? x.omegaUntil ?? null : null,
     capital: share.has('capital') ? x.capital ?? null : null,
@@ -270,6 +277,7 @@ export function previewSnapshot(s: Snapshot): { label: string; count: number | n
   if (has('fleet')) rows.push({ label: 'Кораблів', count: sum((c) => c.readable?.fleet?.length ?? 0) });
   if (has('operations')) rows.push({ label: 'Операцій', count: s.operations.length });
   if (has('experiments')) rows.push({ label: 'Торгових експериментів', count: s.experiments.length });
+  if (has('missions')) rows.push({ label: 'Запусків місій', count: s.missions.runs.length }, { label: 'Імпортів корпорації', count: s.missions.imports.length });
   if (has('capital')) rows.push({ label: 'Торговий бюджет', count: s.capital ? 1 : 0 });
   if (has('omega')) rows.push({ label: 'Ціль Omega', count: s.omega ? 1 : 0 });
   if (has('location')) rows.push({ label: 'Поточне місце', count: s.placesHidden ? 0 : sum((c) => (c.data.location ? 1 : 0)) });
@@ -301,6 +309,7 @@ export function readSnapshot(v: unknown): Snapshot {
     categories: cats, placesHidden: r.placesHidden === true, settings: sanitizeSettings(r.settings), costMethod: r.costMethod === 'wac' ? 'wac' : 'fifo',
     characters, operations: cats.includes('operations') ? readOperations(r.operations) : [],
     experiments: cats.includes('experiments') ? readJournal(r.experiments) : [],
+    missions: cats.includes('missions') && r.missions && typeof r.missions === 'object' ? { runs: readRuns((r.missions as Record<string, unknown>).runs), imports: readImports((r.missions as Record<string, unknown>).imports) } : { runs: [], imports: [] },
     omega: cats.includes('omega') && r.omega ? readGoal(r.omega) : null,
     omegaUntil: cats.includes('omega') && typeof until === 'number' && Number.isFinite(until) && until > 0 ? until : null,
     capital: cats.includes('capital') && r.capital && typeof r.capital === 'object' ? (r.capital as SnapshotCapital) : null,

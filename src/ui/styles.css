@@ -1038,3 +1038,51 @@ p.small, .small { font-size: 13px; }
 .colony p { margin: 0; }
 .colony.stopped { border-color: color-mix(in srgb, var(--red) 55%, var(--line)); }
 .colony.ending { border-color: color-mix(in srgb, var(--amber) 55%, var(--line)); }
+
+/* ---------- Mission Intelligence */
+.mission-layout { display: grid; gap: var(--gap); align-items: start; }
+.mission-layout.has-brief { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); }
+.mission-find { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.mission-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; }
+.mission-filters .chips { grid-column: 1 / -1; }
+.mission-filters .hint { display: none; }
+.mission-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 70vh; overflow: auto; }
+.mission-results a { display: grid; gap: 2px 8px; grid-template-columns: minmax(0, 1fr) auto; padding: 8px 10px; border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.mission-results a:hover, .mission-results a[aria-current] { background: var(--raised); }
+.mission-results a[aria-current] { box-shadow: inset 2px 0 0 var(--cyan); }
+.mission-results .mr-tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13.5px; }
+.mission-picks h3 { margin: 6px 0; font-size: 14.5px; color: var(--dim); font-weight: 500; }
+.mission-brief { display: grid; gap: 12px; min-width: 0; }
+.brief-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: start; }
+.brief-head h2 { margin: 0; font-size: 22px; }
+.brief-head p { margin: 2px 0 0; }
+.brief-key { display: grid; gap: 1px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--line); }
+.brief-key > div { background: var(--panel); padding: 10px 14px; min-width: 0; }
+.brief-key > div.alert { background: var(--amber-soft); }
+.brief-key dt { color: var(--dim); font-size: 13.5px; }
+.brief-key dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.dmg { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.dmg b { font-weight: 600; padding: 0 6px; border-radius: 4px; font-size: 13.5px; line-height: 1.6; }
+.dmg-em { background: #1d2a3a; color: #9cc8f5; }
+.dmg-th { background: #3a1f1a; color: #f3a58f; }
+.dmg-ki { background: #2a2c30; color: #d4d8de; }
+.dmg-ex { background: #3a2f16; color: #f1cf94; }
+.pocket h4 { margin: 10px 0 4px; font-size: 15px; }
+.pocket ul { margin: 0; padding-left: 18px; }
+.pocket li.wave { list-style: none; margin-left: -18px; margin-top: 6px; color: var(--dim); }
+.pocket li.trigger { color: var(--amber); }
+.pocket li.warp { color: #fbb9ae; }
+.advice { margin: 0 0 8px; padding-left: 18px; }
+.advice li { margin: 4px 0; }
+.advice li.warn { color: #f1cf94; }
+.ship-prep { display: grid; gap: 8px; margin-top: 8px; }
+.missions.flying .mission-layout.has-brief { grid-template-columns: minmax(0, 1fr); }
+.missions.flying .brief-key { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.missions.flying .brief-key dd { font-size: 17px; }
+.agents-table td small { font-size: 12.5px; }
+.grid td.wrap { white-space: normal; min-width: 180px; }
+.grid tr.thin td { color: var(--dim); }
+.sec-high { color: var(--green); }
+.sec-low { color: var(--amber); }
+.sec-null { color: var(--red); }
+@media (max-width: 1100px) { .mission-layout.has-brief { grid-template-columns: minmax(0, 1fr); } .mission-layout.has-brief .mission-results { max-height: 30vh; } }

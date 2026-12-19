@@ -11,6 +11,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import sdeFile from '../public/sde.json';
 import industryFile from '../public/industry.json';
 import pilotFile from '../public/capsuleer.json';
+import missionsFile from '../public/missions.json';
+import agentsFile from '../public/agents.json';
 import type { SdeFile } from '../src/core/sde';
 import { EsiClient } from '../src/data/esi';
 import { Market } from './market';
@@ -33,7 +35,7 @@ const onAccess = (e: AccessEvent) => {
 // History shares the 100 per minute limit of the player's address with the game client: stay well below it.
 const esi = new EsiClient({ historyPerMinute: 30, concurrency: 6 });
 const market = new Market(esi);
-const make = () => createNexoraServer({ sde: sdeFile as unknown as SdeFile, market, industry: industryFile, pilot: pilotFile, snapshotPath: arg('--snapshot'), onAccess });
+const make = () => createNexoraServer({ sde: sdeFile as unknown as SdeFile, market, industry: industryFile, pilot: pilotFile, missions: missionsFile, agents: agentsFile, snapshotPath: arg('--snapshot'), onAccess });
 
 const port = arg('--http');
 if (!port) {

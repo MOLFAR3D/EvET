@@ -1,5 +1,11 @@
 // One-colour line icons on a 20 px grid.
 const PATHS = {
+  missions: 'M10 2l7 3v5c0 4-3 6.5-7 8-4-1.5-7-4-7-8V5zM7 10l2 2 4-4',
+  'mission-journal': 'M5 3h10v14H5zM8 7h4M8 10h4M8 13h2M3 6h2M3 14h2',
+  'mission-stats': 'M3 17h14M5 14V9M9 14V5M13 14v-3M17 14V7',
+  agents: 'M7 4a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM2.5 16a4.5 4.5 0 0 1 9 0M14 7h4M14 10h4M14 13h3',
+  'lp-store': 'M3 7h14v10H3zM5 7V4h10v3M8 11h4M10 9v4',
+  'mission-data': 'M4 5c0-1.1 2.7-2 6-2s6 .9 6 2-2.7 2-6 2-6-.9-6-2ZM4 5v10c0 1.1 2.7 2 6 2s6-.9 6-2V5M4 10c0 1.1 2.7 2 6 2s6-.9 6-2',
   overview: 'M3 3h6v8H3zM11 3h6v5h-6zM11 11h6v6h-6zM3 14h6v3H3z',
   scanner: 'M3 6V3h3M14 3h3v3M17 14v3h-3M6 17H3v-3M3 10h14',
   discover: 'M8.5 3a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11ZM12.5 12.5 17 17M6 9.5l2-2 1.5 1.5L12 6.5',
