@@ -306,3 +306,12 @@ export function allocateIsk(amount: number, weights: readonly number[]): number[
   }
   return parts.map((p) => toIsk(p * sign));
 }
+
+/** ISK per hour for an amount earned over `ms` milliseconds, rounded half away from zero to 0.01 ISK. */
+export function perHour(amount: number, ms: number): number {
+  if (!(ms > 0) || !Number.isFinite(ms)) throw new RangeError('Duration must be positive');
+  const a = toCents(amount);
+  const sign = a < 0n ? -1n : 1n;
+  const d = BigInt(Math.round(ms));
+  return toIsk(sign * ((a * sign * 3_600_000n * 2n + d) / (2n * d)));
+}
